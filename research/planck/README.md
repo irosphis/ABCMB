@@ -62,3 +62,14 @@ To try the frozen matrix in a new joint GPU run, use `python sample.py scan --la
 ## Limitations
 
 The numerical Jacobian is rebuilt at each integration step. Grouped forward-mode seeds assume the tridiagonal high-multipole couplings. A new species or modified equation needs a new sparsity check against the full Jacobian. The direct path also changes the estimator of the stage solve error. Check convergence of spectra, likelihoods and gradients before scientific use. The short sampling runs test software behavior only.
+
+## Derivative of the uniform time grid
+
+`Model(differentiate_transfer_start=True)` includes the parameter derivative of the interpolation that determines the origin of the uniform perturbation grid. The default keeps ABCMB's original `stop_gradient` to avoid propagating grid jitter. The option leaves the forward value unchanged. The recombination-focused grid uses a different construction.
+
+```bash
+JAX_PLATFORMS=cpu python check_grid.py --output out/fixed
+JAX_PLATFORMS=cpu python check_grid.py --moving --output out/moving
+```
+
+Both runs use a small, unlensed 19-mode grid, with multipoles 2 through 64. They save spectra, six directional derivatives and two-step central differences. On the tested point, the largest TE discrepancy over both step sizes for the baryon density fell from 4.61% to 0.37%. The corresponding TT discrepancy remained 2.76%. The change improves agreement with the discretized forward code in this test. Its effect on the continuous solution and on Planck-scale gradients remains open.

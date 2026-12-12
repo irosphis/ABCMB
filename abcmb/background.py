@@ -584,7 +584,7 @@ class Background(BackgroundPreRecomb):
     lna_transfer_start : float # Time where transfer functions start integrating.
     lna_visibility_stop : float # Time to stop integrating T1, T2, and E sources due to small visibility functions. Only used for l<400
 
-    def __init__(self, pre_BG, recomb_output, params, ReionModel):
+    def __init__(self, pre_BG, recomb_output, params, ReionModel, *, differentiate_transfer_start=False):
         """
         Initialize Background cosmology module.
 
@@ -601,6 +601,9 @@ class Background(BackgroundPreRecomb):
             Cosmological parameters.
         ReionModel : callable
             Reionization module for computing the xe correction.
+        differentiate_transfer_start : bool
+            Include motion of the uniform perturbation grid in derivatives.
+            The default treats the grid origin as fixed to suppress grid jitter.
         """
         # Copy pre-recomb fields onto self.
         self.adjoint = pre_BG.adjoint
@@ -656,9 +659,10 @@ class Background(BackgroundPreRecomb):
         lna_vals = jnp.linspace(-15.0, -6.0, 5000)
         aH_tau_c_vals = vmap(self.aH, in_axes=[0, None])(lna_vals, params) * self.tau_c(lna_vals, params)
         # these increase monotnically; interpolate rather than snapping to grid for continuity
-        # self.lna_transfer_start = jnp.interp(0.008, aH_tau_c_vals, lna_vals)
-        # use stop_gradient to treat this as data and avoid gradients of some jagged jitter
-        self.lna_transfer_start = jax.lax.stop_gradient(jnp.interp(0.008, aH_tau_c_vals, lna_vals))
+        origin = jnp.interp(0.008, aH_tau_c_vals, lna_vals)
+        # Experimental derivative of the discretized solver. This can also
+        # propagate motion of an under-resolved grid into the sensitivities.
+        self.lna_transfer_start = origin if differentiate_transfer_start else jax.lax.stop_gradient(origin)
 
     ### RECOMBINATION RELATED ###
 

@@ -211,13 +211,17 @@ def get_BG(self, params : dict, pre_BG : "BackgroundPreRecomb", recomb_output):
     --------
     background.Background
     """
+    moving = self.specs.get("differentiate_transfer_start", False)
+
     def get_BG_z_reion(args):
         params, pre_BG, recomb_output = args
-        return Background(pre_BG, recomb_output, params, ReionizationModelFromZ)
+        return Background(pre_BG, recomb_output, params, ReionizationModelFromZ,
+                          differentiate_transfer_start=moving)
 
     def get_BG_tau_reion(args):
         params, pre_BG, recomb_output = args
-        return Background(pre_BG, recomb_output, params, ReionizationModelFromTau)
+        return Background(pre_BG, recomb_output, params, ReionizationModelFromTau,
+                          differentiate_transfer_start=moving)
 
     BG = lax.cond(
         self.specs["input_tau_reion"],
