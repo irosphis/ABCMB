@@ -1,0 +1,7 @@
+.venv/
+out/
+data/
+fast/
+*.tar.gz
+jacobian_cpu.json
+.ruff_cache/
