@@ -6,7 +6,7 @@ import diffrax
 import equinox as eqx
 
 from .utils import constants as cnst
-from .utils.fixediter_kvaerno5 import FixedIterKvaerno5, check_structure, jacobian_structure
+from .utils.fixediter_kvaerno5 import FixedIterKvaerno5, check_structure, jacobian_structure, multipole_tails, coloring
 from .utils import quadrature
 from .utils import tables
 from .utils.batching import jvp_stage
@@ -71,6 +71,7 @@ class PerturbationEvolver(eqx.Module):
     specs : dict
     jac_structure : tuple
     roll_chord : bool
+    jac_tails: tuple = eqx.field(static=True)
 
     adjoint : "diffrax.adjoint" = eqx.field(static=True)
 
@@ -89,6 +90,17 @@ class PerturbationEvolver(eqx.Module):
         self.adjoint = adjoint
         self.jac_structure = None
         self.roll_chord = False
+        mode = specs.get('stage_mode', 'chord')
+        compressed = specs.get('compress_jacobian', False)
+        if mode not in ('chord', 'matrix', 'direct'):
+            raise ValueError('stage_mode must be chord, matrix, or direct')
+        self.jac_tails = ()
+        if mode != 'chord' or compressed:
+            tails = multipole_tails(species_list)
+            if not tails or specs['PE_solver'] != 'fixediter_kvaerno5':
+                raise ValueError('Experimental operators require supported linear scalar species and fixediter_kvaerno5')
+            if compressed:
+                self.jac_tails = tails
 
     def full_evolution(self, args):
         """
@@ -170,6 +182,11 @@ class PerturbationEvolver(eqx.Module):
             self = self.probe_structure(args, batched=True)
         lna, lna_dot = jvp_stage(self._lna_grid_vmapped, args, args_dot)
         k_axis = self.k_axis_perturbations
+        if self.specs.get("map_chunks", False) and k_chunk_size < len(k_axis):
+            pt, tangent = jvp_stage(eqx.Partial(self._mapped_table, k_chunk_size),
+                                    (lna, args), None if args_dot is None else (lna_dot, args_dot))
+            return pt if args_dot is None else (pt, tangent)
+
         chunks = [jvp_stage(eqx.Partial(self._table_chunk, k_axis[i:i + k_chunk_size]), (lna, args),
                             None if args_dot is None else (lna_dot, args_dot))
                   for i in range(0, len(k_axis), k_chunk_size)]
@@ -179,6 +196,26 @@ class PerturbationEvolver(eqx.Module):
             return eqx.tree_at(lambda t: t.lna, PT, tables[0].lna)
         PT = concat([c[0] for c in chunks])
         return PT if args_dot is None else (PT, concat([c[1] for c in chunks]))
+
+    def _mapped_table(self, chunk_size, lna, args):
+        """Compile one perturbation kernel for all equal-length slabs of k.
+
+        Pad with the last physical mode and remove the duplicates before any
+        spectral integration. Keep the original k order and shared time grid.
+        """
+        axis = self.k_axis_perturbations
+        n = len(axis)
+        if chunk_size < 1:
+            raise ValueError("Expected a positive k_chunk_size")
+        slabs = jnp.pad(axis, (0, (-n) % chunk_size), mode="edge").reshape(-1, chunk_size)
+        stacked = lax.map(lambda ks: self._table_chunk(ks, lna, args), slabs)
+
+        def join(a):
+            a = jnp.moveaxis(a, 0, -2)
+            return a.reshape(*a.shape[:-2], -1)[..., :n]
+
+        tables = jax.tree_util.tree_map(join, stacked)
+        return eqx.tree_at(lambda t: t.lna, tables, lna)
 
     def _lna_grid_vmapped(self, BG, params):
         """
@@ -623,6 +660,10 @@ class PerturbationEvolver(eqx.Module):
             "fixediter_kvaerno5 finds its Jacobian structure from concrete cosmologies, so it does not run "
             "under an outer jax.jit without preparation. Call Model.prepare_jit outside jit "
             "or use PE_solver='kvaerno5'.")
+        if self.jac_tails:
+            colors, allowed = coloring(len(pattern), self.jac_tails)
+            if np.any(pattern & ~allowed) or np.any(allowed @ np.eye(colors.max()+1)[colors] > 1):
+                raise ValueError('Invalid coupling pattern for grouped JVP')
         return eqx.tree_at(lambda pe: pe.jac_structure, self, jacobian_structure(pattern), is_leaf=lambda x: x is None)
 
     def evolution_one_k(self, k, lna, args):
@@ -664,7 +705,8 @@ class PerturbationEvolver(eqx.Module):
         fixediter = self.specs["PE_solver"] == "fixediter_kvaerno5"
         if fixediter and self.jac_structure is None:
             raise ValueError("fixediter_kvaerno5 needs a Jacobian structure: see probe_structure.")
-        solver = (FixedIterKvaerno5(structure=self.jac_structure, roll_chord=self.roll_chord)
+        solver = (FixedIterKvaerno5(structure=self.jac_structure, roll_chord=self.roll_chord,
+                                    stages=self.specs.get('stage_mode', 'chord'), tails=self.jac_tails)
                   if fixediter else diffrax.Kvaerno5())
 
         # Three tiers: small k, large k, and the lensing-only extension above

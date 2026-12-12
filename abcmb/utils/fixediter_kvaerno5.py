@@ -140,6 +140,64 @@ def structured_inverse(M, structure):
     return jnp.block([[A, -AZ], [-W @ A, D]])[pos[:, None], pos[None, :]]
 
 
+def multipole_tails(species_list):
+    """Return half-open ranges of ell >= 3 for supported scalar species."""
+    from .. import species
+
+    tails = []
+    for fluid in species_list:
+        kind = type(fluid)
+        if kind in (species.DarkEnergy, species.ColdDarkMatter, species.Baryon):
+            continue
+        if kind is species.Photon:
+            lengths = [fluid.num_F_ell_modes, fluid.num_G_ell_modes]
+        elif kind is species.MasslessNeutrino:
+            lengths = [fluid.num_equations]
+        elif kind is species.MassiveNeutrino:
+            lengths = [fluid.num_ells_per_bin] * 3
+        else:
+            return ()
+        start = int(fluid.first_idx)
+        for length in lengths:
+            end = start + int(length)
+            if length < 6:
+                return ()
+            tails.append((start + 3, end))
+            start = end
+    return tuple(tails)
+
+
+def coloring(n, tails):
+    """Separate low moments and reuse three directions across tridiagonal tails."""
+    mask = np.ones((n, n), dtype=bool)
+    colors = np.full(n, -1, dtype=int)
+    rows = np.arange(n)[:, None]
+    for start, end in tails:
+        columns = np.arange(start, end)
+        # The first tail column also drives this hierarchy's quadrupole.
+        mask[:, start:end] = (np.abs(rows - columns) <= 1) & (rows < end)
+        colors[start:end] = np.arange(end - start) % 3
+    core = np.flatnonzero(colors < 0)
+    colors[colors >= 0] += len(core)
+    colors[core] = np.arange(len(core))
+    return colors, mask
+
+
+def compressed_jacobian(fun, y, tails):
+    """Recover the full stage Jacobian from grouped directional derivatives."""
+    colors, mask = coloring(y.size, tails)
+    seeds = np.eye(colors.max() + 1)[colors].T
+
+    def push(direction):
+        return jax.jvp(fun, (y,), (direction,))[1]
+
+    # With JAX 0.8.1, folding constant seeds through nested vmaps can
+    # corrupt the off-diagonal entries of the photon temperature hierarchy.
+    directions = jax.lax.optimization_barrier(jnp.asarray(seeds, dtype=y.dtype))
+    columns = jax.vmap(push, out_axes=1)(directions)
+    return jnp.where(mask, columns[:, colors], 0.0)
+
+
 class FixedIterKvaerno5(diffrax.AbstractSolver):
     """
     Kvaerno5 with a fixed number of chord iterations per implicit stage
@@ -167,6 +225,10 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
     conv_weight: float = eqx.field(static=True, default=100.0)
     roll_chord: bool = eqx.field(static=True, default=False)
 
+    # Research options. Only enable on the standard linear scalar hierarchy.
+    tails: tuple = eqx.field(static=True, default=())
+    stages: str = eqx.field(static=True, default="chord")
+
     term_structure: ClassVar = diffrax.AbstractTerm
     interpolation_cls: ClassVar = diffrax.Kvaerno5.interpolation_cls
 
@@ -179,6 +241,34 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
     def init(self, terms, t0, t1, y0, args):
         return jnp.zeros((), jnp.result_type(y0))
 
+    def _jacobian(self, fun, state):
+        if self.tails:
+            return compressed_jacobian(fun, state, self.tails)
+        return jax.jacfwd(fun)(state)
+
+    def _linear_operators(self, vf, ts, y0, args, gdt, solver_state):
+        # At fixed time, k, and background, F(t,y) = A(t)y. The six implicit
+        # stages have only five distinct nodes. Their operators are independent
+        # of all the preceding stage values, even across the RSA switch.
+        def operator(t):
+            return self._jacobian(lambda y: vf(t, y, args), jnp.zeros_like(y0))
+
+        matrices = jax.vmap(operator)(jnp.stack(ts[1:-1]))
+        idx = np.flatnonzero(dropped_mask(self.structure, y0.shape[0]))
+        if idx.size:
+            bad = jnp.abs(gdt) * jnp.max(jnp.abs(matrices.reshape(5, -1)[:, idx]))
+            solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, bad))
+        eye = jnp.eye(y0.size, dtype=y0.dtype)
+        if self.stages == 'direct':
+            # No stop_gradient here. Both dA and d(I - gamma*dt*A)^-1
+            # contribute to the sensitivity of each stage.
+            inverses = jax.vmap(lambda A: structured_inverse(eye - gdt*A, self.structure))(matrices)
+        else:
+            # Same frozen preconditioner and six chord iterations as the fork.
+            first = jax.lax.stop_gradient(eye - gdt*matrices[0])
+            inverses = structured_inverse(first, self.structure)[None]
+        return matrices, inverses, solver_state
+
     def step(self, terms, t0, t1, y0, args, solver_state, made_jump):
         tab = diffrax.Kvaerno5.tableau
         dt = t1 - t0
@@ -186,23 +276,45 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
         gdt = tab.a_diagonal[1] * dt
         ts = [t0] + [t0 + c * dt for c in tab.c]
         f = [vf(t0, y0, args)]
-        minv = None
+        if self.stages != 'chord':
+            matrices, inverses, solver_state = self._linear_operators(
+                vf, ts, y0, args, gdt, solver_state)
+            minv = inverses[0]
+        else:
+            minv = None
         conv = 0.0
         for i in range(1, len(tab.c) + 1):
             ypart = y0 + dt * sum(a * fj for a, fj in zip(tab.a_lower[i - 1], f))
             fi = sum(p * fj for p, fj in zip(tab.a_predictor[i - 1], f))
             if minv is None:
                 y_jac, a_jac = jax.lax.stop_gradient((ypart + gdt * fi, args))
-                J = jax.jacfwd(lambda y: vf(ts[i], y, a_jac))(y_jac)
+                J = self._jacobian(lambda y: vf(ts[i], y, a_jac), y_jac)
                 idx = np.flatnonzero(dropped_mask(self.structure, y0.shape[0]))
                 if idx.size:
                     dropped = jnp.abs(gdt) * jnp.max(jnp.abs(J.reshape(-1)[idx]))
                     solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, dropped))
                 minv = jax.lax.stop_gradient(structured_inverse(jnp.eye(y0.shape[0]) - gdt * J, self.structure))
 
+            if self.stages != 'chord':
+                node = min(i-1, 4)
+                A = matrices[node]
+                if self.stages == 'direct':
+                    # Solve the implicit equation at this stage's actual time.
+                    # Correct its residual once using the physical RHS. Retain
+                    # this correction in the controller's convergence estimate.
+                    inv = inverses[node]
+                    fi = inv @ (A @ ypart)
+                    dfi = inv @ (fi - vf(ts[i], ypart + gdt*fi, args))
+                    f.append(fi - dfi)
+                    conv = conv + jnp.abs(gdt * dfi)
+                    fi = f[-1]
+                    continue
+
             def chord(_, carry):
                 value, _ = carry
-                update = minv @ (value - vf(ts[i], ypart + gdt * value, args))
+                y = ypart + gdt * value
+                rhs = A @ y if self.stages == "matrix" else vf(ts[i], y, args)
+                update = minv @ (value - rhs)
                 return value - update, update
 
             dfi = jnp.zeros_like(fi)
