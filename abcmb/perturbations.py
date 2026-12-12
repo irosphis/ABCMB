@@ -70,6 +70,7 @@ class PerturbationEvolver(eqx.Module):
     k_axis_perturbations : jnp.array
     specs : dict
     jac_structure : tuple
+    roll_chord : bool
 
     adjoint : "diffrax.adjoint" = eqx.field(static=True)
 
@@ -87,6 +88,7 @@ class PerturbationEvolver(eqx.Module):
         self.specs = specs
         self.adjoint = adjoint
         self.jac_structure = None
+        self.roll_chord = False
 
     def full_evolution(self, args):
         """
@@ -164,7 +166,7 @@ class PerturbationEvolver(eqx.Module):
         Thanks to the anonymous reviewer of https://arxiv.org/abs/2602.15104 for
         this suggestion.
         """
-        if self.specs["PE_solver"] == "fixediter_kvaerno5":
+        if self.specs["PE_solver"] == "fixediter_kvaerno5" and self.jac_structure is None:
             self = self.probe_structure(args, batched=True)
         lna, lna_dot = jvp_stage(self._lna_grid_vmapped, args, args_dot)
         k_axis = self.k_axis_perturbations
@@ -619,7 +621,8 @@ class PerturbationEvolver(eqx.Module):
         pattern = jax.core.concrete_or_error(
             np.asarray, self.jacobian_pattern(primal, batched),
             "fixediter_kvaerno5 finds its Jacobian structure from concrete cosmologies, so it does not run "
-            "under an outer jax.jit; use PE_solver='kvaerno5' there.")
+            "under an outer jax.jit without preparation. Call Model.prepare_jit outside jit "
+            "or use PE_solver='kvaerno5'.")
         return eqx.tree_at(lambda pe: pe.jac_structure, self, jacobian_structure(pattern), is_leaf=lambda x: x is None)
 
     def evolution_one_k(self, k, lna, args):
@@ -661,7 +664,8 @@ class PerturbationEvolver(eqx.Module):
         fixediter = self.specs["PE_solver"] == "fixediter_kvaerno5"
         if fixediter and self.jac_structure is None:
             raise ValueError("fixediter_kvaerno5 needs a Jacobian structure: see probe_structure.")
-        solver = FixedIterKvaerno5(structure=self.jac_structure) if fixediter else diffrax.Kvaerno5()
+        solver = (FixedIterKvaerno5(structure=self.jac_structure, roll_chord=self.roll_chord)
+                  if fixediter else diffrax.Kvaerno5())
 
         # Three tiers: small k, large k, and the lensing-only extension above
         # specs["k_limber_start"] (inf unless the k-grid was extended for the

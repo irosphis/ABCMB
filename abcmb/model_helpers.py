@@ -39,17 +39,19 @@ def run_cosmology_abbr(self, params : dict):
 
     pre_BG = self.get_BG_pre_recomb(params)
 
-    cpu_dev = jax.devices('cpu')[0]
+    # A prepared model leaves device placement to the enclosing jit.
+    cpu_dev = jax.devices('cpu')[0] if self.PE.jac_structure is None else None
     recomb_inputs_cpu = jax.device_put(pre_BG.recomb_inputs, cpu_dev)
     params_cpu = jax.device_put(params, cpu_dev)
 
     # jit will automatically run on the device of its inputs
     recomb_output = eqx.filter_jit(self.RecModel)((recomb_inputs_cpu, params_cpu))
 
-    try:
-        recomb_output = jax.device_put(recomb_output, jax.devices('gpu')[0])
-    except Exception:
-        pass
+    if self.PE.jac_structure is None:
+        try:
+            recomb_output = jax.device_put(recomb_output, jax.devices('gpu')[0])
+        except Exception:
+            pass
 
     # recomb_output contains array_with_padding objects whose
     # padding_size and lastnum int arrays.  The
@@ -59,7 +61,7 @@ def run_cosmology_abbr(self, params : dict):
     # AD; convert to float to avoid.
     recomb_output = _to_float(recomb_output)
 
-    if self.specs["PE_solver"] == "fixediter_kvaerno5":
+    if self.specs["PE_solver"] == "fixediter_kvaerno5" and self.PE.jac_structure is None:
         # we want to construct an explicit inverse for an arrowhead matrix
         # so we need to find the parameters that are hubs connected to many
         # other matrix elements.  We'll do this for just one cosmology
@@ -362,7 +364,7 @@ def add_derived_parameters(self, param_in : dict) -> dict:
         # Logic above has already accounted for this, since input_T and input_Neff must both be False
         # for LINX to execute.
         params['Delta_Neff_init'] = jnp.array(params.get('Delta_Neff_init', 0.))
-        cpu_dev = jax.devices('cpu')[0]
+        cpu_dev = jax.devices('cpu')[0] if self.PE.jac_structure is None else None
         (
             t_vec_ref, a_vec_ref, rho_g_vec, rho_nu_vec, rho_NP_vec, P_NP_vec, Neff_vec
         ) = eqx.filter_jit(self.thermo_model_DNeff)(jax.device_put(params['Delta_Neff_init'], cpu_dev))
@@ -384,12 +386,13 @@ def add_derived_parameters(self, param_in : dict) -> dict:
 
         # number abundance
         try:
+            device = jax.devices('gpu')[0] if self.PE.jac_structure is None else None
             params['T_nu_massless'] = jax.device_put(
                 linxThermo.T_nu(rho_nu_vec[-1]) / linxThermo.T_g(rho_g_vec[-1]),
-                device=jax.devices('gpu')[0]
+                device=device
             )
-            params['Neff'] = jax.device_put(Neff_vec[-1],device=jax.devices('gpu')[0])
-            YHe_BBN = jax.device_put(4*abundances[5],device=jax.devices('gpu')[0])
+            params['Neff'] = jax.device_put(Neff_vec[-1], device=device)
+            YHe_BBN = jax.device_put(4*abundances[5], device=device)
         except: # no GPU
             params['T_nu_massless'] = linxThermo.T_nu(rho_nu_vec[-1]) / linxThermo.T_g(rho_g_vec[-1])
             params['Neff'] = Neff_vec[-1]
@@ -507,7 +510,9 @@ def get_BG_batched(self, params_stack, params_dot=None, shardfn=None, dir_shardf
     # hyrex tends to be faster on CPU; this stops being true after 
     # at batchs of ~64 on one device
     n_dir, n_cosmo = jax.tree_util.tree_leaves(params_dot)[0].shape[:2] if dots else (0, 0)
-    rec_dev = jax.devices()[0] if (1 + n_dir) * n_cosmo >= 64 else jax.devices('cpu')[0]
+    rec_dev = None
+    if self.PE.jac_structure is None:
+        rec_dev = jax.devices()[0] if (1 + n_dir) * n_cosmo >= 64 else jax.devices('cpu')[0]
     recomb, recomb_dot = jvp_stage(eqx.Partial(_recomb_vmapped, self.RecModel),
                                     jax.device_put((pre_BG.recomb_inputs, params_stack), rec_dev),
                                     jax.device_put((pre_BG_dot.recomb_inputs, params_dot), rec_dev) if dots else None)
@@ -515,7 +520,7 @@ def get_BG_batched(self, params_stack, params_dot=None, shardfn=None, dir_shardf
         recomb = shardfn(recomb)
         if dots:
             recomb_dot = dir_shardfn(recomb_dot)
-    else:
+    elif self.PE.jac_structure is None:
         try:
             recomb, recomb_dot = jax.device_put((recomb, recomb_dot), jax.devices('gpu')[0])
         except Exception:

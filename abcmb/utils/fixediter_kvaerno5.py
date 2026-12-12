@@ -158,11 +158,14 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
     conv_weight : float
         Weight of each stage's last update in the error estimate.  Defaults
         to 100.
+    roll_chord : bool
+        Keep the chord iterations in a loop to limit compiler memory usage.
 
     """
     structure: tuple = eqx.field(static=True)
     n_iter: int = eqx.field(static=True, default=6)
     conv_weight: float = eqx.field(static=True, default=100.0)
+    roll_chord: bool = eqx.field(static=True, default=False)
 
     term_structure: ClassVar = diffrax.AbstractTerm
     interpolation_cls: ClassVar = diffrax.Kvaerno5.interpolation_cls
@@ -196,10 +199,18 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
                     dropped = jnp.abs(gdt) * jnp.max(jnp.abs(J.reshape(-1)[idx]))
                     solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, dropped))
                 minv = jax.lax.stop_gradient(structured_inverse(jnp.eye(y0.shape[0]) - gdt * J, self.structure))
+
+            def chord(_, carry):
+                value, _ = carry
+                update = minv @ (value - vf(ts[i], ypart + gdt * value, args))
+                return value - update, update
+
             dfi = jnp.zeros_like(fi)
-            for _ in range(self.n_iter):
-                dfi = minv @ (fi - vf(ts[i], ypart + gdt * fi, args))
-                fi = fi - dfi
+            if self.roll_chord:
+                fi, dfi = jax.lax.fori_loop(0, self.n_iter, chord, (fi, dfi))
+            else:
+                for j in range(self.n_iter):
+                    fi, dfi = chord(j, (fi, dfi))
             conv = conv + jnp.abs(gdt * dfi)
             f.append(fi)
         y1 = ypart + gdt * fi

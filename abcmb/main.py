@@ -64,6 +64,7 @@ class Model(eqx.Module):
     run_one_cosmology : Compute CMB angular and matter power spectra for one cosmology
     run_parallel_cosmologies : Compute the same spectra for several cosmologies at once (batched)
     run_parallel_cosmologies_jvp : Compute batched TT, TE, and EE spectra, with forward-mode derivatives
+    prepare_jit : Fix the perturbation solver layout before tracing an outer jit
     __call__ : Deprecated alias of run_one_cosmology, to be removed in 1.2.0
     add_derived_parameters : Compute derived parameters
     run_cosmology_abbr : Run the pipeline on parameters that already include derived keys
@@ -174,6 +175,43 @@ class Model(eqx.Module):
             self.abundanceModel = None
 
         self.adjoint = adjoint
+
+    def prepare_jit(self, reference_params):
+        """
+        Return a copy of this model for use inside a single-device jax.jit.
+
+        Parameters:
+        -----------
+        reference_params : dict or list of dict
+            One or more concrete cosmologies, as for run_one_cosmology.
+            Include examples with all relevant couplings turned on.
+
+        Returns:
+        --------
+        Model
+            A copy with the fixediter_kvaerno5 block layout determined from
+            the union of the reference Jacobian patterns. Only the indices
+            are reused. The solver still checks for dropped couplings.
+
+        Notes:
+        ------
+        Call this outside jit and close over the returned model. Use
+        shard=False for batched calls. Recombination runs on the same device
+        as the rest of the computation, and JVP direction counts stay fixed.
+        """
+        if self.specs["PE_solver"] != "fixediter_kvaerno5":
+            raise ValueError("prepare_jit requires PE_solver='fixediter_kvaerno5'.")
+        if isinstance(reference_params, dict):
+            reference_params = [reference_params]
+        if not reference_params:
+            raise ValueError("Provide at least one reference cosmology.")
+        params, *_ = stack_batch([self.add_derived_parameters(p) for p in reference_params], shard=False)
+        BG, _ = self.get_BG_batched(params)
+        pe = self.PE.probe_structure((BG, params), batched=True)
+        # Avoid duplicating the whole RHS six times per stage in CPU JVPs.
+        if jax.default_backend() == 'cpu':
+            pe = eqx.tree_at(lambda p: p.roll_chord, pe, True)
+        return eqx.tree_at(lambda m: m.PE, self, pe)
 
     # need this outside of the main jit context
     # since we want LINX/HyRex to run on CPU
@@ -311,13 +349,17 @@ class Model(eqx.Module):
         num_cosmologies = len(params_list)
         params, params_dot, shardfn, dir_shardfn, n_dev = stack_batch(params_list, params_dots, shard)
         
-        # strip out parameters of the primordial power spectrum that don't impact
-        # BG, PT for faster gradients
-        BGPT_params, BGPT_params_dot, active = drop_primordial(params, params_dot, self.SS.spectrum_only_params)
+        # Outside an outer jit, skip directions that affect only the spectrum.
+        if self.PE.jac_structure is None:
+            BGPT_params, BGPT_params_dot, active = drop_primordial(params, params_dot, self.SS.spectrum_only_params)
+        else:
+            # The nonzero tangent directions can change at runtime under jit.
+            BGPT_params, BGPT_params_dot, active = params, params_dot, np.ones(len(params_dots), dtype=bool)
         if active.any():
             BG, BG_dot = self.get_BG_batched(BGPT_params, BGPT_params_dot, shardfn, dir_shardfn)
             PT, PT_dot = self.PE.full_evolution_batched((BG, BGPT_params), k_chunk_size=k_chunk_size,args_dot=(BG_dot, BGPT_params_dot))
-            BG_dot, PT_dot = pad_directions((BG_dot, PT_dot), active)
+            if not active.all():
+                BG_dot, PT_dot = pad_directions((BG_dot, PT_dot), active)
         else: # if e.g. only A_s and n_s derivatives were requested
             BG, _ = self.get_BG_batched(BGPT_params, shardfn=shardfn)
             PT = self.PE.full_evolution_batched((BG, BGPT_params), k_chunk_size=k_chunk_size)

@@ -24,15 +24,42 @@ How do I take gradients of ABCMB output?
 ----------------------------------------
 In general it is best to use ``jax.jacfwd``, or forward accumulation, with ABCMB.  There are many internal states to trace over, which can quickly push memory requirements out of hand, when attempting to use reverse AD like ``jax.grad`` or ``jax.jacrev`` with ABCMB.
 
+Can I wrap the solver in an outer ``jax.jit``?
+----------------------------------------------
+
+The default ``fixediter_kvaerno5`` solver inspects the Jacobian on the host to
+choose its block layout. Call ``prepare_jit`` once outside the transformation
+and capture the returned model in a function, for example
+
+.. code-block:: python
+
+    import jax
+    from abcmb.main import Model
+
+    model = Model().prepare_jit({"h": 0.67})
+
+    @jax.jit
+    def tt(h):
+        return model.run_one_cosmology({"h": h}).ClTT
+
+    first, second = tt(0.67), tt(0.68)
+
+The prepared model recomputes the Jacobian values for each solve. If a coupling
+can vanish at the reference point, pass a list of representative cosmologies
+that includes nonzero values. If the solver reports a dropped coupling, prepare
+again with broader coverage or use the original model outside the outer jit.
+
+For single-device batching, pass ``shard=False`` to ``run_parallel_cosmologies``
+or ``run_parallel_cosmologies_jvp``. The latter keeps all tangent directions.
+An outer jit can increase compilation time and memory use. It also places
+HyRex and any LINX calculation on the same device as the rest of the solve.
+On CPU, the prepared solver uses a loop for the same fixed number of chord
+iterations to limit compiler memory use. GPU runs keep the unrolled iterations.
+Use the original model for automatic CPU offloading and per-call probing.
+
 Why am I seeing my code recompile?
 ----------------------------------
 There are a few reasons why otherwise JAX-safe code might not call the cached JIT-compiled version.  Passing in different data types to the same JIT-compiled argument will trigger recompilation (i.e. passing in "``1``" vs "``1.``").
-
-You may also be seeing recompilation because you wrapped ``Model.run_cosmology`` in a larger ``jit`` context.  We do not recommend enclosing ``Model.run_cosmology`` in another ``jax.jit``, for a couple reasons:
-
-1. ``add_derived_parameters``, the first auxiliary function to be called under the hood, is intended to be called outside of ``jit``.   This in principle can be worked around by wrapping your inputs to your exterior-most ``jit`` context in ``jnp.array``.
-
-2. LINX is CPU-optimized and has been carefully extracted from the rest of the ABCMB ``jit`` context so that it will always run on CPU, regardless of whether a GPU is present.  Wrapping ``Model.run_cosmology`` in a larger ``jit`` context will slow down your code substantially if you are running with BBN.  Future versions may also force CPU evaluation of HyRex in a similar fashion, so you will always be taking a performance hit if you choose to ``jit`` ``Model.run_cosmology``.
 
 Finally, you may be seeing recompilation because you've encountered a bug!  After you've ruled out the causes above, feel free to open an issue on our `GitHub <https://github.com/TonyZhou729/ABCMB>`_.   If you'd like to explore the cause yourself, turn on ``jax.config.update("explain_cache_misses"=True)`` before running your recompiling code.
 
