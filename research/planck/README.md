@@ -1,5 +1,7 @@
 # ABCMB and Planck in a compiled Metropolis loop
 
+[Chinese report](RESULTS.zh.md) · [Equations and methodology](METHODS.zh.md) · [Measured values](measurements.json)
+
 This research branch keeps the ABCMB solver defaults. The scripts in this directory test three changes independently.
 
 * Prepare the structural Jacobian pattern once from the initial cosmologies, then compile a block of transitions with `jax.lax.scan`. No model preparation is needed inside a transition.
