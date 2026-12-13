@@ -41,7 +41,10 @@ def difference(new, old, scale, suffix):
 
 def summarize(folder, candidate=None):
     meta = json.loads((folder / "summary.json").read_text())
-    assert meta["paired_implicit"]
+    saves = meta.get("paired_saves", False)
+    assert meta["paired_implicit"] or saves
+    if saves and candidate is not None:
+        raise ValueError("A save comparison uses the paired run alone")
     steps = meta["L"]
     trial = folder if candidate is None else candidate
     trial_meta = json.loads((trial / "summary.json").read_text())
@@ -91,6 +94,7 @@ def summarize(folder, candidate=None):
     return dict(
         device=meta["device"],
         mode=trial_meta.get("implicit_jvp", True),
+        paired_saves=saves,
         spectra=["TT", "EE", "BB", "TE"],
         names=meta["names"],
         scales=meta["scale"],

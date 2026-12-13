@@ -14,15 +14,22 @@ from boltzmann import prepare, stages
 from target import CENTER, COSMO_SCALE
 
 
-def run(out, mode=True):
+def run(out, mode=True, paired_saves=False):
     out.mkdir(exist_ok=False, parents=True)
     assert jax.default_backend() == "cpu" and jax.config.x64_enabled
     rows = jnp.asarray(CENTER + np.array([[-0.45], [0.45]]) * COSMO_SCALE)
     model = prepare(rows, coarse=True, implicit_jvp=mode)
     print("Perturbation implicit_jvp", model.PE.specs["implicit_jvp"], flush=True)
+    if paired_saves:
+        def variant(enabled):
+            specs = {**model.PE.specs, "indexed_saves": enabled}
+            return eqx.tree_at(lambda m: m.PE.specs, model, specs)
+
+        baseline, model = variant(False), variant(True)
+    else:
+        specs = {**model.PE.specs, "implicit_jvp": False}
+        baseline = eqx.tree_at(lambda m: m.PE.specs, model, specs)
     _, (bg, new, project) = stages(model)
-    specs = {**model.PE.specs, "implicit_jvp": False}
-    baseline = eqx.tree_at(lambda m: m.PE.specs, model, specs)
     _, (_, old, _) = stages(baseline)
     z, dz, dp = jax.block_until_ready(bg(rows, True))
     timings = {"implicit": [], "original": []}
@@ -46,6 +53,7 @@ def run(out, mode=True):
 
         result = dict(
             mode=mode,
+            paired_saves=paired_saves,
             times_including_first=timings,
             speedup=np.mean(timings["original"][1:]) / np.mean(timings["implicit"][1:]),
             relative_spectra=error("c").tolist(),
@@ -59,5 +67,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--mode", choices=("banded", "packed"))
+    parser.add_argument(
+        "--paired-saves", action="store_true",
+        help="Keep the implicit JVP fixed and compare indexed saves with ForwardMode",
+    )
     args = parser.parse_args()
-    run(args.out, args.mode or True)
+    run(args.out, args.mode or True, args.paired_saves)

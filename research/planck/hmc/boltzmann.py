@@ -17,12 +17,14 @@ def physical(row):
     return p
 
 
-def prepare(rows, coarse=False, implicit_jvp=False):
+def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False):
     opts = dict(l_max=2508, k_max=0.5)
     if coarse:
         opts = dict(l_max=64, k_max=0.05, k_step_super=0.035, k_step_sub=0.38)
     if implicit_jvp:
         opts["implicit_jvp"] = implicit_jvp
+    if indexed_saves:
+        opts["indexed_saves"] = True
     m = Model(
         user_species=(species.MassiveNeutrino,),
         lensing=True,
@@ -38,6 +40,7 @@ def prepare(rows, coarse=False, implicit_jvp=False):
     )
     m = m.prepare_jit([physical(row) for row in rows])
     assert m.PE.specs.get("implicit_jvp", False) == implicit_jvp
+    assert m.PE.specs.get("indexed_saves", False) == indexed_saves
     assert set(m.SS.spectrum_only_params) == {"A_s", "n_s"}
     if not coarse:
         assert len(m.PE.k_axis_perturbations) == 601

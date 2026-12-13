@@ -89,6 +89,9 @@ class PerturbationEvolver(eqx.Module):
         self.k_axis_perturbations = k_axis_perturbations
         self.specs = specs
         self.adjoint = adjoint
+        if specs.get("indexed_saves", False):
+            if adjoint is not diffrax.ForwardMode or specs["PE_solver"] != "fixediter_kvaerno5":
+                raise ValueError("indexed_saves requires fixediter_kvaerno5 and ForwardMode")
         self.jac_structure = None
         self.roll_chord = False
         mode = specs.get('stage_mode', 'chord')
@@ -755,7 +758,11 @@ class PerturbationEvolver(eqx.Module):
             stepsize_controller = diffrax.ClipStepSizeController(stepsize_controller, jump_ts=jnp.atleast_1d(lna_rsa))
             solver_args = (k, *args, lna_rsa)
         saveat = diffrax.SaveAt(ts=lna, solver_state=fixediter) # need to save the state so we can double check our inverses were good
-        adjoint=self.adjoint()
+        if self.specs.get("indexed_saves", False):
+            from .utils.indexed_save import IndexedForwardMode
+            adjoint = IndexedForwardMode()
+        else:
+            adjoint = self.adjoint()
 
         sol = diffrax.diffeqsolve(
             term, solver,

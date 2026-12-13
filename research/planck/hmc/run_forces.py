@@ -40,7 +40,8 @@ def run(args):
         rw_scale=args.rw_scale,
         seed=20261213,
         paired_implicit=args.paired_implicit,
-        implicit_jvp=args.implicit_mode or args.paired_implicit,
+        paired_saves=args.paired_saves,
+        implicit_jvp=args.implicit_mode or args.paired_implicit or args.paired_saves,
         events=[],
         moves=[],
     )
@@ -110,7 +111,9 @@ def run(args):
     q0 = jax.device_put(encode(init), dev)
     x0, ld0, dx0, dld0 = decode(q0)
     np.testing.assert_allclose(x0, init, atol=1e-12, rtol=1e-13)
-    model = clock("prepare", prepare, x0[:, :6], False, report["implicit_jvp"])
+    model = clock(
+        "prepare", prepare, x0[:, :6], False, report["implicit_jvp"], args.paired_saves
+    )
     print("Perturbation implicit_jvp", model.PE.specs.get("implicit_jvp", False), flush=True)
     _, (background, evolve, project) = stages(model)
 
@@ -187,7 +190,7 @@ def run(args):
         record("hmc", i, elapsed, state, key, info, extra)
 
     hmc_move(0)
-    if args.paired_implicit or args.implicit_mode:
+    if report["implicit_jvp"]:
         # Keep real HMC timings separate from the matched-input comparison.
         for i in range(1, args.rounds):
             hmc_move(i)
@@ -195,8 +198,9 @@ def run(args):
             c, jac, parts, g = gradients(x, label)
             save(name, x=x, c=c, jac=jac, parts=parts, force=g)
 
-        if args.paired_implicit:
-            specs = {**model.PE.specs, "implicit_jvp": False}
+        if args.paired_implicit or args.paired_saves:
+            key_to_disable = "indexed_saves" if args.paired_saves else "implicit_jvp"
+            specs = {**model.PE.specs, key_to_disable: False}
             reference = eqx.tree_at(lambda m: m.PE.specs, model, specs)
             _, (_, evolve, _) = stages(reference)
             compare(x0, "init_reference", "reference_seed")
@@ -265,7 +269,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", type=Path, default=Path("data"))
     p.add_argument("--out", type=Path, default=Path("forces"))
-    p.add_argument(
+    paired = p.add_mutually_exclusive_group()
+    paired.add_argument(
+        "--paired-saves",
+        action="store_true",
+        help="Compare indexed and standard saves with the same implicit JVP at matched positions",
+    )
+    paired.add_argument(
         "--paired-implicit",
         action="store_true",
         help="Run implicit HMC and replay the same positions with iteration JVPs instead of RW/FD",
@@ -287,10 +297,10 @@ if __name__ == "__main__":
     p.add_argument("--dt", type=float, default=0.65)
     p.add_argument("--rw-scale", type=float, default=0.46)
     a = p.parse_args()
-    if a.positions_from and (a.paired_implicit or not a.implicit_mode):
+    if a.positions_from and (a.paired_implicit or a.paired_saves or not a.implicit_mode):
         p.error("--positions-from requires --implicit-mode without --paired-implicit")
     if not (
-        1 <= a.rounds and (a.paired_implicit or a.implicit_mode or a.rounds <= a.rw_rounds)
+        1 <= a.rounds and (a.paired_implicit or a.paired_saves or a.implicit_mode or a.rounds <= a.rw_rounds)
         and 0 <= a.fd <= 6
         and a.steps > 0
         and a.dt > 0

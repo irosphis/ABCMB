@@ -7,6 +7,7 @@ import equinox as eqx
 from jax.sharding import Mesh, NamedSharding, PartitionSpec
 
 from .type_helpers import _to_float
+from .indexed_save import DIRECTION_AXIS
 
 
 def make_shardfn(shard=True, axis=0):
@@ -139,7 +140,7 @@ def jvp_stage(fn, primals, tangents=None):
     # run a second time to save all of the outputs of the perturbations call
     diffs, statics = zip(*(eqx.partition(p, eqx.is_inexact_array) for p in primals))
     f = lambda *ds: fn(*(eqx.combine(d, s) for d, s in zip(ds, statics)))
-    out, out_dot = jax.vmap(lambda *ts: jax.jvp(f, diffs, ts), out_axes=(None, 0))(*tangents)
+    out, out_dot = jax.vmap(lambda *ts: jax.jvp(f, diffs, ts), out_axes=(None, 0), axis_name=DIRECTION_AXIS)(*tangents)
     return out, eqx.filter(out_dot, eqx.is_inexact_array)
 
 def jvp_stage_chunked(fn, primals, tangents, chunk=None, shardfn=None, dir_shardfn=None):
