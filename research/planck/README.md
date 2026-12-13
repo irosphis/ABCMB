@@ -1,6 +1,6 @@
 # ABCMB and Planck in a compiled Metropolis loop
 
-[Chinese report](RESULTS.zh.md) · [Equations and methodology](METHODS.zh.md) · [Measured values](measurements.json)
+[Chinese report](RESULTS.zh.md) · [Equations and methodology](METHODS.zh.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md)
 
 This research branch keeps the ABCMB solver defaults. The scripts in this directory test three changes independently.
 

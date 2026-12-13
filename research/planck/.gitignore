@@ -5,3 +5,17 @@ fast/
 *.tar.gz
 jacobian_cpu.json
 .ruff_cache/
+cache/
+profile/
+layout.npz
+linear-solve.json
+attribution.npz
+/attribution.json
+cpu-original/
+cpu-schur/
+/quadrupole.json
+quadrupole.npz
+bessel-jvp.npz
+/radial.json
+/endpoint.json
+/radial-results.json
