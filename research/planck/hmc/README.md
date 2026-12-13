@@ -28,6 +28,7 @@ unset CLIPY_NOJAX
 export JAX_PLATFORMS=cuda,cpu
 python hmc/run_forces.py --data data --out forces
 python hmc/analyze.py forces
+python hmc/jumps.py forces > prefix-check.json
 ```
 
 The defaults use two starting points and the original Planck 2018 Plik
@@ -55,6 +56,11 @@ constraints. `analyze.py` also reads optional one-second
 `nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu --format=csv`
 records in forces/gpu_samples.csv with UTC timestamps.
 
+`jumps.py` uses the saved momenta and densities to estimate the squared
+jump averaged over the acceptance uniform at each observed proposal. For
+two-step HMC it also reconstructs the first step in isolation. The prefix
+uses the two-step chain starts and does not describe a separate Markov chain.
+
 ## Verification on CPU
 
 ```bash
@@ -63,6 +69,7 @@ python hmc/check_hmc.py
 python hmc/check_directions.py --coarse
 python hmc/check_score.py --data data forces/seed.npz score-check.json
 python hmc/replay.py --data data --out forces
+python hmc/project_fd.py --data data forces
 ```
 
 The score test perturbs the spectra along the saved tangents and checks

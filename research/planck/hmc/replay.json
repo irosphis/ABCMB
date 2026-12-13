@@ -1,0 +1,184 @@
+{
+  "rows": [
+    {
+      "label": "hmc",
+      "i": 0,
+      "taken": [
+        false,
+        true
+      ],
+      "lowE_delta": [
+        0.09390179251948894,
+        0.02003402668066201
+      ],
+      "different_without_lowE": 1,
+      "max_abs_probability_change": 0.06377991968034791
+    },
+    {
+      "label": "hmc",
+      "i": 1,
+      "taken": [
+        true,
+        true
+      ],
+      "lowE_delta": [
+        -0.4388805154786155,
+        -0.6701814208126393
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.36995716853482186
+    },
+    {
+      "label": "hmc",
+      "i": 2,
+      "taken": [
+        false,
+        true
+      ],
+      "lowE_delta": [
+        -0.48804060342968114,
+        0.16460375891446688
+      ],
+      "different_without_lowE": 1,
+      "max_abs_probability_change": 0.3311627907442456
+    },
+    {
+      "label": "hmc",
+      "i": 3,
+      "taken": [
+        true,
+        true
+      ],
+      "lowE_delta": [
+        -0.08131822587853321,
+        0.6992843822567352
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.0
+    },
+    {
+      "label": "rw",
+      "i": 0,
+      "taken": [
+        false,
+        false
+      ],
+      "lowE_delta": [
+        -0.03081641074194863,
+        -0.07407730430296056
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.018372547638720094
+    },
+    {
+      "label": "rw",
+      "i": 1,
+      "taken": [
+        false,
+        false
+      ],
+      "lowE_delta": [
+        0.09702252202873751,
+        -0.1447593587689937
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.04343157077993698
+    },
+    {
+      "label": "rw",
+      "i": 2,
+      "taken": [
+        true,
+        false
+      ],
+      "lowE_delta": [
+        -0.19554080199029045,
+        -0.08802328204725995
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.09211560535974339
+    },
+    {
+      "label": "rw",
+      "i": 3,
+      "taken": [
+        false,
+        false
+      ],
+      "lowE_delta": [
+        -0.06787430757779589,
+        0.183648363535724
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.048284714470966855
+    },
+    {
+      "label": "rw",
+      "i": 4,
+      "taken": [
+        false,
+        false
+      ],
+      "lowE_delta": [
+        -0.39894924978440827,
+        0.055816864011944745
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.1352943491521516
+    },
+    {
+      "label": "rw",
+      "i": 5,
+      "taken": [
+        false,
+        true
+      ],
+      "lowE_delta": [
+        -0.1088399481337774,
+        -0.47876575710256475
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.03502170685678263
+    },
+    {
+      "label": "rw",
+      "i": 6,
+      "taken": [
+        false,
+        false
+      ],
+      "lowE_delta": [
+        -0.3809651203950466,
+        0.24729851936436376
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.19122954848536144
+    },
+    {
+      "label": "rw",
+      "i": 7,
+      "taken": [
+        false,
+        false
+      ],
+      "lowE_delta": [
+        -0.061434607860689994,
+        -0.29138654662042995
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.12404204963356608
+    }
+  ],
+  "max_abs_deviation": {
+    "x": 8.526512829121202e-14,
+    "log_jacobian": 2.842170943040401e-14,
+    "scaled_force": 6.616929226765933e-13,
+    "likelihood": 4.092726157978177e-12,
+    "grad": 1.1057821325266559e-13,
+    "logp": 4.092726157978177e-12,
+    "momentum": 1.2112533198660458e-13,
+    "z": 8.482103908136196e-14,
+    "log_acceptance": 7.958078640513122e-12,
+    "accept_prob": 3.1282754164863036e-12
+  }
+}
