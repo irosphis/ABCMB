@@ -6,7 +6,7 @@ import diffrax
 import equinox as eqx
 
 from .utils import constants as cnst
-from .utils.fixediter_kvaerno5 import FixedIterKvaerno5, check_structure, jacobian_structure, multipole_tails, coloring
+from .utils.fixediter_kvaerno5 import FixedIterKvaerno5, check_structure, jacobian_structure, multipole_tails, coloring, hierarchy_dropped
 from .utils import quadrature
 from .utils import tables
 from .utils.batching import jvp_stage
@@ -72,6 +72,7 @@ class PerturbationEvolver(eqx.Module):
     jac_structure : tuple
     roll_chord : bool
     jac_tails: tuple = eqx.field(static=True)
+    schur_tails: tuple = eqx.field(static=True)
 
     adjoint : "diffrax.adjoint" = eqx.field(static=True)
 
@@ -95,12 +96,18 @@ class PerturbationEvolver(eqx.Module):
         if mode not in ('chord', 'matrix', 'direct'):
             raise ValueError('stage_mode must be chord, matrix, or direct')
         self.jac_tails = ()
-        if mode != 'chord' or compressed:
+        compact = specs.get('hierarchy_schur', False)
+        self.schur_tails = ()
+        if compact and (mode != 'chord' or compressed):
+            raise ValueError('hierarchy_schur requires the full Jacobian and chord stages')
+        if mode != 'chord' or compressed or compact:
             tails = multipole_tails(species_list)
             if not tails or specs['PE_solver'] != 'fixediter_kvaerno5':
                 raise ValueError('Experimental operators require supported linear scalar species and fixediter_kvaerno5')
             if compressed:
                 self.jac_tails = tails
+            if compact:
+                self.schur_tails = tails
 
     def full_evolution(self, args):
         """
@@ -660,6 +667,8 @@ class PerturbationEvolver(eqx.Module):
             "fixediter_kvaerno5 finds its Jacobian structure from concrete cosmologies, so it does not run "
             "under an outer jax.jit without preparation. Call Model.prepare_jit outside jit "
             "or use PE_solver='kvaerno5'.")
+        if self.schur_tails and np.any(pattern & hierarchy_dropped(len(pattern), self.schur_tails)):
+            raise ValueError('Unexpected coupling between the core and multipole tails.')
         if self.jac_tails:
             colors, allowed = coloring(len(pattern), self.jac_tails)
             if np.any(pattern & ~allowed) or np.any(allowed @ np.eye(colors.max()+1)[colors] > 1):
@@ -706,7 +715,8 @@ class PerturbationEvolver(eqx.Module):
         if fixediter and self.jac_structure is None:
             raise ValueError("fixediter_kvaerno5 needs a Jacobian structure: see probe_structure.")
         solver = (FixedIterKvaerno5(structure=self.jac_structure, roll_chord=self.roll_chord,
-                                    stages=self.specs.get('stage_mode', 'chord'), tails=self.jac_tails)
+                                    stages=self.specs.get('stage_mode', 'chord'), tails=self.jac_tails,
+                                    schur_tails=self.schur_tails)
                   if fixediter else diffrax.Kvaerno5())
 
         # Three tiers: small k, large k, and the lensing-only extension above

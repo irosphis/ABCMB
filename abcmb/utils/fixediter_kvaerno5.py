@@ -198,6 +198,68 @@ def compressed_jacobian(fun, y, tails):
     return jnp.where(mask, columns[:, colors], 0.0)
 
 
+def hierarchy_layout(n, tails):
+    """Core, padded tails, interface indices and permutation back to species order.
+
+    Each high-multipole tail [a, b) communicates only through the pair (a-1, a).
+    Padding duplicates a valid index for safe gathers and is projected out.
+    """
+    if not tails or any(not 0 < a < b <= n for a, b in tails):
+        raise ValueError("Invalid multipole tails.")
+    if any(end >= start for (_, end), (start, _) in zip(tails, tails[1:])):
+        raise ValueError("Tails must be ordered and separated by core variables.")
+    starts, stops = np.asarray(tails).T
+    indices = starts[:, None] + np.arange(max(stops - starts))
+    valid = indices < stops[:, None]
+    core = np.delete(np.arange(n), indices[valid])
+    ports = np.searchsorted(core, starts - 1)
+    pos = np.empty(n, dtype=int)
+    pos[core] = np.arange(core.size)
+    pos[indices[valid]] = core.size + np.flatnonzero(valid)
+    return core, np.where(valid, indices, 0), valid, ports, pos
+
+
+def hierarchy_dropped(n, tails):
+    """Entries ignored by the rank-one Schur complement, checked at each factorization."""
+    core, _, _, _, _ = hierarchy_layout(n, tails)
+    dropped = np.ones((n, n), dtype=bool)
+    dropped[np.ix_(core, core)] = False
+    for a, b in tails:
+        dropped[a:b, a:b] = False
+        dropped[a, a-1] = dropped[a-1, a] = False
+    return dropped
+
+
+def hierarchy_factor(M, tails):
+    """Factor M once. Keep only the core rows of the inverse and local tail factors."""
+    core, block, valid, ports, pos = hierarchy_layout(M.shape[0], tails)
+    first = block[:, 0]
+    boundary = core[ports]
+    T = M[block[:, :, None], block[:, None, :]]
+    T = jnp.where(valid[:, :, None] & valid[:, None, :], T, jnp.eye(block.shape[1], dtype=M.dtype))
+    Ti = jnp.linalg.inv(T)
+    # U and V each have one nonzero per tail, at its first multipole.
+    u, v = M[boundary, first], M[first, boundary]
+    W = Ti[:, :, 0] * v[:, None]
+    Z = Ti[:, 0, :] * u[:, None]
+    S = M[core[:, None], core[None, :]].at[ports, ports].add(-u * W[:, 0])
+    A = jnp.linalg.inv(S)
+    AZ = (A[:, ports, None] * Z[None, :, :]).reshape(core.size, -1)
+    top = jnp.concatenate((A, -AZ), axis=1)[:, pos]
+    return top, Ti, W
+
+
+def hierarchy_apply(factors, rhs, tails):
+    """Apply a precomputed chord solve without forming the full inverse."""
+    top, Ti, W = factors
+    _, block, _, ports, pos = hierarchy_layout(rhs.size, tails)
+    x = top @ rhs
+    # Dummy entries solve an isolated identity system and are never returned.
+    local = jnp.sum(Ti * rhs[block][:, None, :], axis=-1)
+    y = local - W * x[ports, None]
+    return jnp.concatenate((x, y.reshape(-1)))[pos]
+
+
 class FixedIterKvaerno5(diffrax.AbstractSolver):
     """
     Kvaerno5 with a fixed number of chord iterations per implicit stage
@@ -228,6 +290,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
     # Research options. Only enable on the standard linear scalar hierarchy.
     tails: tuple = eqx.field(static=True, default=())
     stages: str = eqx.field(static=True, default="chord")
+    schur_tails: tuple = eqx.field(static=True, default=())
 
     term_structure: ClassVar = diffrax.AbstractTerm
     interpolation_cls: ClassVar = diffrax.Kvaerno5.interpolation_cls
@@ -289,11 +352,18 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             if minv is None:
                 y_jac, a_jac = jax.lax.stop_gradient((ypart + gdt * fi, args))
                 J = self._jacobian(lambda y: vf(ts[i], y, a_jac), y_jac)
-                idx = np.flatnonzero(dropped_mask(self.structure, y0.shape[0]))
+                if self.schur_tails:
+                    idx = np.flatnonzero(hierarchy_dropped(y0.size, self.schur_tails))
+                else:
+                    idx = np.flatnonzero(dropped_mask(self.structure, y0.shape[0]))
                 if idx.size:
                     dropped = jnp.abs(gdt) * jnp.max(jnp.abs(J.reshape(-1)[idx]))
                     solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, dropped))
-                minv = jax.lax.stop_gradient(structured_inverse(jnp.eye(y0.shape[0]) - gdt * J, self.structure))
+                M = jnp.eye(y0.size, dtype=y0.dtype) - gdt * J
+                if self.schur_tails:
+                    minv = jax.lax.stop_gradient(hierarchy_factor(M, self.schur_tails))
+                else:
+                    minv = jax.lax.stop_gradient(structured_inverse(M, self.structure))
 
             if self.stages != 'chord':
                 node = min(i-1, 4)
@@ -314,7 +384,10 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
                 value, _ = carry
                 y = ypart + gdt * value
                 rhs = A @ y if self.stages == "matrix" else vf(ts[i], y, args)
-                update = minv @ (value - rhs)
+                if self.schur_tails:
+                    update = hierarchy_apply(minv, value - rhs, self.schur_tails)
+                else:
+                    update = minv @ (value - rhs)
                 return value - update, update
 
             dfi = jnp.zeros_like(fi)

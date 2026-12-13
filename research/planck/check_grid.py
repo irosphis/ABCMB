@@ -14,6 +14,7 @@ from abcmb.main import Model
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--moving", action="store_true", help="Differentiate the uniform grid origin")
+parser.add_argument("--schur", action="store_true", help="Use the compact multipole Schur factors")
 parser.add_argument("--output", type=Path, required=True)
 a = parser.parse_args()
 a.output.mkdir(exist_ok=False, parents=True)
@@ -28,6 +29,7 @@ model = Model(
     input_tau_reion=True,
     rsa=True,
     differentiate_transfer_start=a.moving,
+    hierarchy_schur=a.schur,
 )
 names = ["omega_b", "omega_cdm", "h", "tau_reion", "logAs", "n_s"]
 x = jnp.array([0.02237, 0.120, 0.674, 0.0544, np.log(21.0), 0.9649])
@@ -68,6 +70,7 @@ def evaluate(u, v):
 print("prepared", len(m.PE.k_axis_perturbations), perf_counter() - t0)
 report = dict(
     moving=a.moving,
+    schur=a.schur,
     jax=jax.__version__,
     k=len(m.PE.k_axis_perturbations),
     ell_max=64,
