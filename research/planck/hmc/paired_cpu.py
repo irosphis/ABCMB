@@ -19,6 +19,7 @@ def run(out, mode=True):
     assert jax.default_backend() == "cpu" and jax.config.x64_enabled
     rows = jnp.asarray(CENTER + np.array([[-0.45], [0.45]]) * COSMO_SCALE)
     model = prepare(rows, coarse=True, implicit_jvp=mode)
+    print("Perturbation implicit_jvp", model.PE.specs["implicit_jvp"], flush=True)
     _, (bg, new, project) = stages(model)
     specs = {**model.PE.specs, "implicit_jvp": False}
     baseline = eqx.tree_at(lambda m: m.PE.specs, model, specs)

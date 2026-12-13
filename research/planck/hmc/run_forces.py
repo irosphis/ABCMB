@@ -111,6 +111,7 @@ def run(args):
     x0, ld0, dx0, dld0 = decode(q0)
     np.testing.assert_allclose(x0, init, atol=1e-12, rtol=1e-13)
     model = clock("prepare", prepare, x0[:, :6], False, report["implicit_jvp"])
+    print("Perturbation implicit_jvp", model.PE.specs.get("implicit_jvp", False), flush=True)
     _, (background, evolve, project) = stages(model)
 
     def compute(rows, diff, tag):

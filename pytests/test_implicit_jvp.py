@@ -144,3 +144,26 @@ def test_grouping_rejects_nonlocal_tail_entry():
     init = solver.init(term, 0.0, 0.01, y, None)
     result = solver.step(term, 0.0, 0.01, y, None, init, False)
     assert result[3] > 1e-10
+
+
+@pytest.mark.parametrize("mode", [False, True, "packed", "banded"])
+def test_benchmark_passes_requested_mode(mode, monkeypatch):
+    # Keep the CLI-facing helper from collapsing the two grouped choices to True.
+    pytest.importorskip("blackjax")
+    pytest.importorskip("clipy")
+    planck = Path(__file__).resolve().parents[1] / "research" / "planck"
+    monkeypatch.syspath_prepend(str(planck))
+    monkeypatch.syspath_prepend(str(planck / "hmc"))
+    import boltzmann
+
+    class Requested(Exception):
+        pass
+
+    def check(**options):
+        got = options.get("implicit_jvp", False)
+        assert got == mode and type(got) is type(mode)
+        raise Requested
+
+    monkeypatch.setattr(boltzmann, "Model", check)
+    with pytest.raises(Requested):
+        boltzmann.prepare(None, implicit_jvp=mode)
