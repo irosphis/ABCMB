@@ -1,6 +1,8 @@
 # ABCMB and Planck in a compiled Metropolis loop
 
-[Chinese report](RESULTS.zh.md) · [Equations and methodology](METHODS.zh.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md) · [Gradient sampling](hmc/README.md)
+[Results](RESULTS.md) · [Equations and methodology](METHODS.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md) · [Gradient sampling](hmc/README.md)
+
+For the latest perturbation work, see the [implicit differentiation method](hmc/IMPLICIT.md) and [paired L4 measurements](hmc/implicit/RESULTS.md). The earlier reports describe the baselines used in those comparisons.
 
 This research branch keeps the ABCMB solver defaults. The scripts in this directory test three changes independently.
 
@@ -75,3 +77,11 @@ JAX_PLATFORMS=cpu python check_grid.py --moving --output out/moving
 ```
 
 Both runs use a small, unlensed 19-mode grid, with multipoles 2 through 64. They save spectra, six directional derivatives and two-step central differences. On the tested point, the largest TE discrepancy over both step sizes for the baryon density fell from 4.61% to 0.37%. The corresponding TT discrepancy remained 2.76%. The change improves agreement with the discretized forward code in this test. Its effect on the continuous solution and on Planck-scale gradients remains open.
+
+## Rebuild the figures
+
+Run `python figures.py` from this directory with Matplotlib and its dependencies
+installed. The script reads the checked-in JSON files and regenerates all four
+report figures without a GPU or Planck data installation. [Chord step counts](chord_steps.json)
+pair each sampled grid index with the number of attempted integration steps
+from the CPU diagnostic. The work estimate includes padding in the last group.

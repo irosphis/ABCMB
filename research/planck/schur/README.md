@@ -1,7 +1,7 @@
 # Compact chord solves for the multipole hierarchies
 
 This experiment compares two FP64 implementations of the same fixed-iteration
-Kvaerno5 update. See [the measurements and derivation](RESULTS.zh.md).
+Kvaerno5 update. See [the measurements and derivation](RESULTS.md).
 The new option is off by default. It requires the existing scalar-species
 layout, the full Jacobian and chord stages. The model checks the coupling
 pattern before integration and monitors unexpected entries during integration.
