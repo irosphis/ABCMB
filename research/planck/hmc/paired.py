@@ -39,27 +39,36 @@ def difference(new, old, scale, suffix):
     )
 
 
-def summarize(folder):
+def summarize(folder, candidate=None):
     meta = json.loads((folder / "summary.json").read_text())
     assert meta["paired_implicit"]
     steps = meta["L"]
+    trial = folder if candidate is None else candidate
+    trial_meta = json.loads((trial / "summary.json").read_text())
+    assert trial_meta["names"] == meta["names"] and trial_meta["scale"] == meta["scale"]
+    assert trial_meta["device"] == meta["device"]
     scale = np.array(meta["scale"])
     matched = [
-        difference(read(folder / "seed.npz"), read(folder / "reference_seed.npz"), scale, "")
+        difference(read(trial / "seed.npz"), read(folder / "reference_seed.npz"), scale, "")
     ]
     for i, move in enumerate(meta["moves"]):
         assert move["label"] == "hmc" and move["i"] == i
         proposal = read(folder / f"hmc_{i}.npz")
         for k in range(steps):
             reference = read(folder / f"reference_{i}_{k}.npz")
-            matched.append(difference(proposal, reference, scale, f"_step{k}"))
+            if candidate is None:
+                matched.append(difference(proposal, reference, scale, f"_step{k}"))
+            else:
+                values = read(candidate / f"matched_{i}_{k}.npz")
+                matched.append(difference(values, reference, scale, ""))
 
     def maximum(key, axis=None):
         return np.max(np.abs([r[key] for r in matched]), axis=axis)
 
     def durations(prefix):
         names = ["bg", "pe", "cls", "score", "pullback"]
-        rows = [e for e in meta["events"] if e["phase"].startswith(prefix + "_")]
+        run = meta if prefix.endswith("reference") else trial_meta
+        rows = [e for e in run["events"] if e["phase"].startswith(prefix + "_")]
         phases = [e["phase"] for e in rows]
         expected = [f"{prefix}_{key}" for key in names]
         n = 1 if prefix.startswith("init_") else len(matched) - 1
@@ -74,12 +83,14 @@ def summarize(folder):
             compile_events=sum(e["xla_s"] for e in rows),
         )
 
-    times = {key: durations(key) for key in ("init_g", "g", "init_reference", "reference")}
-    new = times["g"]
+    phase = "g" if candidate is None else "matched"
+    times = {key: durations(key) for key in ("init_g", phase, "init_reference", "reference")}
+    new = times[phase]
     old = times["reference"]
     assert new["compile_events"] == old["compile_events"] == 0
     return dict(
         device=meta["device"],
+        mode=trial_meta.get("implicit_jvp", True),
         spectra=["TT", "EE", "BB", "TE"],
         names=meta["names"],
         scales=meta["scale"],
@@ -87,8 +98,8 @@ def summarize(folder):
         times=times,
         perturbation_speedup=old["perturbations"].mean() / new["perturbations"].mean(),
         gradient_speedup=old["mean"] / new["mean"],
-        hmc_rounds=[e["seconds"] for e in meta["moves"]],
-        accepted=int(sum(sum(e["accept"]) for e in meta["moves"])),
+        hmc_rounds=[e["seconds"] for e in trial_meta["moves"]],
+        accepted=int(sum(sum(e["accept"]) for e in trial_meta["moves"])),
         max_planck=maximum("planck_delta"),
         max_parts=maximum("component_delta", (0, 1)),
         max_peak_normalized=maximum("spectrum_peak_delta", (0, 1)),
@@ -103,8 +114,10 @@ def summarize(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    root = parser.parse_args().folder
-    report = summarize(root)
+    parser.add_argument("--candidate", type=Path, help="Additional run on the same inputs")
+    args = parser.parse_args()
+    root = args.candidate or args.folder
+    report = summarize(args.folder, args.candidate)
     text = json.dumps(report, default=lambda x: np.asarray(x).tolist(), indent=2, allow_nan=False)
     (root.parent / "paired.json").write_text(text + "\n")
     for k, v in report.items():

@@ -40,6 +40,7 @@ def run(args):
         rw_scale=args.rw_scale,
         seed=20261213,
         paired_implicit=args.paired_implicit,
+        implicit_jvp=args.implicit_mode or args.paired_implicit,
         events=[],
         moves=[],
     )
@@ -109,7 +110,7 @@ def run(args):
     q0 = jax.device_put(encode(init), dev)
     x0, ld0, dx0, dld0 = decode(q0)
     np.testing.assert_allclose(x0, init, atol=1e-12, rtol=1e-13)
-    model = clock("prepare", prepare, x0[:, :6], False, args.paired_implicit)
+    model = clock("prepare", prepare, x0[:, :6], False, report["implicit_jvp"])
     _, (background, evolve, project) = stages(model)
 
     def compute(rows, diff, tag):
@@ -185,24 +186,36 @@ def run(args):
         record("hmc", i, elapsed, state, key, info, extra)
 
     hmc_move(0)
-    if args.paired_implicit:
+    if args.paired_implicit or args.implicit_mode:
         # Keep real HMC timings separate from the matched-input comparison.
         for i in range(1, args.rounds):
             hmc_move(i)
-        specs = {**model.PE.specs, "implicit_jvp": False}
-        reference = eqx.tree_at(lambda m: m.PE.specs, model, specs)
-        _, (_, evolve, _) = stages(reference)
-
         def compare(x, label, name):
             c, jac, parts, g = gradients(x, label)
             save(name, x=x, c=c, jac=jac, parts=parts, force=g)
 
-        compare(x0, "init_reference", "reference_seed")
-        for i in range(args.rounds):
-            with np.load(out / f"hmc_{i}.npz") as arrays:
-                for k in range(args.steps):
+        if args.paired_implicit:
+            specs = {**model.PE.specs, "implicit_jvp": False}
+            reference = eqx.tree_at(lambda m: m.PE.specs, model, specs)
+            _, (_, evolve, _) = stages(reference)
+            compare(x0, "init_reference", "reference_seed")
+            source, label = out, "reference"
+        elif args.positions_from:
+            source, label = args.positions_from, "matched"
+            with np.load(source / "seed.npz") as seed:
+                np.testing.assert_array_equal(x0, seed["x"])
+        else:
+            print("Completed implicit HMC", flush=True)
+            return
+
+        meta = json.loads((source / "summary.json").read_text())
+        assert meta["names"] == names and meta["scale"] == scale.tolist()
+        for i, move in enumerate(meta["moves"]):
+            assert move["label"] == "hmc" and move["i"] == i
+            with np.load(source / f"hmc_{i}.npz") as arrays:
+                for k in range(meta["L"]):
                     x = jax.device_put(arrays[f"x_step{k}"], dev)
-                    compare(x, "reference", f"reference_{i}_{k}")
+                    compare(x, label, f"{label}_{i}_{k}")
         print("Completed matched gradient evaluations", flush=True)
         return
 
@@ -256,6 +269,16 @@ if __name__ == "__main__":
         action="store_true",
         help="Run implicit HMC and replay the same positions with iteration JVPs instead of RW/FD",
     )
+    p.add_argument(
+        "--implicit-mode",
+        choices=("banded", "packed"),
+        help="Run grouped implicit HMC only. Add --paired-implicit for matched reference solves.",
+    )
+    p.add_argument(
+        "--positions-from",
+        type=Path,
+        help="After HMC, evaluate the recorded substeps of a previous paired run",
+    )
     p.add_argument("--rounds", type=int, default=4)
     p.add_argument("--rw-rounds", type=int, default=8)
     p.add_argument("--fd", type=int, default=6)
@@ -263,8 +286,10 @@ if __name__ == "__main__":
     p.add_argument("--dt", type=float, default=0.65)
     p.add_argument("--rw-scale", type=float, default=0.46)
     a = p.parse_args()
+    if a.positions_from and (a.paired_implicit or not a.implicit_mode):
+        p.error("--positions-from requires --implicit-mode without --paired-implicit")
     if not (
-        1 <= a.rounds and (a.paired_implicit or a.rounds <= a.rw_rounds)
+        1 <= a.rounds and (a.paired_implicit or a.implicit_mode or a.rounds <= a.rw_rounds)
         and 0 <= a.fd <= 6
         and a.steps > 0
         and a.dt > 0

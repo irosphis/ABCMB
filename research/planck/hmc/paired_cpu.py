@@ -14,11 +14,11 @@ from boltzmann import prepare, stages
 from target import CENTER, COSMO_SCALE
 
 
-def run(out):
+def run(out, mode=True):
     out.mkdir(exist_ok=False, parents=True)
     assert jax.default_backend() == "cpu" and jax.config.x64_enabled
     rows = jnp.asarray(CENTER + np.array([[-0.45], [0.45]]) * COSMO_SCALE)
-    model = prepare(rows, coarse=True, implicit_jvp=True)
+    model = prepare(rows, coarse=True, implicit_jvp=mode)
     _, (bg, new, project) = stages(model)
     specs = {**model.PE.specs, "implicit_jvp": False}
     baseline = eqx.tree_at(lambda m: m.PE.specs, model, specs)
@@ -44,6 +44,7 @@ def run(out):
             return np.linalg.norm(a[key] - b[key], axis=-1) / np.linalg.norm(b[key], axis=-1)
 
         result = dict(
+            mode=mode,
             times_including_first=timings,
             speedup=np.mean(timings["original"][1:]) / np.mean(timings["implicit"][1:]),
             relative_spectra=error("c").tolist(),
@@ -56,4 +57,6 @@ def run(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
-    run(parser.parse_args().out)
+    parser.add_argument("--mode", choices=("banded", "packed"))
+    args = parser.parse_args()
+    run(args.out, args.mode or True)

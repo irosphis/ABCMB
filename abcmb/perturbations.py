@@ -98,6 +98,8 @@ class PerturbationEvolver(eqx.Module):
         self.jac_tails = ()
         compact = specs.get('hierarchy_schur', False)
         self.schur_tails = ()
+        if specs.get('implicit_jvp', False) not in (False, True, "banded", "packed"):
+            raise ValueError("Expected implicit_jvp=False, True, 'banded' or 'packed'")
         if specs.get('implicit_jvp', False) and not compact:
             raise ValueError('implicit_jvp requires hierarchy_schur=True')
         if compact and (mode != 'chord' or compressed):
@@ -671,8 +673,8 @@ class PerturbationEvolver(eqx.Module):
             "or use PE_solver='kvaerno5'.")
         if self.schur_tails and np.any(pattern & hierarchy_dropped(len(pattern), self.schur_tails)):
             raise ValueError('Unexpected coupling between the core and multipole tails.')
-        if self.jac_tails:
-            colors, allowed = coloring(len(pattern), self.jac_tails)
+        if self.jac_tails or self.specs.get("implicit_jvp") in ("banded", "packed"):
+            colors, allowed = coloring(len(pattern), self.jac_tails or self.schur_tails)
             if np.any(pattern & ~allowed) or np.any(allowed @ np.eye(colors.max()+1)[colors] > 1):
                 raise ValueError('Invalid coupling pattern for grouped JVP')
         return eqx.tree_at(lambda pe: pe.jac_structure, self, jacobian_structure(pattern), is_leaf=lambda x: x is None)

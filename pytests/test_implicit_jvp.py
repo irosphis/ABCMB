@@ -11,14 +11,23 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from abcmb.main import Model
-from abcmb.utils.fixediter_kvaerno5 import FixedIterKvaerno5, hierarchy_dropped
+from abcmb.utils.fixediter_kvaerno5 import (
+    FixedIterKvaerno5,
+    banded_apply,
+    banded_factor,
+    coloring,
+    hierarchy_apply,
+    hierarchy_dropped,
+)
 
 
 TAILS = ((2, 5), (7, 11))
 N = 12
 TABLE = diffrax.Kvaerno5.tableau
 RNG = np.random.default_rng(781)
-COUPLING = jnp.asarray(RNG.normal(size=(N, N)) * ~hierarchy_dropped(N, TAILS))
+COUPLING = jnp.asarray(
+    RNG.normal(size=(N, N)) * ~hierarchy_dropped(N, TAILS) * coloring(N, TAILS)[1]
+)
 POINT = jnp.array([0.1, 0.015, 0.7, 0.23, 1.2])
 
 
@@ -59,13 +68,15 @@ def advance(x, implicit, rolled=True):
     return jnp.vstack((y, info["k"]))
 
 
-@pytest.mark.parametrize("rolled", [False, True])
-def test_implicit_tangents_all_inputs(rolled):
+@pytest.mark.parametrize(
+    "mode, rolled", [(True, False), (True, True), ("packed", False), ("banded", True)]
+)
+def test_implicit_tangents_all_inputs(mode, rolled):
     def paired(x):
         def run(fn):
             return fn(x), jax.jacfwd(fn)(x)
 
-        return run(lambda v: advance(v, True, rolled)), advance(x, False, rolled), run(dense)
+        return run(lambda v: advance(v, mode, rolled)), advance(x, False, rolled), run(dense)
 
     points = jnp.stack((POINT, POINT * 1.04))
     (y, dy), plain, (expected, expected_dy) = jax.jit(jax.vmap(paired))(points)
@@ -84,6 +95,8 @@ def test_parameter_differences():
 
 
 def test_implicit_requires_supported_structure():
+    with pytest.raises(ValueError, match="Expected implicit_jvp"):
+        Model(implicit_jvp="unsupported", hierarchy_schur=True)
     with pytest.raises(ValueError, match="requires hierarchy_schur"):
         Model(implicit_jvp=True)
     with pytest.raises(ValueError, match="requires the full Jacobian"):
@@ -101,3 +114,33 @@ def test_unused_parameter():
 
     _, tangent = jax.jvp(solve, (2.0,), (1.0,))
     np.testing.assert_array_equal(tangent, jnp.zeros_like(y0))
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_grouped_schur_batched_directions(packed):
+    tails = ((7, 17), (20, 28), (31, 46), (49, 64), (67, 82), (85, 100))
+    n = 103
+    mask = ~hierarchy_dropped(n, tails) & coloring(n, tails)[1]
+    rng = np.random.default_rng(52)
+    A = jnp.asarray(rng.normal(size=(3, n, n)) * mask)
+    rhs = jnp.asarray(rng.normal(size=(3, 4, n)))
+    scale = 0.02
+
+    def solve(a, r):
+        fac = banded_factor(lambda x: a @ x, jnp.zeros(n), scale, tails, packed)
+        apply = hierarchy_apply if packed else banded_apply
+        return jax.vmap(lambda b: apply(fac, b, tails))(r)
+
+    got = jax.jit(jax.vmap(solve))(A, rhs)
+    want = np.linalg.solve(np.eye(n) - scale * np.array(A), np.array(rhs).transpose(0, 2, 1))
+    np.testing.assert_allclose(got, want.transpose(0, 2, 1), atol=2e-12, rtol=1e-11)
+
+
+def test_grouping_rejects_nonlocal_tail_entry():
+    solver = FixedIterKvaerno5(structure=(), schur_tails=TAILS, implicit_jvp="packed")
+    A = -jnp.eye(N).at[2, 4].set(0.2)
+    term = diffrax.ODETerm(lambda t, y, args: A @ y)
+    y = jnp.ones(N)
+    init = solver.init(term, 0.0, 0.01, y, None)
+    result = solver.step(term, 0.0, 0.01, y, None, init, False)
+    assert result[3] > 1e-10

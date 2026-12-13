@@ -260,14 +260,68 @@ def hierarchy_apply(factors, rhs, tails):
     return jnp.concatenate((x, y.reshape(-1)))[pos]
 
 
+def banded_factor(fun, y, scale, tails, packed):
+    """Assemble only the Schur core, ports and three diagonals of each tail."""
+    n = y.size
+    core, block, valid, ports, _ = hierarchy_layout(n, tails)
+    colors, _ = coloring(n, tails)
+    seeds = np.eye(colors.max() + 1)[colors].T
+    directions = jax.lax.optimization_barrier(jnp.asarray(seeds, y.dtype))
+
+    def push(direction):
+        return jax.jvp(fun, (y,), (direction,))[1]
+
+    cols = -scale * jax.vmap(push, out_axes=1)(directions)
+    first = block[:, 0]
+    u = cols[core[ports], colors[first]]
+    v = cols[first, ports]
+    # Ignore padding and project it onto decoupled identity equations.
+    center = 1 + jnp.where(valid, cols[block, colors[block]], 0.)
+    lower = jnp.where(valid[:, 1:], cols[block[:, 1:], colors[block[:, :-1]]], 0.)
+    upper = jnp.where(valid[:, 1:], cols[block[:, :-1], colors[block[:, 1:]]], 0.)
+    diags = jnp.pad(lower, ((0, 0), (1, 0))), center, jnp.pad(upper, ((0, 0), (0, 1)))
+    if packed:
+        # A single batched call on short padded blocks. Only assemble
+        # these small blocks, never the full state Jacobian or inverse.
+        k = np.arange(center.shape[-1])
+        tri = jnp.where(k[:, None] == k[None, :], center[:, :, None], 0.)
+        tri += jnp.where(k[:, None] == k[None, :] + 1, diags[0][:, :, None], 0.)
+        tri += jnp.where(k[:, None] + 1 == k[None, :], diags[2][:, :, None], 0.)
+        Ti = jnp.linalg.inv(tri)
+        W = Ti[:, :, 0] * v[:, None]
+        S = jnp.eye(core.size, dtype=y.dtype) + cols[core, :core.size]
+        S = S.at[ports, ports].add(-u * W[:, 0])
+        A = jnp.linalg.inv(S)
+        Z = Ti[:, 0, :] * u[:, None]
+        AZ = (A[:, ports, None] * Z[None, :, :]).reshape(core.size, -1)
+        pos = hierarchy_layout(n, tails)[-1]
+        return jnp.concatenate((A, -AZ), axis=1)[:, pos], Ti, W
+    V = jnp.zeros_like(center).at[:, 0].set(v)
+    W = jax.lax.linalg.tridiagonal_solve(*diags, V[..., None])[..., 0]
+    S = jnp.eye(core.size, dtype=y.dtype) + cols[core, :core.size]
+    S = S.at[ports, ports].add(-u * W[:, 0])
+    return jax.scipy.linalg.lu_factor(S), diags, W, u
+
+
+def banded_apply(factors, rhs, tails):
+    """Apply the Schur solve using the tridiagonal tail systems and core LU."""
+    lu, diags, W, u = factors
+    core, block, _, ports, pos = hierarchy_layout(rhs.size, tails)
+    local = jax.lax.linalg.tridiagonal_solve(*diags, rhs[block, None])[..., 0]
+    b = rhs[core].at[ports].add(-u * local[:, 0])
+    x = jax.scipy.linalg.lu_solve(lu, b)
+    result = local - W * x[ports, None]
+    return jnp.concatenate((x, result.reshape(-1)))[pos]
+
+
 @eqx.filter_custom_jvp
-def _implicit_slopes(vf, times, dt, y0, args, slopes, first, *, tails):
+def _implicit_slopes(vf, times, dt, y0, args, slopes, first, *, tails, mode):
     """Keep the chord solution, but differentiate the implicit stage equations."""
     return slopes
 
 
 @_implicit_slopes.def_jvp
-def _implicit_slopes_jvp(primals, tangents, *, tails):
+def _implicit_slopes_jvp(primals, tangents, *, tails, mode):
     vf, times, dt, y0, args, slopes, first = primals
     tab = diffrax.Kvaerno5.tableau
     gamma = tab.a_diagonal[1]
@@ -290,16 +344,24 @@ def _implicit_slopes_jvp(primals, tangents, *, tails):
     # For the supported linear scalar hierarchy F(t,y)=A(t)y. The first
     # factor is already available. Nodes 5 and 6 coincide, so just four
     # more factorizations are needed, independent of the direction count.
-    def factor(t):
-        A = jax.jacfwd(lambda y: vf(t, y, args))(jnp.zeros_like(y0))
-        return jnp.eye(y0.size, dtype=y0.dtype) - gamma * dt * A
+    if mode in ("banded", "packed"):
+        def factor(t):
+            return banded_factor(
+                lambda y: vf(t, y, args), jnp.zeros_like(y0), gamma * dt, tails, mode == "packed"
+            )
 
-    matrices = jax.vmap(factor)(times[2:6])
-    idx = np.flatnonzero(hierarchy_dropped(y0.size, tails))
-    if idx.size:
-        violation = jnp.max(jnp.abs(matrices.reshape(4, -1)[:, idx]))
-        matrices = check_structure(matrices, violation)
-    extra = jax.vmap(lambda m: hierarchy_factor(m, tails))(matrices)
+        extra = jax.vmap(factor)(times[2:6])
+    else:
+        def factor(t):
+            A = jax.jacfwd(lambda y: vf(t, y, args))(jnp.zeros_like(y0))
+            return jnp.eye(y0.size, dtype=y0.dtype) - gamma * dt * A
+
+        matrices = jax.vmap(factor)(times[2:6])
+        idx = np.flatnonzero(hierarchy_dropped(y0.size, tails))
+        if idx.size:
+            violation = jnp.max(jnp.abs(matrices.reshape(4, -1)[:, idx]))
+            matrices = check_structure(matrices, violation)
+        extra = jax.vmap(lambda m: hierarchy_factor(m, tails))(matrices)
 
     # (I - gamma*h*A_i) df_i = source_i + h*A_i*sum_{j<i} a_ij df_j.
     # Shift the unknown to avoid a separate dense A_i product.
@@ -307,7 +369,8 @@ def _implicit_slopes_jvp(primals, tangents, *, tails):
     for i, row in enumerate(tab.a_lower, start=1):
         factors = first if i == 1 else jax.tree.map(lambda a: a[min(i - 2, 3)], extra)
         shift = sum(a * d for a, d in zip(row, ds)) / gamma
-        ds.append(hierarchy_apply(factors, source[i] + shift, tails) - shift)
+        apply = banded_apply if i > 1 and mode == "banded" else hierarchy_apply
+        ds.append(apply(factors, source[i] + shift, tails) - shift)
     return slopes, tuple(ds)
 
 
@@ -342,7 +405,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
     tails: tuple = eqx.field(static=True, default=())
     stages: str = eqx.field(static=True, default="chord")
     schur_tails: tuple = eqx.field(static=True, default=())
-    implicit_jvp: bool = eqx.field(static=True, default=False)
+    implicit_jvp: bool | str = eqx.field(static=True, default=False)
 
     term_structure: ClassVar = diffrax.AbstractTerm
     interpolation_cls: ClassVar = diffrax.Kvaerno5.interpolation_cls
@@ -414,7 +477,10 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
                 y_jac, a_jac = jax.lax.stop_gradient((ypart + gdt * fi, args))
                 J = self._jacobian(lambda y: vf(ts[i], y, a_jac), y_jac)
                 if self.schur_tails:
-                    idx = np.flatnonzero(hierarchy_dropped(y0.size, self.schur_tails))
+                    dropped = hierarchy_dropped(y0.size, self.schur_tails)
+                    if self.implicit_jvp in ("banded", "packed"):
+                        dropped |= ~coloring(y0.size, self.schur_tails)[1]
+                    idx = np.flatnonzero(dropped)
                 else:
                     idx = np.flatnonzero(dropped_mask(self.structure, y0.shape[0]))
                 if idx.size:
@@ -460,7 +526,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             conv = conv + jnp.abs(gdt * dfi)
             f.append(fi)
         if self.implicit_jvp:
-            f = _implicit_slopes(*inputs, tuple(f), minv, tails=self.schur_tails)
+            f = _implicit_slopes(*inputs, tuple(f), minv, tails=self.schur_tails, mode=self.implicit_jvp)
             _, _, dt, y0, _ = inputs
             gdt = tab.a_diagonal[1] * dt
             ypart = y0 + dt * sum(a * fj for a, fj in zip(tab.a_lower[-1], f))
