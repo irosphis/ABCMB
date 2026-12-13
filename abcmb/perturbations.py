@@ -98,6 +98,8 @@ class PerturbationEvolver(eqx.Module):
         self.jac_tails = ()
         compact = specs.get('hierarchy_schur', False)
         self.schur_tails = ()
+        if specs.get('implicit_jvp', False) and not compact:
+            raise ValueError('implicit_jvp requires hierarchy_schur=True')
         if compact and (mode != 'chord' or compressed):
             raise ValueError('hierarchy_schur requires the full Jacobian and chord stages')
         if mode != 'chord' or compressed or compact:
@@ -716,7 +718,8 @@ class PerturbationEvolver(eqx.Module):
             raise ValueError("fixediter_kvaerno5 needs a Jacobian structure: see probe_structure.")
         solver = (FixedIterKvaerno5(structure=self.jac_structure, roll_chord=self.roll_chord,
                                     stages=self.specs.get('stage_mode', 'chord'), tails=self.jac_tails,
-                                    schur_tails=self.schur_tails)
+                                    schur_tails=self.schur_tails,
+                                    implicit_jvp=self.specs.get('implicit_jvp', False))
                   if fixediter else diffrax.Kvaerno5())
 
         # Three tiers: small k, large k, and the lensing-only extension above

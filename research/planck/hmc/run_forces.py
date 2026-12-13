@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import blackjax
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -38,6 +39,7 @@ def run(args):
         L=args.steps,
         rw_scale=args.rw_scale,
         seed=20261213,
+        paired_implicit=args.paired_implicit,
         events=[],
         moves=[],
     )
@@ -107,7 +109,7 @@ def run(args):
     q0 = jax.device_put(encode(init), dev)
     x0, ld0, dx0, dld0 = decode(q0)
     np.testing.assert_allclose(x0, init, atol=1e-12, rtol=1e-13)
-    model = clock("prepare", prepare, x0[:, :6])
+    model = clock("prepare", prepare, x0[:, :6], False, args.paired_implicit)
     _, (background, evolve, project) = stages(model)
 
     def compute(rows, diff, tag):
@@ -183,6 +185,26 @@ def run(args):
         record("hmc", i, elapsed, state, key, info, extra)
 
     hmc_move(0)
+    if args.paired_implicit:
+        # Keep real HMC timings separate from the matched-input comparison.
+        for i in range(1, args.rounds):
+            hmc_move(i)
+        specs = {**model.PE.specs, "implicit_jvp": False}
+        reference = eqx.tree_at(lambda m: m.PE.specs, model, specs)
+        _, (_, evolve, _) = stages(reference)
+
+        def compare(x, label, name):
+            c, jac, parts, g = gradients(x, label)
+            save(name, x=x, c=c, jac=jac, parts=parts, force=g)
+
+        compare(x0, "init_reference", "reference_seed")
+        for i in range(args.rounds):
+            with np.load(out / f"hmc_{i}.npz") as arrays:
+                for k in range(args.steps):
+                    x = jax.device_put(arrays[f"x_step{k}"], dev)
+                    compare(x, "reference", f"reference_{i}_{k}")
+        print("Completed matched gradient evaluations", flush=True)
+        return
 
     def value(z):
         x, ld, _, _ = unpack(z)
@@ -229,6 +251,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", type=Path, default=Path("data"))
     p.add_argument("--out", type=Path, default=Path("forces"))
+    p.add_argument(
+        "--paired-implicit",
+        action="store_true",
+        help="Run implicit HMC and replay the same positions with iteration JVPs instead of RW/FD",
+    )
     p.add_argument("--rounds", type=int, default=4)
     p.add_argument("--rw-rounds", type=int, default=8)
     p.add_argument("--fd", type=int, default=6)
@@ -237,7 +264,7 @@ if __name__ == "__main__":
     p.add_argument("--rw-scale", type=float, default=0.46)
     a = p.parse_args()
     if not (
-        1 <= a.rounds <= a.rw_rounds
+        1 <= a.rounds and (a.paired_implicit or a.rounds <= a.rw_rounds)
         and 0 <= a.fd <= 6
         and a.steps > 0
         and a.dt > 0

@@ -1,0 +1,103 @@
+"""First-order stage sensitivities, including dense output and moving time nodes."""
+
+import sys
+from pathlib import Path
+
+import diffrax
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from abcmb.main import Model
+from abcmb.utils.fixediter_kvaerno5 import FixedIterKvaerno5, hierarchy_dropped
+
+
+TAILS = ((2, 5), (7, 11))
+N = 12
+TABLE = diffrax.Kvaerno5.tableau
+RNG = np.random.default_rng(781)
+COUPLING = jnp.asarray(RNG.normal(size=(N, N)) * ~hierarchy_dropped(N, TAILS))
+POINT = jnp.array([0.1, 0.015, 0.7, 0.23, 1.2])
+
+
+def operator(t, p):
+    rates = -jnp.geomspace(1.0, 2000.0, N) * (1 + 0.02 * jnp.sin(t * p[0]))
+    return jnp.diag(rates) + (0.3 * t + p[1]) * COUPLING
+
+
+def rhs(t, y, params):
+    return operator(t, params) @ y
+
+
+def unpack(x):
+    start, h, amp = x[:3]
+    initial = amp * jnp.linspace(0.1, 1.0, N)
+    return start, h, initial, x[3:]
+
+
+def dense(x):
+    start, h, initial, params = unpack(x)
+    f = [rhs(start, initial, params)]
+    for i, row in enumerate(TABLE.a_lower, start=1):
+        A = operator(start + h * TABLE.c[i - 1], params)
+        y = initial + h * sum(a * value for a, value in zip(row, f))
+        f.append(jnp.linalg.solve(jnp.eye(N) - h * TABLE.a_diagonal[i] * A, A @ y))
+    final = y + h * TABLE.a_diagonal[-1] * f[-1]
+    return jnp.vstack((final, h * jnp.stack(f)))
+
+
+def advance(x, implicit, rolled=True):
+    start, h, initial, params = unpack(x)
+    solver = FixedIterKvaerno5(
+        structure=(), schur_tails=TAILS, implicit_jvp=implicit, roll_chord=rolled
+    )
+    term = diffrax.ODETerm(rhs)
+    st = solver.init(term, start, start + h, initial, params)
+    y, _, info, _, _ = solver.step(term, start, start + h, initial, params, st, False)
+    return jnp.vstack((y, info["k"]))
+
+
+@pytest.mark.parametrize("rolled", [False, True])
+def test_implicit_tangents_all_inputs(rolled):
+    def paired(x):
+        def run(fn):
+            return fn(x), jax.jacfwd(fn)(x)
+
+        return run(lambda v: advance(v, True, rolled)), advance(x, False, rolled), run(dense)
+
+    points = jnp.stack((POINT, POINT * 1.04))
+    (y, dy), plain, (expected, expected_dy) = jax.jit(jax.vmap(paired))(points)
+    np.testing.assert_allclose(y, plain, rtol=1e-12, atol=1e-13)
+    np.testing.assert_allclose(y, expected, rtol=1e-11, atol=1e-12)
+    np.testing.assert_allclose(dy, expected_dy, rtol=3e-10, atol=2e-10)
+
+
+def test_parameter_differences():
+    direction = jnp.array([0.8, 0.001, 0.02, -0.1, 0.5])
+    h = 1e-5
+    solve = jax.jit(lambda p: advance(p, True))
+    _, tangent = jax.jvp(solve, (POINT,), (direction,))
+    difference = (solve(POINT + h * direction) - solve(POINT - h * direction)) / (2 * h)
+    np.testing.assert_allclose(tangent, difference, rtol=5e-6, atol=2e-9)
+
+
+def test_implicit_requires_supported_structure():
+    with pytest.raises(ValueError, match="requires hierarchy_schur"):
+        Model(implicit_jvp=True)
+    with pytest.raises(ValueError, match="requires the full Jacobian"):
+        Model(implicit_jvp=True, hierarchy_schur=True, stage_mode="matrix")
+
+
+def test_unused_parameter():
+    solver = FixedIterKvaerno5(structure=(), schur_tails=TAILS, implicit_jvp=True)
+    term = diffrax.ODETerm(lambda t, y, unused: -y)
+    y0 = jnp.arange(N, dtype=float)
+
+    def solve(p):
+        st = solver.init(term, 0.0, 0.02, y0, p)
+        return solver.step(term, 0.0, 0.02, y0, p, st, False)[0]
+
+    _, tangent = jax.jvp(solve, (2.0,), (1.0,))
+    np.testing.assert_array_equal(tangent, jnp.zeros_like(y0))

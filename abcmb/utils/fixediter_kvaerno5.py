@@ -260,6 +260,57 @@ def hierarchy_apply(factors, rhs, tails):
     return jnp.concatenate((x, y.reshape(-1)))[pos]
 
 
+@eqx.filter_custom_jvp
+def _implicit_slopes(vf, times, dt, y0, args, slopes, first, *, tails):
+    """Keep the chord solution, but differentiate the implicit stage equations."""
+    return slopes
+
+
+@_implicit_slopes.def_jvp
+def _implicit_slopes_jvp(primals, tangents, *, tails):
+    vf, times, dt, y0, args, slopes, first = primals
+    tab = diffrax.Kvaerno5.tableau
+    gamma = tab.a_diagonal[1]
+    # Hold all slopes fixed for this partial derivative. Include the start
+    # state, stage times, step length, background, and all model parameters.
+    weights = np.diag(tab.a_diagonal.copy())
+    for i, row in enumerate(tab.a_lower, start=1):
+        weights[i, :i] = row
+    increments = jnp.asarray(weights) @ jnp.stack(slopes)
+
+    def forcing(field, ts, h, initial, params):
+        states = initial + h * increments
+        return jax.vmap(field, in_axes=(0, 0, None))(ts, states, params)
+
+    _, source = eqx.filter_jvp(forcing, primals[:5], tangents[:5])
+
+    if source is None:  # Equinox symbolic zero for an unused parameter.
+        return slopes, tuple(jnp.zeros_like(f) for f in slopes)
+
+    # For the supported linear scalar hierarchy F(t,y)=A(t)y. The first
+    # factor is already available. Nodes 5 and 6 coincide, so just four
+    # more factorizations are needed, independent of the direction count.
+    def factor(t):
+        A = jax.jacfwd(lambda y: vf(t, y, args))(jnp.zeros_like(y0))
+        return jnp.eye(y0.size, dtype=y0.dtype) - gamma * dt * A
+
+    matrices = jax.vmap(factor)(times[2:6])
+    idx = np.flatnonzero(hierarchy_dropped(y0.size, tails))
+    if idx.size:
+        violation = jnp.max(jnp.abs(matrices.reshape(4, -1)[:, idx]))
+        matrices = check_structure(matrices, violation)
+    extra = jax.vmap(lambda m: hierarchy_factor(m, tails))(matrices)
+
+    # (I - gamma*h*A_i) df_i = source_i + h*A_i*sum_{j<i} a_ij df_j.
+    # Shift the unknown to avoid a separate dense A_i product.
+    ds = [source[0]]
+    for i, row in enumerate(tab.a_lower, start=1):
+        factors = first if i == 1 else jax.tree.map(lambda a: a[min(i - 2, 3)], extra)
+        shift = sum(a * d for a, d in zip(row, ds)) / gamma
+        ds.append(hierarchy_apply(factors, source[i] + shift, tails) - shift)
+    return slopes, tuple(ds)
+
+
 class FixedIterKvaerno5(diffrax.AbstractSolver):
     """
     Kvaerno5 with a fixed number of chord iterations per implicit stage
@@ -291,6 +342,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
     tails: tuple = eqx.field(static=True, default=())
     stages: str = eqx.field(static=True, default="chord")
     schur_tails: tuple = eqx.field(static=True, default=())
+    implicit_jvp: bool = eqx.field(static=True, default=False)
 
     term_structure: ClassVar = diffrax.AbstractTerm
     interpolation_cls: ClassVar = diffrax.Kvaerno5.interpolation_cls
@@ -338,7 +390,16 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
         vf = eqx.filter_jit(terms.vf)          # traced once per step, not once per iteration
         gdt = tab.a_diagonal[1] * dt
         ts = [t0] + [t0 + c * dt for c in tab.c]
-        f = [vf(t0, y0, args)]
+        if self.implicit_jvp:
+            if not self.schur_tails or self.stages != 'chord' or self.tails:
+                raise ValueError("implicit_jvp requires uncompressed Schur chord stages")
+            # Differentiate the stage roots, not the iteration history.
+            inputs = (vf, jnp.stack(ts), dt, y0, args)
+            vf, ts, dt, y0, args = jax.tree.map(
+                lambda x: jax.lax.stop_gradient(x) if eqx.is_inexact_array(x) else x, inputs
+            )
+            gdt = tab.a_diagonal[1] * dt
+        f = [vf(ts[0], y0, args)]
         if self.stages != 'chord':
             matrices, inverses, solver_state = self._linear_operators(
                 vf, ts, y0, args, gdt, solver_state)
@@ -398,6 +459,12 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
                     fi, dfi = chord(j, (fi, dfi))
             conv = conv + jnp.abs(gdt * dfi)
             f.append(fi)
+        if self.implicit_jvp:
+            f = _implicit_slopes(*inputs, tuple(f), minv, tails=self.schur_tails)
+            _, _, dt, y0, _ = inputs
+            gdt = tab.a_diagonal[1] * dt
+            ypart = y0 + dt * sum(a * fj for a, fj in zip(tab.a_lower[-1], f))
+            fi = f[-1]
         y1 = ypart + gdt * fi
         y_error = jnp.abs(dt * sum(b * fj for b, fj in zip(tab.b_error, f))) + self.conv_weight * conv
         dense_info = dict(y0=y0, y1=y1, k=jnp.stack([dt * fj for fj in f]))

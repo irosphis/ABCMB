@@ -17,10 +17,12 @@ def physical(row):
     return p
 
 
-def prepare(rows, coarse=False):
+def prepare(rows, coarse=False, implicit_jvp=False):
     opts = dict(l_max=2508, k_max=0.5)
     if coarse:
         opts = dict(l_max=64, k_max=0.05, k_step_super=0.035, k_step_sub=0.38)
+    if implicit_jvp:
+        opts["implicit_jvp"] = True
     m = Model(
         user_species=(species.MassiveNeutrino,),
         lensing=True,

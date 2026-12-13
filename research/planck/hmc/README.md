@@ -1,6 +1,6 @@
 # Forward-mode ABCMB and force-corrected Planck HMC
 
-[Method and equations in Chinese](METHOD.zh.md) · [Measured results](RESULTS.zh.md)
+[Method and equations in Chinese](METHOD.zh.md) · [Measured results](RESULTS.zh.md) · [Implicit stage sensitivities](IMPLICIT.zh.md)
 
 This directory tests externally supplied forces in a fixed-length BlackJAX
 integrator. The original SimAll log likelihood enters both endpoints. It
