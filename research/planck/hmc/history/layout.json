@@ -1,0 +1,42 @@
+{
+  "jax": "0.8.1",
+  "backend": "cpu",
+  "standard": [
+    {
+      "operation": "copy",
+      "shape": "4,16,2,500,103"
+    },
+    {
+      "operation": "copy",
+      "shape": "4,16,2,500,103"
+    },
+    {
+      "operation": "transpose",
+      "shape": "16,2,500,4,103"
+    },
+    {
+      "operation": "copy",
+      "shape": "16,2,500,4,103"
+    },
+    {
+      "operation": "scatter",
+      "shape": "16,2,500,4,103",
+      "indexed_axes": "0,1,2"
+    },
+    {
+      "operation": "copy",
+      "shape": "4,16,2,500,103"
+    },
+    {
+      "operation": "copy",
+      "shape": "4,16,2,500,103"
+    }
+  ],
+  "indexed": [
+    {
+      "operation": "scatter",
+      "shape": "4,16,2,500,103",
+      "indexed_axes": "0,1,2,3"
+    }
+  ]
+}

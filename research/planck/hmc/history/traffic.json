@@ -1,0 +1,100 @@
+{
+  "slab": {
+    "compile_s": 287.833531769,
+    "seconds": [
+      10.322889648,
+      10.16154102500002,
+      10.161389442000086
+    ],
+    "device": "NVIDIA L4",
+    "k": 101,
+    "chains": 2,
+    "directions": 4,
+    "saved_times": 500
+  },
+  "gpu_events": 244361,
+  "span_s": 10.582930895999999,
+  "busy_s": 10.09058181599906,
+  "summed_event_s": 10.091490532999117,
+  "transposes": [
+    {
+      "kernel": "loop_transpose_fusion_1",
+      "shape": "101000,4,103",
+      "count": 1090,
+      "total_s": 3.091146790000004
+    },
+    {
+      "kernel": "loop_transpose_fusion",
+      "shape": "4,101000,103",
+      "count": 1090,
+      "total_s": 3.2013046500000004
+    }
+  ],
+  "transpose_s": 6.292451440000004,
+  "fraction_of_summed_events": 0.6235403401929303,
+  "table_bytes": 332896000,
+  "logical_read_write_bytes": 1451426560000,
+  "implied_GB_per_s": 230.6615432538005,
+  "top_events": [
+    {
+      "name": "loop_transpose_fusion",
+      "count": 1090,
+      "total_s": 3.2013046500000004
+    },
+    {
+      "name": "loop_transpose_fusion_1",
+      "count": 1090,
+      "total_s": 3.091146790000004
+    },
+    {
+      "name": "input_reduce_fusion_39",
+      "count": 17340,
+      "total_s": 0.34412517500002426
+    },
+    {
+      "name": "input_transpose_fusion_11",
+      "count": 510,
+      "total_s": 0.31143280299999976
+    },
+    {
+      "name": "void batch_trsm_left_kernel<double, 64, 4, 3, false, false, true>(cublasTrsmBatchParams2<double>, double, double const*, int)",
+      "count": 510,
+      "total_s": 0.23989427999999993
+    },
+    {
+      "name": "input_reduce_fusion_6",
+      "count": 510,
+      "total_s": 0.20362609400000017
+    },
+    {
+      "name": "void gemmSN_TN_kernel<double, 128, 16, 2, 4, 4, 4, true, cublasGemvTensorStridedBatched<double const>, cublasGemvTensorStridedBatched<double const>, cublasGemvTensorStridedBatched<double> >(cublasGemmSmallNParams<cublasG",
+      "count": 2550,
+      "total_s": 0.1347628550000003
+    },
+    {
+      "name": "void trsm_batch_left_upper_kernel_small<double, 16, 16, 64>(cublasTrsmBatchParams<double>, double const* const*, double* const*, double const*, double)",
+      "count": 510,
+      "total_s": 0.13416321099999995
+    },
+    {
+      "name": "loop_subtract_fusion_30",
+      "count": 14790,
+      "total_s": 0.13371047200000238
+    },
+    {
+      "name": "input_reduce_fusion_5",
+      "count": 510,
+      "total_s": 0.130387307
+    },
+    {
+      "name": "loop_add_divide_multiply_subtract_fusion",
+      "count": 510,
+      "total_s": 0.09395084800000014
+    },
+    {
+      "name": "void getrf_semiwarp<double, double, 4, 0, true>(int, double* const*, int, int*, int*, int)",
+      "count": 510,
+      "total_s": 0.08297000600000004
+    }
+  ]
+}

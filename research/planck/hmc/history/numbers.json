@@ -1,0 +1,28 @@
+{
+  "identical_elements": {
+    "x": 270,
+    "c": 100360,
+    "jac": 602160,
+    "parts": 40,
+    "force": 270
+  },
+  "total_elements": {
+    "x": 270,
+    "c": 100360,
+    "jac": 602160,
+    "parts": 40,
+    "force": 270
+  },
+  "max_abs": {
+    "x": 0.0,
+    "c": 0.0,
+    "jac": 0.0,
+    "parts": 0.0,
+    "force": 0.0
+  },
+  "jax_peak_MiB": 3065.5166015625,
+  "nvidia_smi_peak_MiB": 7505,
+  "nvidia_samples": 2220,
+  "first_timed_stage_to_last_round_s": 1162.4127208885989,
+  "first_timed_stage_to_last_reference_s": 2188.060951441272
+}

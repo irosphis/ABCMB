@@ -1,0 +1,44 @@
+{
+  "rows": [
+    {
+      "label": "hmc",
+      "i": 0,
+      "taken": [
+        false,
+        true
+      ],
+      "lowE_delta": [
+        0.09390179251948894,
+        0.02003402668066201
+      ],
+      "different_without_lowE": 1,
+      "max_abs_probability_change": 0.06378056168135104
+    },
+    {
+      "label": "hmc",
+      "i": 1,
+      "taken": [
+        true,
+        true
+      ],
+      "lowE_delta": [
+        -0.4388805154786155,
+        -0.6701814208126393
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.3699763475075041
+    }
+  ],
+  "max_abs_deviation": {
+    "x": 1.9895196601282805e-13,
+    "log_jacobian": 5.684341886080802e-14,
+    "scaled_force": 1.2079226507921703e-12,
+    "likelihood": 2.7284841053187847e-12,
+    "grad": 2.2470914018413168e-13,
+    "logp": 2.9558577807620168e-12,
+    "momentum": 1.3339329640871256e-13,
+    "z": 1.687538997430238e-13,
+    "log_acceptance": 3.021582983819826e-12,
+    "accept_prob": 1.9593215938584763e-12
+  }
+}

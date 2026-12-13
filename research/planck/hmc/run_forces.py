@@ -31,6 +31,7 @@ def run(args):
         raise FileExistsError("Choose a fresh output directory")
     dev = jax.devices()[0]
     assert dev.platform == "gpu" and jax.config.x64_enabled
+    indexed_saves = args.indexed_saves or args.paired_saves
     report = dict(
         device=dev.device_kind,
         jax=jax.__version__,
@@ -41,7 +42,8 @@ def run(args):
         seed=20261213,
         paired_implicit=args.paired_implicit,
         paired_saves=args.paired_saves,
-        implicit_jvp=args.implicit_mode or args.paired_implicit or args.paired_saves,
+        indexed_saves=indexed_saves,
+        implicit_jvp=args.implicit_mode or args.paired_implicit or indexed_saves,
         events=[],
         moves=[],
     )
@@ -112,7 +114,7 @@ def run(args):
     x0, ld0, dx0, dld0 = decode(q0)
     np.testing.assert_allclose(x0, init, atol=1e-12, rtol=1e-13)
     model = clock(
-        "prepare", prepare, x0[:, :6], False, report["implicit_jvp"], args.paired_saves
+        "prepare", prepare, x0[:, :6], False, report["implicit_jvp"], report["indexed_saves"]
     )
     print("Perturbation implicit_jvp", model.PE.specs.get("implicit_jvp", False), flush=True)
     _, (background, evolve, project) = stages(model)
@@ -265,11 +267,16 @@ def run(args):
     print("Completed", len(report["moves"]), "moves", flush=True)
 
 
-if __name__ == "__main__":
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", type=Path, default=Path("data"))
     p.add_argument("--out", type=Path, default=Path("forces"))
     paired = p.add_mutually_exclusive_group()
+    paired.add_argument(
+        "--indexed-saves",
+        action="store_true",
+        help="Use implicit HMC with indexed saves only, skipping the paired reference solves",
+    )
     paired.add_argument(
         "--paired-saves",
         action="store_true",
@@ -296,15 +303,21 @@ if __name__ == "__main__":
     p.add_argument("--steps", type=int, default=2)
     p.add_argument("--dt", type=float, default=0.65)
     p.add_argument("--rw-scale", type=float, default=0.46)
-    a = p.parse_args()
-    if a.positions_from and (a.paired_implicit or a.paired_saves or not a.implicit_mode):
-        p.error("--positions-from requires --implicit-mode without --paired-implicit")
+    a = p.parse_args(argv)
+    standalone = a.implicit_mode or a.indexed_saves
+    if a.positions_from and (a.paired_implicit or a.paired_saves or not standalone):
+        p.error("--positions-from requires an unpaired --implicit-mode or --indexed-saves run")
     if not (
-        1 <= a.rounds and (a.paired_implicit or a.paired_saves or a.implicit_mode or a.rounds <= a.rw_rounds)
+        1 <= a.rounds
+        and (a.paired_implicit or a.paired_saves or standalone or a.rounds <= a.rw_rounds)
         and 0 <= a.fd <= 6
         and a.steps > 0
         and a.dt > 0
         and a.rw_scale > 0
     ):
         p.error("Invalid experiment parameters")
-    run(a)
+    return a
+
+
+if __name__ == "__main__":
+    run(parse_args())

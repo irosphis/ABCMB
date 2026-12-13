@@ -2,7 +2,7 @@
 
 [Results](RESULTS.md) · [Equations and methodology](METHODS.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md) · [Gradient sampling](hmc/README.md)
 
-For the latest perturbation work, see the [implicit differentiation method](hmc/IMPLICIT.md) and [paired L4 measurements](hmc/implicit/RESULTS.md). The earlier reports describe the baselines used in those comparisons.
+The [indexed history experiment](hmc/history/README.md) traces the cost of saving perturbation derivatives and compares two implementations on the same T4. It builds on the earlier [implicit differentiation method](hmc/IMPLICIT.md) and [paired L4 measurements](hmc/implicit/RESULTS.md).
 
 This research branch keeps the ABCMB solver defaults. The scripts in this directory test three changes independently.
 
