@@ -19,3 +19,15 @@ bessel-jvp.npz
 /radial.json
 /endpoint.json
 /radial-results.json
+/forces/
+/conditional/
+/isolated/
+/kernel.json
+/conditioned.json
+/score-check.json
+/analysis.json
+/replay.json
+/hmc.csv
+/rw.csv
+/score_init.npz
+/coarse[01].npz

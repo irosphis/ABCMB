@@ -1,0 +1,247 @@
+"""Run a directly differentiated, two-chain Planck benchmark on one CUDA device."""
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import blackjax
+import jax
+import jax.numpy as jnp
+import numpy as np
+from boltzmann import prepare, stages
+from dynamics import (
+    coordinates,
+    integrator,
+    precondition,
+    rw_accept,
+    rw_propose,
+    transition,
+)
+from score import make_force, pullback
+
+from target import build_target
+
+
+def run(args):
+    out = args.out
+    out.mkdir(exist_ok=True, parents=True)
+    if (out / "summary.json").exists():
+        raise FileExistsError("Choose a fresh output directory")
+    dev = jax.devices()[0]
+    assert dev.platform == "gpu" and jax.config.x64_enabled
+    report = dict(
+        device=dev.device_kind,
+        jax=jax.__version__,
+        blackjax=blackjax.__version__,
+        dt=args.dt,
+        L=args.steps,
+        rw_scale=args.rw_scale,
+        seed=20261213,
+        events=[],
+        moves=[],
+    )
+
+    def write():
+        p = out / "summary.part"
+        p.write_text(json.dumps(report, allow_nan=False, indent=2))
+        p.replace(out / "summary.json")
+
+    def save(name, **items):
+        tmp = out / (name + ".part")
+        items = jax.device_get(items)
+        assert all(np.isfinite(a).all() for a in items.values()), name
+        with tmp.open("wb") as f:
+            np.savez(f, **items)
+        tmp.replace(out / (name + ".npz"))
+
+    compilations = []
+
+    def observer(event, duration, **kw):
+        if event == "/jax/core/compile/backend_compile_duration":
+            compilations.append(float(duration))
+
+    jax.monitoring.register_event_duration_secs_listener(observer)
+
+    def clock(label, fn, *inputs):
+        jax.block_until_ready(inputs)
+        compilations.clear()
+        start = time.perf_counter()
+        result = jax.block_until_ready(fn(*inputs))
+        took = time.perf_counter() - start
+        if label != "prepare":
+            assert all(
+                a.devices() == {dev} for a in jax.tree.leaves(result) if isinstance(a, jax.Array)
+            )
+        stats = dev.memory_stats() or {}
+        report["events"].append(
+            dict(
+                phase=label,
+                seconds=took,
+                wall=time.time(),
+                xla_s=sum(compilations),
+                peak_bytes=stats.get("peak_bytes_in_use"),
+                bytes=stats.get("bytes_in_use"),
+            )
+        )
+        print(
+            label,
+            round(took, 4),
+            "XLA",
+            round(sum(compilations), 3),
+            "peak",
+            stats.get("peak_bytes_in_use"),
+            flush=True,
+        )
+        write()
+        return result
+
+    spec = json.loads(Path(__file__).resolve().parents[1].joinpath("nuisance.json").read_text())
+    names, center, scale, score, _ = build_target(args.data, spec)
+    assert len(names) == 27
+    report.update(names=names, scale=scale.tolist(), center=center.tolist())
+    force = make_force(score)
+    encode, decode = coordinates(names, center, scale, spec)
+    init = np.tile(center, (2, 1))
+    init[:, :6] += np.array([-0.45, 0.45])[:, None] * scale[:6]
+    q0 = jax.device_put(encode(init), dev)
+    x0, ld0, dx0, dld0 = decode(q0)
+    np.testing.assert_allclose(x0, init, atol=1e-12, rtol=1e-13)
+    model = clock("prepare", prepare, x0[:, :6])
+    _, (background, evolve, project) = stages(model)
+
+    def compute(rows, diff, tag):
+        z, dz, dp = clock(tag + "_bg", background, rows, diff)
+        pt, dpt = clock(tag + "_pe", evolve, z, dz)
+        return clock(tag + "_cls", project, z, dz, dp, pt, dpt)
+
+    def gradients(x, tag):
+        c, jac = compute(x[:, :6], True, tag)
+        assert c.shape == (2, 4, 2509) and jac.shape == (6, 2, 4, 2509)
+        components, gx, gc = clock(tag + "_score", force, x, c)
+        g = clock(tag + "_pullback", pullback, gx, gc, jac)
+        return c, jac, components, g
+
+    c0, jac0, parts0, g0 = gradients(x0, "init_g")
+    save("seed", x=x0, q=q0, c=c0, jac=jac0, parts=parts0, force=g0, ld=ld0, dx=dx0, dld=dld0)
+    print("physical gradients in proposal units", np.asarray(g0 * scale)[:, :6], flush=True)
+    root, eigs = clock("metric", lambda: precondition(q0, c0, jac0, decode, force, pullback))
+    z0 = jax.device_put(np.linalg.solve(root, np.asarray(q0).T).T, dev)
+    root = jax.device_put(root, dev)
+    save("metric", root=root, eigs=eigs, z=z0)
+
+    @jax.jit
+    def unpack(z):
+        return decode(z @ root.T)
+
+    @jax.jit
+    def to_state(parts, ld, g, dx, dld):
+        return parts.sum(-1) + ld, (g * dx + dld) @ root
+
+    logp0, grad0 = to_state(parts0, ld0, g0, dx0, dld0)
+    save("start", z=z0, x=x0, logp=logp0, grad=grad0)
+    cache = []
+
+    def value_force(z):
+        x, ld, dx, dld = unpack(z)
+        c, j, parts, g = gradients(x, "g")
+        cache.append((x, c, j, parts, g, ld))
+        return to_state(parts, ld, g, dx, dld)
+
+    verlet = integrator(value_force)
+    key = jax.random.PRNGKey(report["seed"])
+    state = (z0, logp0, grad0)
+
+    def record(label, i, elapsed, state, key, info, extra):
+        x = unpack(state[0])[0]
+        save(f"{label}_{i}", z=state[0], x=x, logp=state[1], key=key, **info, **extra)
+        row = dict(
+            label=label,
+            i=i,
+            seconds=elapsed,
+            wall=time.time(),
+            accept=info["accept"].tolist(),
+            prob=info["prob"].tolist(),
+            delta=info["delta"].tolist(),
+        )
+        report["moves"].append(row)
+        write()
+        print("move", label, i, round(elapsed, 2), row["accept"], row["prob"], flush=True)
+
+    def hmc_move(i):
+        nonlocal key, state
+        cache.clear()
+        t = time.perf_counter()
+        state, key, info = jax.block_until_ready(
+            transition(verlet, state, key, args.dt, args.steps)
+        )
+        elapsed = time.perf_counter() - t
+        extra = dict(grad=state[2])
+        for k, values in enumerate(cache):
+            for name, a in zip(("x", "c", "jac", "parts", "force", "ld"), values):
+                extra[f"{name}_step{k}"] = a
+        record("hmc", i, elapsed, state, key, info, extra)
+
+    hmc_move(0)
+
+    def value(z):
+        x, ld, _, _ = unpack(z)
+        cube, _ = compute(x[:, :6], False, "f")
+        parts = clock("f_score", score, x, cube)
+        return parts.sum(-1) + ld, dict(trial_x=x, cube=cube, parts=parts, ld=ld)
+
+    cf, _ = compute(x0[:, :6], False, "init_f")
+    pf = clock("init_f_score", score, x0, cf)
+    save("forward", x=x0, c=cf, parts=pf, ld=ld0)
+    rw_z = z0
+    rw_p = pf.sum(-1) + ld0
+    rkey = jax.random.PRNGKey(report["seed"] + 1)
+
+    def rw_move(i):
+        nonlocal rw_z, rw_p, rkey
+        t = time.perf_counter()
+        rkey, keys, trial = rw_propose(rkey, rw_z, args.rw_scale)
+        v, extra = value(trial)
+        rw_z, rw_p, info = jax.block_until_ready(rw_accept(rw_z, rw_p, trial, v, keys))
+        record("rw", i, time.perf_counter() - t, (rw_z, rw_p), rkey, info, extra)
+
+    rw_move(0)
+    for i in range(1, args.rounds):
+        hmc_move(i)
+        rw_move(i)
+    # Full theory central differences at the first fixed reference point.
+    # Each +/- pair is evaluated as an independent batch of two.
+    for i in range(args.fd):
+        step = [1.0e-5, 5.0e-5, 2.5e-4, 2.0e-4, 4.0e-4, 1.0e-4][i]
+        xs = jnp.repeat(x0[:1], 2, axis=0).at[:, i].add(jnp.array([step, -step]))
+        cc, _ = compute(xs[:, :6], False, "fd")
+        pp = clock("fd_score", score, xs, cc)
+        save(f"fd_{i}", step=np.array(step), x=xs, c=cc, parts=pp)
+        print(
+            "check", names[i], np.asarray((pp[0] - pp[1]) / (2 * step)), float(g0[0, i]), flush=True
+        )
+    for i in range(args.rounds, args.rw_rounds):
+        rw_move(i)
+    print("Completed", len(report["moves"]), "moves", flush=True)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data", type=Path, default=Path("data"))
+    p.add_argument("--out", type=Path, default=Path("forces"))
+    p.add_argument("--rounds", type=int, default=4)
+    p.add_argument("--rw-rounds", type=int, default=8)
+    p.add_argument("--fd", type=int, default=6)
+    p.add_argument("--steps", type=int, default=2)
+    p.add_argument("--dt", type=float, default=0.65)
+    p.add_argument("--rw-scale", type=float, default=0.46)
+    a = p.parse_args()
+    if not (
+        1 <= a.rounds <= a.rw_rounds
+        and 0 <= a.fd <= 6
+        and a.steps > 0
+        and a.dt > 0
+        and a.rw_scale > 0
+    ):
+        p.error("Invalid experiment parameters")
+    run(a)

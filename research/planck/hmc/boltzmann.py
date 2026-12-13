@@ -1,0 +1,91 @@
+"""Full-resolution lensed ABCMB spectra and six simultaneous cosmological tangents."""
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import numpy as np
+from abcmb import species
+from abcmb.main import Model
+from abcmb.utils.batching import jvp_stage, pad_directions, stack_batch
+
+from sample import params
+
+
+def physical(row):
+    p = params(row)
+    p["N_nu_massive"] = 1.0
+    return p
+
+
+def prepare(rows, coarse=False):
+    opts = dict(l_max=2508, k_max=0.5)
+    if coarse:
+        opts = dict(l_max=64, k_max=0.05, k_step_super=0.035, k_step_sub=0.38)
+    m = Model(
+        user_species=(species.MassiveNeutrino,),
+        lensing=True,
+        rsa=True,
+        input_tau_reion=True,
+        nonlinear="",
+        bbn_type="",
+        k_pivot=0.05,
+        map_chunks=True,
+        hierarchy_schur=True,
+        differentiate_transfer_start=True,
+        **opts,
+    )
+    m = m.prepare_jit([physical(row) for row in rows])
+    assert set(m.SS.spectrum_only_params) == {"A_s", "n_s"}
+    if not coarse:
+        assert len(m.PE.k_axis_perturbations) == 601
+    return m
+
+
+def stages(m, chunk=101, skip=True):
+    active = np.array([True] * 4 + [False] * 2) if skip else np.ones(6, dtype=bool)
+
+    def derived(rows):
+        return stack_batch([m.add_derived_parameters(physical(row)) for row in rows], shard=False)[
+            0
+        ]
+
+    @eqx.filter_jit
+    def background(rows, diff):
+        if diff:
+            directions = jnp.broadcast_to(jnp.eye(6)[:, None, :], (6, len(rows), 6))
+            p, dp = jax.vmap(lambda d: jax.jvp(derived, (rows,), (d,)), out_axes=(None, 0))(
+                directions
+            )
+            short = jax.tree.map(lambda t: t[: active.sum()], dp)
+            bg, dbg = m.get_BG_batched(p, short)
+            return (bg, p), (dbg, short), dp
+        p = derived(rows)
+        bg, _ = m.get_BG_batched(p)
+        return (bg, p), None, None
+
+    @eqx.filter_jit
+    def evolve(z, dz):
+        out = m.PE.full_evolution_batched(z, k_chunk_size=chunk, args_dot=dz)
+        if dz is None:
+            return out, None
+        return out
+
+    @eqx.filter_jit
+    def project(z, dz, dp, pt, dpt):
+        tangent = (
+            None if dz is None else (pad_directions(dpt, active), pad_directions(dz[0], active), dp)
+        )
+        cl, dc = jvp_stage(m._cls_vmapped, (pt, *z), tangent)
+
+        def pack(cls):
+            x = jnp.stack([cls[i] for i in (0, 2, 4, 1)], axis=-2)
+            return jnp.pad(x, [(0, 0)] * (x.ndim - 1) + [(2, 0)]) * (2.7255e6) ** 2
+
+        return pack(cl), None if dc is None else pack(dc)
+
+    def theory(rows, diff=True):
+        z, dz, dp = background(rows, diff)
+        pt, dpt = evolve(z, dz)
+        return project(z, dz, dp, pt, dpt)
+
+    return theory, (background, evolve, project)
