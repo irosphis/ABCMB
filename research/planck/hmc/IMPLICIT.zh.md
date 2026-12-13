@@ -1,6 +1,6 @@
 # 直接求解 Kvaerno5 各阶段的扰动灵敏度
 
-[实验脚本](run_forces.py) · [求解器改动](../../../abcmb/utils/fixediter_kvaerno5.py) · [原有 HMC 方法](METHOD.zh.md)
+[实测结果](implicit/RESULTS.zh.md) · [实验脚本](run_forces.py) · [求解器改动](../../../abcmb/utils/fixediter_kvaerno5.py) · [原有 HMC 方法](METHOD.zh.md)
 
 ## 为什么改求导算法
 

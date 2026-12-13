@@ -1,0 +1,36 @@
+{
+  "reference": {
+    "work_seconds": 1964.2353088855743,
+    "peak_mib": 8804.0,
+    "jax_mib": 3058.13720703125,
+    "start": 1797161163.2605293,
+    "end": 1797163127.4958382,
+    "pe_samples": 325,
+    "pe_utilization": 99.50461538461539,
+    "pe_peak_mib": 8804.0,
+    "prep": 98.48282441
+  },
+  "implicit": {
+    "work_seconds": 1964.2353088855743,
+    "peak_mib": 8804.0,
+    "jax_mib": 3058.13720703125,
+    "start": 1797161163.2605293,
+    "end": 1797163127.4958382,
+    "pe_samples": 294,
+    "pe_utilization": 99.23809523809524,
+    "pe_peak_mib": 8794.0,
+    "prep": 98.48282441
+  },
+  "packed": {
+    "work_seconds": 1075.4903972148895,
+    "peak_mib": 8608.0,
+    "jax_mib": 3058.122802734375,
+    "start": 1797163159.0891685,
+    "end": 1797164234.5795658,
+    "pe_samples": 287,
+    "pe_utilization": 99.46341463414635,
+    "pe_peak_mib": 8608.0,
+    "prep": 88.9826407810001
+  },
+  "consumption_units": 2.32
+}
