@@ -20,10 +20,14 @@ def physical(row):
 
 
 def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False,
-            grid="dense", row_major=False):
+            grid="dense", row_major=False, node_design=None):
     opts = dict(l_max=2508, k_max=0.5)
     if coarse:
         opts = dict(l_max=64, k_max=0.05, k_step_super=0.035, k_step_sub=0.38)
+    if node_design is not None:
+        if grid != "sparse":
+            raise ValueError("Custom nodes require a sparse grid")
+        opts["ksets"] = str(node_design)
     if implicit_jvp:
         opts["implicit_jvp"] = implicit_jvp
     if indexed_saves:

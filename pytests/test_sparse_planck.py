@@ -62,3 +62,26 @@ def test_batched_layout_with_padding_and_multiple_directions():
     if jax.__version__ == "0.8.1":
         with pytest.warns(UserWarning, match="overflow"):
             assert xla_safe_chunk(8, 2**25) == 3
+
+
+def test_massive_neutrino_grid_candidates():
+    from pathlib import Path
+
+    stage = Path(__file__).parents[1] / "research/planck/hmc/stage"
+
+    def grid(design):
+        specs = model_specs.load_specs(dict(l_max=2508, lensing=True, k_grid="sparse",
+                                             k_max=0.5, ksets=design))
+        k, _ = model_specs.get_k_axis_perturbations(specs)
+        return np.asarray(k), np.asarray(model_specs.get_k_axis_transfer(specs))
+
+    k, q = grid(knodes.DEFAULT_DESIGN)
+    for name, n in [("shift", 200), ("nested", 234)]:
+        trial, transfer = grid(str(stage / f"{name}.json"))
+        np.testing.assert_array_equal(transfer, q)
+        assert len(trial) == n and np.all(np.diff(trial) > 0)
+        np.testing.assert_array_equal(trial[-16:], k[-16:])
+        if name == "nested":
+            np.testing.assert_allclose(np.min(abs(k[:, None] - trial), axis=1), 0., atol=1.e-15)
+        else:
+            assert not np.array_equal(k, trial)

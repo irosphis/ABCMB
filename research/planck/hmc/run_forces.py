@@ -74,6 +74,7 @@ def run(args):
         paired_saves=args.paired_saves,
         chains=args.chains,
         grid=args.grid,
+        node_design=args.node_design,
         row_major=args.row_major,
         indexed_saves=indexed_saves,
         implicit_jvp=args.implicit_mode or args.paired_implicit or indexed_saves,
@@ -148,7 +149,7 @@ def run(args):
     np.testing.assert_allclose(x0, init, atol=1e-12, rtol=1e-13)
     model = clock(
         "prepare", prepare, x0[::(args.chains - 1), :6], False, report["implicit_jvp"], report["indexed_saves"],
-        args.grid, args.row_major,
+        args.grid, args.row_major, args.node_design,
     )
     report.update(modes=len(model.PE.k_axis_perturbations), cmb_modes=model.SS.n_k_cmb,
                   transfer_modes=len(model.SS.k_axis_transfer))
@@ -314,6 +315,7 @@ def parse_args(argv=None):
     p.add_argument("--match-only", action="store_true",
                    help="Warm up on the seed, then evaluate saved positions without making proposals")
     p.add_argument("--grid", choices=("dense", "sparse"), default="dense")
+    p.add_argument("--node-design", help="Named design or ksets JSON for --grid sparse")
     p.add_argument("--row-major", action="store_true", help="Constrain the perturbation output layout")
     paired = p.add_mutually_exclusive_group()
     paired.add_argument(
@@ -333,8 +335,8 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--implicit-mode",
-        choices=("banded", "packed"),
-        help="Run grouped implicit HMC only. Add --paired-implicit for matched reference solves.",
+        choices=("banded", "packed", "joint", "cyclic"),
+        help="Select an experimental implicit JVP. Add --paired-implicit for matched reference solves.",
     )
     p.add_argument(
         "--positions-from",
@@ -348,6 +350,8 @@ def parse_args(argv=None):
     p.add_argument("--dt", type=float, default=0.65)
     p.add_argument("--rw-scale", type=float, default=0.46)
     a = p.parse_args(argv)
+    if a.node_design is not None and a.grid != "sparse":
+        p.error("--node-design requires --grid sparse")
     standalone = a.implicit_mode or a.indexed_saves
     if a.match_only and not a.positions_from:
         p.error("--match-only needs --positions-from")

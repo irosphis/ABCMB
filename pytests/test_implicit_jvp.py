@@ -16,6 +16,7 @@ from abcmb.utils.fixediter_kvaerno5 import (
     banded_apply,
     banded_factor,
     coloring,
+    cyclic_inverse,
     hierarchy_apply,
     hierarchy_dropped,
 )
@@ -69,7 +70,8 @@ def advance(x, implicit, rolled=True):
 
 
 @pytest.mark.parametrize(
-    "mode, rolled", [(True, False), (True, True), ("packed", False), ("banded", True)]
+    "mode, rolled", [(True, False), (True, True), ("packed", False), ("banded", True),
+                     ("joint", False), ("cyclic", False)]
 )
 def test_implicit_tangents_all_inputs(mode, rolled):
     def paired(x):
@@ -167,3 +169,21 @@ def test_benchmark_passes_requested_mode(mode, monkeypatch):
     monkeypatch.setattr(boltzmann, "Model", check)
     with pytest.raises(Requested):
         boltzmann.prepare(None, implicit_jvp=mode)
+
+
+@pytest.mark.parametrize("size", [1, 3, 8, 10, 15, 17])
+def test_cyclic_tail_inverse(size):
+    rng = np.random.default_rng(800 + size)
+    matrices = []
+    for scale in [0., 1.e-5, 1., 300.]:
+        edge = rng.uniform(0.1, 1, size - 1) * scale
+        matrices.append(np.diag(1. + rng.random(size)) + np.diag(edge, 1) - np.diag(edge, -1))
+    a = np.stack(matrices)
+    actual = np.asarray(jax.jit(cyclic_inverse)(jnp.asarray(a)))
+    np.testing.assert_allclose(actual, np.linalg.inv(a), atol=1e-11, rtol=1e-10)
+    np.testing.assert_allclose(a @ actual, np.broadcast_to(np.eye(size), a.shape), atol=1e-10)
+
+
+def test_cyclic_invalid_pivot():
+    with pytest.raises(Exception, match="Invalid cyclic reduction pivot"):
+        jax.block_until_ready(cyclic_inverse(jnp.zeros((2, 3, 3))))

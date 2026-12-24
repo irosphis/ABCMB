@@ -230,14 +230,47 @@ def hierarchy_dropped(n, tails):
     return dropped
 
 
-def hierarchy_factor(M, tails):
+def cyclic_inverse(T):
+    """Invert padded tridiagonal tails by parallel cyclic reduction.
+
+    Each round eliminates the two neighbours at distance stride from
+    every row. Solve against all unit vectors in parallel. The caller
+    checks tridiagonality. Reject unsafe pivots instead of silently
+    propagating nonfinite entries. Only used for tangent stage solves.
+    """
+    n = T.shape[-1]
+    diag = jnp.diagonal(T, axis1=-2, axis2=-1)
+    lower = jnp.pad(jnp.diagonal(T, -1, -2, -1), ((0, 0), (1, 0)))
+    upper = jnp.pad(jnp.diagonal(T, 1, -2, -1), ((0, 0), (0, 1)))
+    rhs = jnp.broadcast_to(jnp.eye(n, dtype=T.dtype), T.shape)
+    invalid = jnp.zeros_like(diag, dtype=bool)
+    stride = 1
+    while stride < n:
+        # Zero boundary coefficients remove the wraparound from roll.
+        invalid |= (diag <= 0) | ~jnp.isfinite(diag)
+        diag = jnp.where(invalid, 1., diag)
+        left = -lower / jnp.roll(diag, stride, axis=1)
+        right = -upper / jnp.roll(diag, -stride, axis=1)
+        diag = diag + left * jnp.roll(upper, stride, axis=1) + right * jnp.roll(lower, -stride, axis=1)
+        lower = left * jnp.roll(lower, stride, axis=1)
+        upper = right * jnp.roll(upper, -stride, axis=1)
+        rhs = (rhs + left[..., None] * jnp.roll(rhs, stride, axis=1)
+               + right[..., None] * jnp.roll(rhs, -stride, axis=1))
+        stride *= 2
+    invalid |= (diag <= 0) | ~jnp.isfinite(diag)
+    result = rhs / jnp.where(invalid, 1., diag)[..., None]
+    return eqx.error_if(result, jnp.any(invalid) | ~jnp.all(jnp.isfinite(result)),
+                        "Invalid cyclic reduction pivot or inverse")
+
+
+def hierarchy_factor(M, tails, *, cyclic=False):
     """Factor M once. Keep only the core rows of the inverse and local tail factors."""
     core, block, valid, ports, pos = hierarchy_layout(M.shape[0], tails)
     first = block[:, 0]
     boundary = core[ports]
     T = M[block[:, :, None], block[:, None, :]]
     T = jnp.where(valid[:, :, None] & valid[:, None, :], T, jnp.eye(block.shape[1], dtype=M.dtype))
-    Ti = jnp.linalg.inv(T)
+    Ti = cyclic_inverse(T) if cyclic else jnp.linalg.inv(T)
     # U and V each have one nonzero per tail, at its first multipole.
     u, v = M[boundary, first], M[first, boundary]
     W = Ti[:, :, 0] * v[:, None]
@@ -344,7 +377,9 @@ def _implicit_slopes_jvp(primals, tangents, *, tails, mode):
     # For the supported linear scalar hierarchy F(t,y)=A(t)y. The first
     # factor is already available. Nodes 5 and 6 coincide, so just four
     # more factorizations are needed, independent of the direction count.
-    if mode in ("banded", "packed"):
+    if mode == "joint":
+        first, extra = first
+    elif mode in ("banded", "packed"):
         def factor(t):
             return banded_factor(
                 lambda y: vf(t, y, args), jnp.zeros_like(y0), gamma * dt, tails, mode == "packed"
@@ -357,11 +392,14 @@ def _implicit_slopes_jvp(primals, tangents, *, tails, mode):
             return jnp.eye(y0.size, dtype=y0.dtype) - gamma * dt * A
 
         matrices = jax.vmap(factor)(times[2:6])
-        idx = np.flatnonzero(hierarchy_dropped(y0.size, tails))
+        dropped = hierarchy_dropped(y0.size, tails)
+        if mode == "cyclic":
+            dropped |= ~coloring(y0.size, tails)[1]
+        idx = np.flatnonzero(dropped)
         if idx.size:
             violation = jnp.max(jnp.abs(matrices.reshape(4, -1)[:, idx]))
             matrices = check_structure(matrices, violation)
-        extra = jax.vmap(lambda m: hierarchy_factor(m, tails))(matrices)
+        extra = jax.vmap(lambda m: hierarchy_factor(m, tails, cyclic=mode == "cyclic"))(matrices)
 
     # (I - gamma*h*A_i) df_i = source_i + h*A_i*sum_{j<i} a_ij df_j.
     # Shift the unknown to avoid a separate dense A_i product.
@@ -469,6 +507,23 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             minv = inverses[0]
         else:
             minv = None
+        if self.implicit_jvp == "joint":
+            # The linear scalar hierarchy has a state-independent Jacobian.
+            # Nodes 5 and 6 coincide. Batch all five distinct matrices before
+            # the first chord iteration, then reuse them in the tangent rule.
+            def matrix(t):
+                J = self._jacobian(lambda y: vf(t, y, args), jnp.zeros_like(y0))
+                return jnp.eye(y0.size, dtype=y0.dtype) - gdt * J
+
+            matrices = jax.vmap(matrix)(ts[1:6])
+            idx = np.flatnonzero(hierarchy_dropped(y0.size, self.schur_tails))
+            if idx.size:
+                defect = jnp.max(jnp.abs(matrices.reshape(5, -1)[:, idx]))
+                solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, defect))
+            factors = jax.vmap(lambda m: hierarchy_factor(m, self.schur_tails))(matrices)
+            minv = jax.tree.map(lambda a: a[0], factors)
+            extra = jax.tree.map(lambda a: a[1:], factors)
+
         conv = 0.0
         for i in range(1, len(tab.c) + 1):
             ypart = y0 + dt * sum(a * fj for a, fj in zip(tab.a_lower[i - 1], f))
@@ -526,7 +581,8 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             conv = conv + jnp.abs(gdt * dfi)
             f.append(fi)
         if self.implicit_jvp:
-            f = _implicit_slopes(*inputs, tuple(f), minv, tails=self.schur_tails, mode=self.implicit_jvp)
+            factors = (minv, extra) if self.implicit_jvp == "joint" else minv
+            f = _implicit_slopes(*inputs, tuple(f), factors, tails=self.schur_tails, mode=self.implicit_jvp)
             _, _, dt, y0, _ = inputs
             gdt = tab.a_diagonal[1] * dt
             ypart = y0 + dt * sum(a * fj for a, fj in zip(tab.a_lower[-1], f))
