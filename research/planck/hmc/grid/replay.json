@@ -1,0 +1,166 @@
+{
+  "control": {
+    "rows": [
+      {
+        "label": "hmc",
+        "i": 0,
+        "taken": [
+          false,
+          true
+        ],
+        "lowE_delta": [
+          0.09390179251948894,
+          0.02003402668066201
+        ],
+        "different_without_lowE": 1,
+        "max_abs_probability_change": 0.06378056168135104
+      },
+      {
+        "label": "hmc",
+        "i": 1,
+        "taken": [
+          true,
+          true
+        ],
+        "lowE_delta": [
+          -0.4388805154786155,
+          -0.6701814208126393
+        ],
+        "different_without_lowE": 0,
+        "max_abs_probability_change": 0.3700826584538154
+      }
+    ],
+    "max_abs_deviation": {
+      "x": 1.9895196601282805e-13,
+      "log_jacobian": 5.684341886080802e-14,
+      "scaled_force": 5.844214001626824e-13,
+      "likelihood": 5.4569682106375694e-12,
+      "grad": 1.1191048088221578e-13,
+      "logp": 2.2737367544323206e-12,
+      "momentum": 9.658940314238862e-14,
+      "z": 1.0547118733938987e-13,
+      "log_acceptance": 2.049027614248189e-12,
+      "accept_prob": 1.458055898240218e-12
+    }
+  },
+  "sparse": {
+    "rows": [
+      {
+        "label": "hmc",
+        "i": 0,
+        "taken": [
+          false,
+          true
+        ],
+        "lowE_delta": [
+          0.09390179251948894,
+          0.02003402668066201
+        ],
+        "different_without_lowE": 1,
+        "max_abs_probability_change": 0.06404414719865015
+      },
+      {
+        "label": "hmc",
+        "i": 1,
+        "taken": [
+          true,
+          true
+        ],
+        "lowE_delta": [
+          -0.44184423236202974,
+          -0.6701814208126393
+        ],
+        "different_without_lowE": 0,
+        "max_abs_probability_change": 0.36997265613358177
+      }
+    ],
+    "max_abs_deviation": {
+      "x": 8.526512829121202e-14,
+      "log_jacobian": 4.263256414560601e-14,
+      "scaled_force": 5.666578317686799e-13,
+      "likelihood": 3.183231456205249e-12,
+      "grad": 1.1357581541915351e-13,
+      "logp": 3.183231456205249e-12,
+      "momentum": 1.0680345496894006e-13,
+      "z": 9.015010959956271e-14,
+      "log_acceptance": 4.983569112937403e-12,
+      "accept_prob": 4.155120691962111e-12
+    }
+  },
+  "batch4": {
+    "rows": [
+      {
+        "label": "hmc",
+        "i": 0,
+        "taken": [
+          false,
+          false,
+          true,
+          true
+        ],
+        "lowE_delta": [
+          0.09390179251948894,
+          -0.00943012201562965,
+          -0.10987931745484047,
+          -0.05504045272547842
+        ],
+        "different_without_lowE": 0,
+        "max_abs_probability_change": 0.06404036342113739
+      }
+    ],
+    "max_abs_deviation": {
+      "x": 1.4210854715202004e-13,
+      "log_jacobian": 4.263256414560601e-14,
+      "scaled_force": 7.016609515630989e-13,
+      "likelihood": 3.865352482534945e-12,
+      "grad": 1.368904989362818e-13,
+      "logp": 3.865352482534945e-12,
+      "momentum": 1.0802470029602773e-13,
+      "z": 4.854450175173497e-14,
+      "log_acceptance": 5.666578317686799e-12,
+      "accept_prob": 4.120037644383956e-12
+    }
+  },
+  "batch8": {
+    "rows": [
+      {
+        "label": "hmc",
+        "i": 0,
+        "taken": [
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false
+        ],
+        "lowE_delta": [
+          0.09390179251948894,
+          0.017968476463892102,
+          -0.0935051899078303,
+          -0.056376338562159845,
+          0.05566229589220484,
+          0.17331112360062662,
+          0.09166192359458591,
+          -0.18594725381385047
+        ],
+        "different_without_lowE": 0,
+        "max_abs_probability_change": 0.1142991539836451
+      }
+    ],
+    "max_abs_deviation": {
+      "x": 1.1368683772161603e-13,
+      "log_jacobian": 4.263256414560601e-14,
+      "scaled_force": 8.419931418757187e-13,
+      "likelihood": 2.5011104298755527e-12,
+      "grad": 1.3512801988468937e-13,
+      "logp": 2.9558577807620168e-12,
+      "momentum": 1.1485257189747244e-13,
+      "z": 7.993605777301127e-14,
+      "log_acceptance": 3.3741898164407758e-12,
+      "accept_prob": 1.7680301667155618e-12
+    }
+  }
+}

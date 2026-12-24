@@ -1,10 +1,10 @@
 # ABCMB and Planck in a compiled Metropolis loop
 
-[Results](RESULTS.md) · [Equations and methodology](METHODS.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md) · [Gradient sampling](hmc/README.md)
+[Results](RESULTS.md) · [Equations and methodology](METHODS.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md) · [Gradient sampling](hmc/README.md) · [Sparse gradients at 2, 4 and 8 chains](hmc/grid/README.md)
 
 The [indexed history experiment](hmc/history/README.md) traces the cost of saving perturbation derivatives and compares two implementations on the same T4. It builds on the earlier [implicit differentiation method](hmc/IMPLICIT.md) and [paired L4 measurements](hmc/implicit/RESULTS.md).
 
-This research branch keeps the ABCMB solver defaults. The scripts in this directory test three changes independently.
+The default grid on this branch is dense. The [grid comparison](hmc/grid/README.md) uses an explicit sparse option. The original scripts in this directory test three changes independently.
 
 * Prepare the structural Jacobian pattern once from the initial cosmologies, then compile a block of transitions with `jax.lax.scan`. No model preparation is needed inside a transition.
 * Exploit linearity at fixed time, wavenumber and background to evaluate the implicit stages. Compress the forward-mode seeds of the high multipoles. Both features require the supported standard scalar hierarchy.
