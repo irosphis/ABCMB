@@ -1,6 +1,6 @@
 # ABCMB and Planck in a compiled Metropolis loop
 
-[Results](RESULTS.md) · [Equations and methodology](METHODS.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md) · [Gradient sampling](hmc/README.md) · [Sparse gradients at 2, 4 and 8 chains](hmc/grid/README.md)
+[Results](RESULTS.md) · [Equations and methodology](METHODS.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md) · [Gradient sampling](hmc/README.md) · [Sparse gradients at 2, 4 and 8 chains](hmc/grid/README.md) · [Cyclic reduction and grid accuracy](hmc/stage/README.md)
 
 The [indexed history experiment](hmc/history/README.md) traces the cost of saving perturbation derivatives and compares two implementations on the same T4. It builds on the earlier [implicit differentiation method](hmc/IMPLICIT.md) and [paired L4 measurements](hmc/implicit/RESULTS.md).
 

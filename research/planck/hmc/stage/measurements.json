@@ -1,0 +1,829 @@
+{
+  "baseline": {
+    "timings": {
+      "chains": 2,
+      "grid": "sparse",
+      "modes": 200,
+      "transfer_modes": 2496,
+      "batch_seconds": [
+        34.57195992599918,
+        34.574978439000915,
+        35.71731294199981,
+        34.879407156999605
+      ],
+      "stage_means": {
+        "bg": 5.028176290499914,
+        "pe": 23.830420804749792,
+        "cls": 6.063430263250098,
+        "score": 0.013605040750007902,
+        "pullback": 0.00028221675006534497
+      },
+      "batch_mean": 34.93591461599988,
+      "per_point": 17.46795730799994,
+      "warm_points_per_hour": 206.09164177148975,
+      "first_calls": {
+        "prepare": 117.04242361000001,
+        "init_g_bg": 183.09456434799995,
+        "init_g_pe": 302.250498999,
+        "init_g_cls": 53.28482972699976,
+        "init_g_score": 27.293816573000186,
+        "init_g_pullback": 0.27981192199968064,
+        "metric": 23.47029516600014
+      },
+      "timed_window_s": 920.2708659172058,
+      "xla_event_s": 473.16525530815125,
+      "peak_jax_MiB": 2597.8203125,
+      "sampled_gpu_MiB": 6951,
+      "hmc_recompile_s": 0,
+      "hmc_round_s": [
+        73.46644827599994
+      ],
+      "accepted": 1,
+      "decisions": 2
+    },
+    "proposal_probabilities": [
+      0.7145564312737636,
+      0.8337678851805326
+    ],
+    "accepted": [
+      false,
+      true
+    ],
+    "against_dense": {
+      "delta_log_likelihood": [
+        -0.041295889693003573,
+        -0.02767822539641429,
+        -0.013493306630351753,
+        -0.04403044432581282,
+        0.011714771946259361,
+        -0.0573060212323071,
+        -0.05402090503210388,
+        -0.06604655263240033,
+        -0.05556128959622697,
+        -0.05486391754834585
+      ],
+      "max_abs_log_likelihood": 0.06604655263240033,
+      "rms_log_likelihood": 0.04625030985266005,
+      "mean_log_likelihood_difference": -0.04025817801407072,
+      "std_log_likelihood_difference": 0.022767746143491144,
+      "range_log_likelihood": 0.0777613245786597,
+      "max_component_difference": [
+        0.06634357417192405,
+        0.00031865061643543413,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 1.1729567489293657e-05,
+      "max_rel_jacobian": 0.0007968760708429054,
+      "max_rel_jacobian_by_spectrum": [
+        4.667694691778806e-05,
+        6.651553121999472e-05,
+        8.670169358112845e-05,
+        0.0007968760708429054
+      ],
+      "max_rel_jacobian_by_parameter": [
+        8.670169358112845e-05,
+        0.0007968760708429054,
+        0.00011212506238994301,
+        1.983264241541455e-05,
+        1.33977730967776e-05,
+        4.380132010443716e-05
+      ],
+      "max_rel_te_jacobian_from_30": 0.0009334157952782784,
+      "min_fraction_low_ell_omega_c_te_squared": 0.8585032066520173,
+      "max_rel_force": 0.05566475116905121,
+      "rms_scaled_force": 0.05594572462913374,
+      "unchanged": {
+        "x": true,
+        "c": false,
+        "jac": false,
+        "parts": false,
+        "force": false
+      }
+    },
+    "against_baseline": {
+      "delta_log_likelihood": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_log_likelihood": 0.0,
+      "rms_log_likelihood": 0.0,
+      "mean_log_likelihood_difference": 0.0,
+      "std_log_likelihood_difference": 0.0,
+      "range_log_likelihood": 0.0,
+      "max_component_difference": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 0.0,
+      "max_rel_jacobian": 0.0,
+      "max_rel_jacobian_by_spectrum": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_rel_jacobian_by_parameter": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_rel_te_jacobian_from_30": 0.0,
+      "min_fraction_low_ell_omega_c_te_squared": null,
+      "max_rel_force": 0.0,
+      "rms_scaled_force": 0.0,
+      "unchanged": {
+        "x": true,
+        "c": true,
+        "jac": true,
+        "parts": true,
+        "force": true
+      }
+    },
+    "against_prior_run": {
+      "delta_log_likelihood": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_log_likelihood": 0.0,
+      "rms_log_likelihood": 0.0,
+      "mean_log_likelihood_difference": 0.0,
+      "std_log_likelihood_difference": 0.0,
+      "range_log_likelihood": 0.0,
+      "max_component_difference": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 0.0,
+      "max_rel_jacobian": 0.0,
+      "max_rel_jacobian_by_spectrum": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_rel_jacobian_by_parameter": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_rel_te_jacobian_from_30": 0.0,
+      "min_fraction_low_ell_omega_c_te_squared": null,
+      "max_rel_force": 0.0,
+      "rms_scaled_force": 0.0,
+      "unchanged": {
+        "x": true,
+        "c": true,
+        "jac": true,
+        "parts": true,
+        "force": true
+      }
+    }
+  },
+  "joint": {
+    "timings": {
+      "chains": 2,
+      "grid": "sparse",
+      "modes": 200,
+      "transfer_modes": 2496,
+      "batch_seconds": [
+        34.81083842699991,
+        34.01969719999988,
+        34.4152501589997,
+        34.7747230369996
+      ],
+      "stage_means": {
+        "bg": 5.151335373499933,
+        "pe": 23.27134629224986,
+        "cls": 6.068712140749994,
+        "score": 0.013468342500004837,
+        "pullback": 0.00026505674998134054
+      },
+      "batch_mean": 34.50512720574977,
+      "per_point": 17.252563602874886,
+      "warm_points_per_hour": 208.66464154927752,
+      "first_calls": {
+        "prepare": 98.33277227400004,
+        "init_g_bg": 180.81782819199998,
+        "init_g_pe": 257.9379776720002,
+        "init_g_cls": 15.746705782999925,
+        "init_g_score": 3.860428938000041,
+        "init_g_pullback": 0.27476237800010495,
+        "metric": 27.63849845499999
+      },
+      "timed_window_s": 794.521740436554,
+      "xla_event_s": 357.334299325943,
+      "peak_jax_MiB": 2597.96337890625,
+      "sampled_gpu_MiB": 6949,
+      "hmc_recompile_s": 0,
+      "hmc_round_s": [
+        71.53027153799985
+      ],
+      "accepted": 1,
+      "decisions": 2
+    },
+    "proposal_probabilities": [
+      0.7145555610111166,
+      0.8337662160642286
+    ],
+    "accepted": [
+      false,
+      true
+    ],
+    "against_dense": {
+      "delta_log_likelihood": [
+        -0.041295889693003573,
+        -0.02767822539641429,
+        -0.013493306630351753,
+        -0.04403044432581282,
+        0.011714771946259361,
+        -0.0573060212323071,
+        -0.05402090503210388,
+        -0.06604655263240033,
+        -0.05556128959622697,
+        -0.05486391754834585
+      ],
+      "max_abs_log_likelihood": 0.06604655263240033,
+      "rms_log_likelihood": 0.04625030985266005,
+      "mean_log_likelihood_difference": -0.04025817801407072,
+      "std_log_likelihood_difference": 0.022767746143491144,
+      "range_log_likelihood": 0.0777613245786597,
+      "max_component_difference": [
+        0.06634357417192405,
+        0.00031865061643543413,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 1.1729567489293657e-05,
+      "max_rel_jacobian": 0.0007968760708379819,
+      "max_rel_jacobian_by_spectrum": [
+        4.667694692622892e-05,
+        6.651553121990457e-05,
+        8.670169356987637e-05,
+        0.0007968760708379819
+      ],
+      "max_rel_jacobian_by_parameter": [
+        8.670169356987637e-05,
+        0.0007968760708379819,
+        0.00011212506238998027,
+        1.983264241395936e-05,
+        1.33977730967776e-05,
+        4.380132010443716e-05
+      ],
+      "max_rel_te_jacobian_from_30": 0.0009334157952787811,
+      "min_fraction_low_ell_omega_c_te_squared": 0.8585032066508208,
+      "max_rel_force": 0.055664751169045165,
+      "rms_scaled_force": 0.0559457246291328,
+      "unchanged": {
+        "x": true,
+        "c": false,
+        "jac": false,
+        "parts": false,
+        "force": false
+      }
+    },
+    "against_baseline": {
+      "delta_log_likelihood": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_log_likelihood": 0.0,
+      "rms_log_likelihood": 0.0,
+      "mean_log_likelihood_difference": 0.0,
+      "std_log_likelihood_difference": 0.0,
+      "range_log_likelihood": 0.0,
+      "max_component_difference": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 0.0,
+      "max_rel_jacobian": 2.424344863186509e-13,
+      "max_rel_jacobian_by_spectrum": [
+        2.3446339123192492e-14,
+        7.1126010778472e-16,
+        2.424344863186509e-13,
+        1.881089673043264e-14
+      ],
+      "max_rel_jacobian_by_parameter": [
+        1.3237174886330109e-13,
+        1.0551699655994213e-13,
+        8.421867425578727e-14,
+        2.424344863186509e-13,
+        0.0,
+        0.0
+      ],
+      "max_rel_te_jacobian_from_30": 3.8998758228159334e-15,
+      "min_fraction_low_ell_omega_c_te_squared": 0.9835756444499275,
+      "max_rel_force": 5.2491621518813166e-14,
+      "rms_scaled_force": 5.677752713053147e-14,
+      "unchanged": {
+        "x": true,
+        "c": true,
+        "jac": false,
+        "parts": true,
+        "force": false
+      }
+    }
+  },
+  "cyclic": {
+    "timings": {
+      "chains": 2,
+      "grid": "sparse",
+      "modes": 200,
+      "transfer_modes": 2496,
+      "batch_seconds": [
+        32.19158488200037,
+        32.92689959200061,
+        32.47721878499988,
+        33.189770838000186
+      ],
+      "stage_means": {
+        "bg": 5.188136873250073,
+        "pe": 21.436241556500136,
+        "cls": 6.058304089749981,
+        "score": 0.013461180250146754,
+        "pullback": 0.00022482449992367037
+      },
+      "batch_mean": 32.69636852425026,
+      "per_point": 16.34818426212513,
+      "warm_points_per_hour": 220.20794127824624,
+      "first_calls": {
+        "prepare": 99.60384325800032,
+        "init_g_bg": 178.67753626900003,
+        "init_g_pe": 295.7716298700002,
+        "init_g_cls": 15.317856612000014,
+        "init_g_score": 3.376954834999651,
+        "init_g_pullback": 0.20140399000001707,
+        "metric": 27.43148789099996
+      },
+      "timed_window_s": 819.1175539493561,
+      "xla_event_s": 393.3218352794647,
+      "peak_jax_MiB": 2597.82177734375,
+      "sampled_gpu_MiB": 6951,
+      "hmc_recompile_s": 0,
+      "hmc_round_s": [
+        67.53775669999959
+      ],
+      "accepted": 1,
+      "decisions": 2
+    },
+    "proposal_probabilities": [
+      0.7145499073384446,
+      0.8337651424009389
+    ],
+    "accepted": [
+      false,
+      true
+    ],
+    "against_dense": {
+      "delta_log_likelihood": [
+        -0.041295889693003573,
+        -0.02767822539641429,
+        -0.013493306630351753,
+        -0.04403044432581282,
+        0.011714771946259361,
+        -0.0573060212323071,
+        -0.05402090503210388,
+        -0.06604655263240033,
+        -0.05556128959622697,
+        -0.05486391754834585
+      ],
+      "max_abs_log_likelihood": 0.06604655263240033,
+      "rms_log_likelihood": 0.04625030985266005,
+      "mean_log_likelihood_difference": -0.04025817801407072,
+      "std_log_likelihood_difference": 0.022767746143491144,
+      "range_log_likelihood": 0.0777613245786597,
+      "max_component_difference": [
+        0.06634357417192405,
+        0.00031865061643543413,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 1.1729567489293657e-05,
+      "max_rel_jacobian": 0.0007968760708428218,
+      "max_rel_jacobian_by_spectrum": [
+        4.6676946917789e-05,
+        6.651553121995848e-05,
+        8.670169360234218e-05,
+        0.0007968760708428218
+      ],
+      "max_rel_jacobian_by_parameter": [
+        8.670169360234218e-05,
+        0.0007968760708428218,
+        0.00011212506238993397,
+        1.983264241781949e-05,
+        1.33977730967776e-05,
+        4.380132010443716e-05
+      ],
+      "max_rel_te_jacobian_from_30": 0.0009334157952780485,
+      "min_fraction_low_ell_omega_c_te_squared": 0.8585032066523356,
+      "max_rel_force": 0.05566475116906385,
+      "rms_scaled_force": 0.055945724629140804,
+      "unchanged": {
+        "x": true,
+        "c": false,
+        "jac": false,
+        "parts": false,
+        "force": false
+      }
+    },
+    "against_baseline": {
+      "delta_log_likelihood": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_log_likelihood": 0.0,
+      "rms_log_likelihood": 0.0,
+      "mean_log_likelihood_difference": 0.0,
+      "std_log_likelihood_difference": 0.0,
+      "range_log_likelihood": 0.0,
+      "max_component_difference": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 0.0,
+      "max_rel_jacobian": 2.488188548475472e-13,
+      "max_rel_jacobian_by_spectrum": [
+        8.151050927563722e-16,
+        5.387442662961686e-16,
+        2.488188548475472e-13,
+        2.0020495845043503e-15
+      ],
+      "max_rel_jacobian_by_parameter": [
+        1.2266968425018728e-13,
+        7.647937626521422e-14,
+        7.598941592977882e-14,
+        2.488188548475472e-13,
+        0.0,
+        0.0
+      ],
+      "max_rel_te_jacobian_from_30": 3.0197352474949407e-15,
+      "min_fraction_low_ell_omega_c_te_squared": 0.6516860265056561,
+      "max_rel_force": 4.207212107506284e-14,
+      "rms_scaled_force": 4.067812387900198e-14,
+      "unchanged": {
+        "x": true,
+        "c": true,
+        "jac": false,
+        "parts": true,
+        "force": false
+      }
+    }
+  },
+  "nested": {
+    "timings": {
+      "chains": 2,
+      "grid": "sparse",
+      "modes": 234,
+      "transfer_modes": 2496,
+      "batch_seconds": [
+        38.04039934899902,
+        38.00449045999994,
+        38.20097867899949,
+        38.13948024199908
+      ],
+      "stage_means": {
+        "bg": 4.844080348999796,
+        "pe": 27.125569331750057,
+        "cls": 6.112964433249999,
+        "score": 0.013476613499733503,
+        "pullback": 0.00024645499979669694
+      },
+      "batch_mean": 38.09633718249938,
+      "per_point": 19.04816859124969,
+      "warm_points_per_hour": 188.9945473106407,
+      "first_calls": {
+        "prepare": 112.23779901500029,
+        "init_g_bg": 180.24817234900001,
+        "init_g_pe": 324.4521730919996,
+        "init_g_cls": 56.01644196500001,
+        "init_g_score": 4.619057840999631,
+        "init_g_pullback": 0.20149715100069443,
+        "metric": 28.65543217100003
+      },
+      "timed_window_s": 936.3461055755615,
+      "xla_event_s": 471.81259393692017,
+      "peak_jax_MiB": 2634.89599609375,
+      "sampled_gpu_MiB": 6951,
+      "hmc_recompile_s": 0,
+      "hmc_round_s": [
+        77.20114524499968
+      ],
+      "accepted": 1,
+      "decisions": 2
+    },
+    "proposal_probabilities": [
+      0.712930988011766,
+      0.8326221362795174
+    ],
+    "accepted": [
+      false,
+      true
+    ],
+    "against_dense": {
+      "delta_log_likelihood": [
+        -0.018706983975107505,
+        -0.003728455685688914,
+        0.005406128265491361,
+        -0.021327343514059294,
+        0.02602942430533517,
+        -0.03410126941184899,
+        -0.030717926760246428,
+        -0.042059112920583175,
+        -0.03139801762432626,
+        -0.02694339822747338
+      ],
+      "max_abs_log_likelihood": 0.042059112920583175,
+      "rms_log_likelihood": 0.0266696534726219,
+      "mean_log_likelihood_difference": -0.017754695554850743,
+      "std_log_likelihood_difference": 0.019900783957027848,
+      "range_log_likelihood": 0.06808853722591834,
+      "max_component_difference": [
+        0.04233483215011802,
+        0.0002993713838179701,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 1.1729692537265635e-05,
+      "max_rel_jacobian": 0.0007925685631671005,
+      "max_rel_jacobian_by_spectrum": [
+        4.59116230584253e-05,
+        4.909639315858953e-05,
+        7.865256473886164e-05,
+        0.0007925685631671005
+      ],
+      "max_rel_jacobian_by_parameter": [
+        7.865256473886164e-05,
+        0.0007925685631671005,
+        0.00011087728698277694,
+        1.904264352708747e-05,
+        1.3036034598020783e-05,
+        4.106480488107367e-05
+      ],
+      "max_rel_te_jacobian_from_30": 0.0008563009923105256,
+      "min_fraction_low_ell_omega_c_te_squared": 0.8782314470304852,
+      "max_rel_force": 0.05360513755121888,
+      "rms_scaled_force": 0.050975958818250254,
+      "unchanged": {
+        "x": true,
+        "c": false,
+        "jac": false,
+        "parts": false,
+        "force": false
+      }
+    },
+    "against_baseline": {
+      "delta_log_likelihood": [
+        0.02258890571789607,
+        0.023949769710725377,
+        0.018899434895843115,
+        0.02270310081175353,
+        0.014314652359075808,
+        0.023204751820458114,
+        0.023302978271857455,
+        0.02398743971181716,
+        0.024163271971900713,
+        0.027920519320872472
+      ],
+      "max_abs_log_likelihood": 0.027920519320872472,
+      "rms_log_likelihood": 0.02276331370339534,
+      "mean_log_likelihood_difference": 0.02250348245921998,
+      "std_log_likelihood_difference": 0.003429537573312863,
+      "range_log_likelihood": 0.013605866961796664,
+      "max_component_difference": [
+        0.02794349067426083,
+        2.2971353388356874e-05,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 2.549188204362812e-07,
+      "max_rel_jacobian": 9.369859542505148e-05,
+      "max_rel_jacobian_by_spectrum": [
+        9.234355127159296e-06,
+        4.604458094901441e-05,
+        6.65432976130657e-05,
+        9.369859542505148e-05
+      ],
+      "max_rel_jacobian_by_parameter": [
+        6.65432976130657e-05,
+        9.369859542505148e-05,
+        2.8066737728696998e-05,
+        1.965710740850422e-05,
+        1.5929042611877477e-06,
+        6.721419447206368e-06
+      ],
+      "max_rel_te_jacobian_from_30": 0.0005135523142904043,
+      "min_fraction_low_ell_omega_c_te_squared": 0.006375930383359648,
+      "max_rel_force": 0.004965497669360777,
+      "rms_scaled_force": 0.005517394791713735,
+      "unchanged": {
+        "x": true,
+        "c": false,
+        "jac": false,
+        "parts": false,
+        "force": false
+      }
+    }
+  },
+  "shift": {
+    "timings": {
+      "chains": 2,
+      "grid": "sparse",
+      "modes": 200,
+      "transfer_modes": 2496,
+      "batch_seconds": [
+        34.77094928600036,
+        35.141037712999605,
+        34.83119878599973,
+        34.726991125000495
+      ],
+      "stage_means": {
+        "bg": 5.071485974249981,
+        "pe": 23.725894525000285,
+        "cls": 6.0563559685001565,
+        "score": 0.013543228250000539,
+        "pullback": 0.0002645314996243542
+      },
+      "batch_mean": 34.86754422750005,
+      "per_point": 17.433772113750024,
+      "warm_points_per_hour": 206.49575872112487,
+      "first_calls": {
+        "prepare": 104.5298506399995,
+        "init_g_bg": 186.45434402699993,
+        "init_g_pe": 308.2565710729996,
+        "init_g_cls": 55.09888006199981,
+        "init_g_score": 4.123574593999365,
+        "init_g_pullback": 0.18420873500053858,
+        "metric": 28.253839605000394
+      },
+      "timed_window_s": 897.6159658432007,
+      "xla_event_s": 447.80347204208374,
+      "peak_jax_MiB": 2597.96337890625,
+      "sampled_gpu_MiB": 6951,
+      "hmc_recompile_s": 0,
+      "hmc_round_s": [
+        70.88981116600007
+      ],
+      "accepted": 1,
+      "decisions": 2
+    },
+    "proposal_probabilities": [
+      0.7148993856011663,
+      0.8363793674285489
+    ],
+    "accepted": [
+      false,
+      true
+    ],
+    "against_dense": {
+      "delta_log_likelihood": [
+        -0.019448483307940023,
+        -0.0029441705688668662,
+        0.006229891934623311,
+        -0.019201202736041978,
+        0.02728222432361349,
+        -0.032480943689023434,
+        -0.028436956096555832,
+        -0.04045144844721449,
+        -0.029001187678034057,
+        -0.026549593517444237
+      ],
+      "max_abs_log_likelihood": 0.04045144844721449,
+      "rms_log_likelihood": 0.025660613411436835,
+      "mean_log_likelihood_difference": -0.016500186978288412,
+      "std_log_likelihood_difference": 0.01965224949802779,
+      "range_log_likelihood": 0.06773367277082798,
+      "max_component_difference": [
+        0.040748360674569994,
+        0.000318796949869693,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 1.5602607782438938e-05,
+      "max_rel_jacobian": 0.009489536897094544,
+      "max_rel_jacobian_by_spectrum": [
+        6.331720261130721e-05,
+        4.955141344408339e-05,
+        7.569404838135036e-05,
+        0.009489536897094544
+      ],
+      "max_rel_jacobian_by_parameter": [
+        0.0003043813245651321,
+        0.009489536897094544,
+        0.001311300433492234,
+        2.0053762748512093e-05,
+        1.2955531820587269e-05,
+        4.0375004456163187e-05
+      ],
+      "max_rel_te_jacobian_from_30": 0.0009380366197450776,
+      "min_fraction_low_ell_omega_c_te_squared": 0.9989080188234996,
+      "max_rel_force": 0.052419562170311025,
+      "rms_scaled_force": 0.051897423770381534,
+      "unchanged": {
+        "x": true,
+        "c": false,
+        "jac": false,
+        "parts": false,
+        "force": false
+      }
+    },
+    "against_baseline": {
+      "delta_log_likelihood": [
+        0.02184740638506355,
+        0.024734054827547425,
+        0.019723198564975064,
+        0.024829241589770845,
+        0.01556745237735413,
+        0.02482507754328367,
+        0.02558394893554805,
+        0.025595104185185846,
+        0.026560101918192913,
+        0.028314324030901616
+      ],
+      "max_abs_log_likelihood": 0.028314324030901616,
+      "rms_log_likelihood": 0.024020816477990606,
+      "mean_log_likelihood_difference": 0.02375799103578231,
+      "std_log_likelihood_difference": 0.0035436543585672074,
+      "range_log_likelihood": 0.012746871653547487,
+      "max_component_difference": [
+        0.028315283739630104,
+        9.59708728487385e-07,
+        0.0,
+        0.0
+      ],
+      "max_abs_te": 2.2615823571214833e-05,
+      "max_rel_jacobian": 0.00966375521586972,
+      "max_rel_jacobian_by_spectrum": [
+        8.992969285963223e-05,
+        4.865461153147202e-05,
+        0.00011262995653208495,
+        0.00966375521586972
+      ],
+      "max_rel_jacobian_by_parameter": [
+        0.00031445509781365593,
+        0.00966375521586972,
+        0.0013415654111839136,
+        7.600709471255627e-06,
+        7.686265041878805e-06,
+        8.899165496765793e-06
+      ],
+      "max_rel_te_jacobian_from_30": 0.00040157270670070625,
+      "min_fraction_low_ell_omega_c_te_squared": 0.9997960476031837,
+      "max_rel_force": 0.004086150301472302,
+      "rms_scaled_force": 0.0048476014824190535,
+      "unchanged": {
+        "x": true,
+        "c": false,
+        "jac": false,
+        "parts": false,
+        "force": false
+      }
+    }
+  }
+}
