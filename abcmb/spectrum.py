@@ -13,6 +13,7 @@ from .utils import interpolators
 from .utils import quadrature
 from .utils import bessel
 from .utils import constants as cnst
+from .utils import knodes
 from .external import halofit
 
 config.update("jax_enable_x64", True)
@@ -72,6 +73,18 @@ class SpectrumSolver(eqx.Module):
         Number of k points over which the CMB source functions should be interpolated over. If lensing
         is on, n_k will be greater than this for accurate lensing potential, but the extra portion is
         irrelevant for just the CMB source part. 
+    ksets : utils.knodes.KSets or None
+        The ksets of the sparse k grid, fitted to the CMB range; None on the dense grid.
+    k_node_matrix : jnp.array or None
+        Interpolation matrix from sparse grid nodes nodes to k_axis_transfer.
+    k_delta_matrix : jnp.array or None
+        Interpolation matrix from sparse grid nodes to lnk_fine (the ksets' polynomials),
+        for special-purpose interpolator _delta_at_k.
+    lnk_fine : jnp.array or None
+        Uniform ln k grid over the range of sparse grid nodes.
+    lnk_fine_size : int
+        Size of fine lnk grid array over which to interpolate the sparse grid.  Defaults
+        to 2000.
     nonlinear : str
         Non-linear correction applied to the matter power spectrum and to the
         lensing potential: "" (none, default) or "halofit".
@@ -84,6 +97,8 @@ class SpectrumSolver(eqx.Module):
         Parameter names that are read only by the spectrum solver (e.g. A_s and n_s in 
         LCDM), to be skipped in gradients through the background and perturbations 
         solves.
+    n_lna_lensing : int
+        Number of times in the Limber integral of lensing_Cl (default 500).
 
     Methods:
     --------
@@ -110,6 +125,11 @@ class SpectrumSolver(eqx.Module):
     use_bessel_tables : bool = eqx.field(static=True)
     l_top : int = eqx.field(static=True)
     n_k_cmb : int = eqx.field(static=True)
+    ksets : knodes.KSets = eqx.field(static=True)
+    k_node_matrix : jnp.array
+    k_delta_matrix : jnp.array
+    lnk_fine : jnp.array
+    lnk_fine_size : int = eqx.field(static=True, default=2000) # found 2000 to be well under tolerance in testing
     recomb_lna_grid : tuple
 
     nonlinear : str = eqx.field(static=True)
@@ -126,6 +146,7 @@ class SpectrumSolver(eqx.Module):
     scale_pol : float = 1.
 
     spectrum_only_params : tuple = eqx.field(static=True, default=("A_s", "n_s"))
+    n_lna_lensing : int = eqx.field(static=True, default=500)
 
     def __init__(self,
                  ellmin=2,
@@ -141,6 +162,7 @@ class SpectrumSolver(eqx.Module):
                  use_bessel_tables=True,
                  delta_l_max=500,
                  n_k_cmb=-1,
+                 ksets=None,
                  recomb_lna_grid=None,
                  nonlinear="",
                  halofit_prescription="takahashi2012",
@@ -182,6 +204,9 @@ class SpectrumSolver(eqx.Module):
         n_k_cmb : int, optional
             Number of leading nodes of the perturbation k-grid that cover the CMB
             (transfer) range.
+        ksets : utils.knodes.KSets or None, optional
+            The ksets of the sparse k grid, fitted to the CMB range (its n_k_cmb
+            nodes).  Defaults to None (dense grid).
         recomb_lna_grid : tuple or None, optional
             Base of the "recomb" lna grid.  Defaults to None (uniform grid in lna).
         nonlinear : str, optional
@@ -199,6 +224,15 @@ class SpectrumSolver(eqx.Module):
         self.lensing = lensing
         self.use_bessel_tables = bool(use_bessel_tables)
         self.n_k_cmb = int(n_k_cmb)
+        # set up sparse grid
+        self.ksets, self.k_node_matrix, self.k_delta_matrix, self.lnk_fine = ksets, None, None, None
+        if ksets is not None:
+            nodes = ksets.nodes()
+            lnk_fine = np.linspace(np.log(nodes[0]), np.log(nodes[-1]), self.lnk_fine_size)
+            self.k_node_matrix = jnp.asarray(ksets.matrix(np.asarray(k_axis_transfer, float)))
+            self.k_delta_matrix = jnp.asarray(ksets.matrix(np.exp(lnk_fine)))
+            self.lnk_fine = jnp.asarray(lnk_fine)
+
         self.recomb_lna_grid = None if recomb_lna_grid is None else tuple(recomb_lna_grid)
 
         if nonlinear in (None, False, ""):
@@ -272,6 +306,41 @@ class SpectrumSolver(eqx.Module):
         """
         return params['A_s']*(k/self.k_pivot)**(params['n_s']-1.) * (2*jnp.pi**2/k**3)
 
+    def _delta_at_k(self, k, PT, delta):
+        """
+        Special-purpose interpolator for the amplitude of a density perturbation at
+        wavenumbers k from its values on PT.k.
+
+        Over the n_k_cmb leading modes (the CMB range), a cubic spline in ln k of
+        delta / k^2.  Above them, over the modes of the lensing extension, log-log in
+        |delta|.
+
+        Parameters:
+        -----------
+        k : float or array
+            Wavenumber (Mpc^{-1})
+        PT : utils.tables.PerturbationTable
+            Perturbation evolution table
+        delta : array
+            Density perturbation on PT.k at one time
+
+        Returns:
+        --------
+        float or array
+            |delta| at k
+        """
+        n_cmb = self.n_k_cmb if self.n_k_cmb > 0 else PT.k.shape[0]
+        k_nodes = PT.k[:n_cmb]
+        k_in = jnp.clip(jnp.atleast_1d(k), k_nodes[0], k_nodes[-1])
+        y = delta[:n_cmb] / k_nodes**2
+        if self.ksets is not None:
+            inside = CubicSpline(self.lnk_fine, self.k_delta_matrix @ y, check=False)(jnp.log(k_in)) * k_in**2
+        else:
+            inside = CubicSpline(jnp.log(k_nodes), y, check=False)(jnp.log(k_in)) * k_in**2
+        out = jnp.where(jnp.atleast_1d(k) <= k_nodes[-1], jnp.abs(inside),
+                        interpolators.loglog_interp(jnp.atleast_1d(k), PT.k, jnp.abs(delta)))
+        return out.reshape(jnp.shape(k))
+
     def Pk_lin(self, k, z, PT, params):
         """
         Compute linear matter power spectrum at wavenumbers k and redshift z.
@@ -303,9 +372,9 @@ class SpectrumSolver(eqx.Module):
 
         delta_m_lna = interp_over_lna(PT.delta_m)  # shape (Nk,)
 
-        # Now interpolate over k, in log-log. Log-log matters
+        # Now interpolate over k, Cubic spline or log-log. Log-log matters
         # above the CMB ceiling, where the grid is coarse (~10 nodes/decade).
-        delta_m = interpolators.loglog_interp(k, PT.k, jnp.abs(delta_m_lna))
+        delta_m =self._delta_at_k(k, PT, delta_m_lna)
 
         return delta_m**2 * self.primordial_spectrum(k, params)
 
@@ -341,35 +410,10 @@ class SpectrumSolver(eqx.Module):
 
         delta_cb_lna = interp_over_lna(PT.delta_cb)
 
-        # Now interpolate over k, in log-log, as in Pk_lin.
-        delta_cb = interpolators.loglog_interp(k, PT.k, jnp.abs(delta_cb_lna))
+        # Now interpolate over k, as in Pk_lin.
+        delta_cb = self._delta_at_k(k, PT, delta_cb_lna)
 
         return delta_cb**2 * self.primordial_spectrum(k, params)
-
-    def _Pk_lin_table(self, lna, PT, params):
-        """
-        Linear matter power spectrum on the perturbation k-grid PT.k at one time.
-
-        Parameters:
-        -----------
-        lna : float
-            Logarithm of scale factor
-        PT : utils.tables.PerturbationTable
-            Perturbation evolution table
-        params : dict
-            Dictionary of input and derived parameters
-
-        Returns:
-        --------
-        array
-            P_lin(PT.k, lna), units Mpc^3
-        """
-        interp_over_lna = jax.vmap(
-            lambda y: jnp.interp(lna, PT.lna, y),
-            in_axes=1
-        )
-        delta_m_lna = interp_over_lna(PT.delta_m)  # shape (Nk,)
-        return delta_m_lna**2 * self.primordial_spectrum(PT.k, params)
 
     def Pk_nonlinear(self, k, z, PT, BG, params):
         """
@@ -395,13 +439,11 @@ class SpectrumSolver(eqx.Module):
             Non-linear matter power spectrum P_NL(k, z), units Mpc^3
         """
         lna = -jnp.log(1. + z)
-        Pk_tab = self._Pk_lin_table(lna, PT, params)
 
         k_grid = jnp.exp(self.halofit_lnk)
-        Delta2 = interpolators.loglog_interp(k_grid, PT.k, Pk_tab) * k_grid**3 / (2. * jnp.pi**2)
+        Pk_grid, Pk_lin = self.Pk_lin(k_grid, z, PT, params), self.Pk_lin(k, z, PT, params)
+        Delta2 = Pk_grid * k_grid**3 / (2. * jnp.pi**2)
         k_sigma, n_eff, C = halofit.halofit_parameters(self.halofit_lnk, Delta2)
-
-        Pk_lin = interpolators.loglog_interp(k, PT.k, Pk_tab)
 
         # Fraction of the matter density in massive neutrinos; exactly 0 in their absence.
         f_nu = 1. - params['omega_cb'] / params['omega_m']
@@ -500,7 +542,7 @@ class SpectrumSolver(eqx.Module):
         # the where-mask that nan_to_num secretly expands to, which
         # propagated through BG.tau. Fix: substitute lna_safe everywhere,
         # then mask the result to 0 at the boundary.
-        lna_axis = jnp.linspace(BG.lna_rec, 0., 500)
+        lna_axis = jnp.linspace(BG.lna_rec, 0., self.n_lna_lensing)
         lna_floor = lna_axis[-2]
 
         def integrand_func(lna):
@@ -980,7 +1022,11 @@ class SpectrumSolver(eqx.Module):
             # lensing potential.
             n_cmb = self.n_k_cmb if self.n_k_cmb > 0 else PT.k.shape[0]
             log_k_cmb = jnp.log10(PT.k[:n_cmb])
-            interp_column = lambda col : CubicSpline(log_k_cmb, col[:n_cmb], check=False)(jnp.log10(k_axis))
+            if self.ksets is not None:
+                interp_column = lambda col : self.k_node_matrix @ col[:n_cmb]
+            else:
+                # interp_column = lambda col : CubicSpline(log_k_cmb, col[:n_cmb], check=False)(jnp.log10(k_axis))
+                interp_column = lambda col : interpolators.cubic_spline(log_k_cmb, col[:n_cmb], jnp.log10(k_axis))
 
             # Found that this is much much faster than RegularGridInterpolator
             photon_sp = PT.species_perturbations["Photon"]

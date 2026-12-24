@@ -1,3 +1,4 @@
+import re
 import warnings
 
 import numpy as np
@@ -190,6 +191,67 @@ def jvp_stage_chunked(fn, primals, tangents, chunk=None, shardfn=None, dir_shard
     out = jax.tree_util.tree_map(lambda *xs: jnp.concatenate(xs)[:n], *[p for p, _ in parts])
     out_dot = jax.tree_util.tree_map(lambda *xs: jnp.concatenate(xs, axis=1)[:, :n], *[d for _, d in parts])
     return out, out_dot
+
+def equal_chunk(n, per_device, n_dev=1):
+    """
+    Utility to compute chunk size that splits n entries into chunks of equal size.
+
+    Parameters:
+    -----------
+    n : int
+        Number of entries, a multiple of n_dev
+    per_device : int or None
+        Largest number of entries per device in one chunk
+    n_dev : int, optional
+        Number of devices the entries are split across.  Defaults to 1.
+
+    Returns:
+    --------
+    int or None
+        A multiple of n_dev, at most per_device * n_dev and n, for the fewest chunks of
+        equal size, so that padding the last chunk adds less than one entry per device
+        and chunk.  None if per_device is None.
+    """
+    if per_device is None:
+        return None
+    per = n // n_dev
+    n_chunks = -(-per // per_device)
+    return -(-per // n_chunks) * n_dev
+
+
+def xla_safe_chunk(per_device, n_points):
+    """
+    Batch entries per device in one call of a stage that interpolates n_points points per
+    entry, lowered where jax < 0.12.1 would return wrong results.
+
+    Up to jax 0.12.0, XLA can compute the batch index of a gather fused into a transpose in
+    32 bits scaled by the tile width, which wraps once the batch holds more than 2^27
+    interpolated points, so that later entries silently read other entries' data (fixed in
+    jax 0.12.1).  Below 2^27 points per call this cannot happen.  This is a fix for this
+    issue.
+
+    Parameters:
+    -----------
+    per_device : int or None
+        Requested batch entries per device in one call; None for the whole batch
+    n_points : int
+        Points interpolated per batch entry, times the number of tangent directions
+
+    Returns:
+    --------
+    int or None
+        per_device, or the largest safe value (with a warning) if per_device is None or
+        larger under jax < 0.12.1
+    """
+    version = tuple(int(v) for v in re.match(r"(\d+)\.(\d+)\.(\d+)", jax.__version__).groups())
+    if version >= (0, 12, 1):
+        return per_device
+    cap = max(1, (2**27 - 1) // n_points)
+    if per_device is None or per_device > cap:
+        warnings.warn(f"spectra_chunk lowered from {per_device} to {cap} per device: jax {jax.__version__} "
+                      "returns wrong results for larger chunks here (XLA index overflow, fixed in jax 0.12.1).")
+        return cap
+    return per_device
 
 
 def drop_primordial(params, params_dot, keys):

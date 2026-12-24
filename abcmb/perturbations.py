@@ -9,8 +9,9 @@ from .utils import constants as cnst
 from .utils.fixediter_kvaerno5 import FixedIterKvaerno5, check_structure, jacobian_structure, multipole_tails, coloring, hierarchy_dropped
 from .utils import quadrature
 from .utils import tables
-from .utils.batching import jvp_stage
+from .utils.batching import jvp_stage, equal_chunk
 from .utils.deprecation import _REGISTRY
+from .utils.xla_utils import row_major
 
 import os
 import warnings
@@ -156,6 +157,8 @@ class PerturbationEvolver(eqx.Module):
         else: 
             _, res = lax.scan(scan_fun, None, self.k_axis_perturbations)      # res has shape (Nk, Nlna, Ny)
 
+        if self.specs.get("row_major", False):
+            res = row_major(res)
         res = res.transpose(2, 1, 0) # Transpose so the shape is (Ny, Nlna, Nk), easier for vmapping over in PT
 
         PT = self.make_output_table(lna, res, args)
@@ -174,7 +177,7 @@ class PerturbationEvolver(eqx.Module):
         args : tuple
             Background cosmology and cosmological parameters (BG, params)
         k_chunk_size : int, optional
-            Number of wavenumbers per compiled kernel.  Defaults to 100.
+            Max number of wavenumbers per compiled kernel.  Defaults to 100.
         args_dot : tuple or None, optional
             Tangents of args with a leading direction axis, as in
             utils.batching.jvp_stage, which runs each k chunk.  Defaults to None
@@ -195,18 +198,22 @@ class PerturbationEvolver(eqx.Module):
         if self.specs["PE_solver"] == "fixediter_kvaerno5" and self.jac_structure is None:
             self = self.probe_structure(args, batched=True)
         lna, lna_dot = jvp_stage(self._lna_grid_vmapped, args, args_dot)
-        k_axis = self.k_axis_perturbations
-        if self.specs.get("map_chunks", False) and k_chunk_size < len(k_axis):
+        n_k = len(self.k_axis_perturbations)
+        if k_chunk_size is None or k_chunk_size < 1:
+            raise ValueError("Expected a positive k_chunk_size")
+        k_chunk_size = equal_chunk(n_k, k_chunk_size)
+        if self.specs.get("map_chunks", False) and k_chunk_size < n_k:
             pt, tangent = jvp_stage(eqx.Partial(self._mapped_table, k_chunk_size),
                                     (lna, args), None if args_dot is None else (lna_dot, args_dot))
             return pt if args_dot is None else (pt, tangent)
 
+        k_axis = jnp.concatenate([self.k_axis_perturbations, jnp.repeat(self.k_axis_perturbations[-1:], -n_k % k_chunk_size)])
         chunks = [jvp_stage(eqx.Partial(self._table_chunk, k_axis[i:i + k_chunk_size]), (lna, args),
                             None if args_dot is None else (lna_dot, args_dot))
                   for i in range(0, len(k_axis), k_chunk_size)]
         # concatenate and then just rewrite lna since it's shared across all chunks
         def concat(tables):
-            PT = jax.tree_util.tree_map(lambda *xs: jnp.concatenate(xs, axis=-1), *tables)
+            PT = jax.tree_util.tree_map(lambda *xs: jnp.concatenate(xs, axis=-1)[..., :n_k], *tables) # remove any padding
             return eqx.tree_at(lambda t: t.lna, PT, tables[0].lna)
         PT = concat([c[0] for c in chunks])
         return PT if args_dot is None else (PT, concat([c[1] for c in chunks]))
@@ -292,6 +299,8 @@ class PerturbationEvolver(eqx.Module):
             Organized perturbation data for interpolation for k chunk
         """
         modes = self._evolve_chunk(k, lna, args)
+        if self.specs.get("row_major", False):
+            modes = row_major(modes)
         return vmap(lambda l, m, a: self.make_output_table(l, m, a, k=k))(lna, modes.transpose(1, 3, 2, 0), args)
 
     def get_starting_time(self, k, args):

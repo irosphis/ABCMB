@@ -1,4 +1,4 @@
-"""Run a directly differentiated, two-chain Planck benchmark on one CUDA device."""
+"""Run a directly differentiated, multi-chain Planck benchmark on one CUDA device."""
 
 import argparse
 import json
@@ -24,6 +24,36 @@ from score import make_force, pullback
 from target import build_target
 
 
+def compare_positions(source, report, x0, evaluate, save):
+    """Replay the same physical substeps, regrouping pairs for larger batches."""
+    meta = json.loads((source / "summary.json").read_text())
+    for key in ("names", "scale", "center", "device", "jax", "blackjax"):
+        if meta[key] != report[key]:
+            raise ValueError(f"Input mismatch in {key}")
+    with np.load(source / "seed.npz") as seed:
+        np.testing.assert_allclose(x0[::(len(x0) - 1)], seed["x"], rtol=0, atol=1e-12)
+    substeps = []
+    for i, move in enumerate(meta["moves"]):
+        if move["label"] != "hmc" or move["i"] != i:
+            raise ValueError("The source must contain consecutive HMC moves")
+        with np.load(source / f"hmc_{i}.npz") as arrays:
+            substeps.extend(arrays[f"x_step{k}"] for k in range(meta["L"]))
+    batch = len(x0)
+    if batch == 2:
+        groups = [(f"matched_{i // meta['L']}_{i % meta['L']}", x)
+                  for i, x in enumerate(substeps)]
+    else:
+        points = np.concatenate(substeps)
+        if len(points) % batch:
+            raise ValueError("Expected enough complete batches of control positions")
+        groups = [(f"batch_{i}", x) for i, x in enumerate(points.reshape(-1, batch, x0.shape[-1]))]
+    for name, rows in groups:
+        x = jax.device_put(rows, jax.devices()[0])
+        c, jac, parts, g = evaluate(x, "matched")
+        save(name, x=x, c=c, jac=jac, parts=parts, force=g)
+    print("Completed matched gradient evaluations", flush=True)
+
+
 def run(args):
     out = args.out
     out.mkdir(exist_ok=True, parents=True)
@@ -42,6 +72,9 @@ def run(args):
         seed=20261213,
         paired_implicit=args.paired_implicit,
         paired_saves=args.paired_saves,
+        chains=args.chains,
+        grid=args.grid,
+        row_major=args.row_major,
         indexed_saves=indexed_saves,
         implicit_jvp=args.implicit_mode or args.paired_implicit or indexed_saves,
         events=[],
@@ -108,14 +141,18 @@ def run(args):
     report.update(names=names, scale=scale.tolist(), center=center.tolist())
     force = make_force(score)
     encode, decode = coordinates(names, center, scale, spec)
-    init = np.tile(center, (2, 1))
-    init[:, :6] += np.array([-0.45, 0.45])[:, None] * scale[:6]
+    init = np.tile(center, (args.chains, 1))
+    init[:, :6] += np.linspace(-0.45, 0.45, args.chains)[:, None] * scale[:6]
     q0 = jax.device_put(encode(init), dev)
     x0, ld0, dx0, dld0 = decode(q0)
     np.testing.assert_allclose(x0, init, atol=1e-12, rtol=1e-13)
     model = clock(
-        "prepare", prepare, x0[:, :6], False, report["implicit_jvp"], report["indexed_saves"]
+        "prepare", prepare, x0[::(args.chains - 1), :6], False, report["implicit_jvp"], report["indexed_saves"],
+        args.grid, args.row_major,
     )
+    report.update(modes=len(model.PE.k_axis_perturbations), cmb_modes=model.SS.n_k_cmb,
+                  transfer_modes=len(model.SS.k_axis_transfer))
+    print("Grid", args.grid, report["modes"], "modes, row major", args.row_major)
     print("Perturbation implicit_jvp", model.PE.specs.get("implicit_jvp", False), flush=True)
     _, (background, evolve, project) = stages(model)
 
@@ -126,7 +163,7 @@ def run(args):
 
     def gradients(x, tag):
         c, jac = compute(x[:, :6], True, tag)
-        assert c.shape == (2, 4, 2509) and jac.shape == (6, 2, 4, 2509)
+        assert c.shape == (len(x), 4, 2509) and jac.shape == (6, len(x), 4, 2509)
         components, gx, gc = clock(tag + "_score", force, x, c)
         g = clock(tag + "_pullback", pullback, gx, gc, jac)
         return c, jac, components, g
@@ -134,6 +171,9 @@ def run(args):
     c0, jac0, parts0, g0 = gradients(x0, "init_g")
     save("seed", x=x0, q=q0, c=c0, jac=jac0, parts=parts0, force=g0, ld=ld0, dx=dx0, dld=dld0)
     print("physical gradients in proposal units", np.asarray(g0 * scale)[:, :6], flush=True)
+    if args.match_only:
+        compare_positions(args.positions_from, report, x0, gradients, save)
+        return
     root, eigs = clock("metric", lambda: precondition(q0, c0, jac0, decode, force, pullback))
     z0 = jax.device_put(np.linalg.solve(root, np.asarray(q0).T).T, dev)
     root = jax.device_put(root, dev)
@@ -208,9 +248,8 @@ def run(args):
             compare(x0, "init_reference", "reference_seed")
             source, label = out, "reference"
         elif args.positions_from:
-            source, label = args.positions_from, "matched"
-            with np.load(source / "seed.npz") as seed:
-                np.testing.assert_array_equal(x0, seed["x"])
+            compare_positions(args.positions_from, report, x0, gradients, save)
+            return
         else:
             print("Completed implicit HMC", flush=True)
             return
@@ -271,6 +310,11 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", type=Path, default=Path("data"))
     p.add_argument("--out", type=Path, default=Path("forces"))
+    p.add_argument("--chains", choices=(2, 4, 8), type=int, default=2)
+    p.add_argument("--match-only", action="store_true",
+                   help="Warm up on the seed, then evaluate saved positions without making proposals")
+    p.add_argument("--grid", choices=("dense", "sparse"), default="dense")
+    p.add_argument("--row-major", action="store_true", help="Constrain the perturbation output layout")
     paired = p.add_mutually_exclusive_group()
     paired.add_argument(
         "--indexed-saves",
@@ -305,6 +349,10 @@ def parse_args(argv=None):
     p.add_argument("--rw-scale", type=float, default=0.46)
     a = p.parse_args(argv)
     standalone = a.implicit_mode or a.indexed_saves
+    if a.match_only and not a.positions_from:
+        p.error("--match-only needs --positions-from")
+    if a.chains != 2 and (not standalone or a.paired_saves or a.paired_implicit):
+        p.error("Larger batches require unpaired implicit HMC or matched evaluations")
     if a.positions_from and (a.paired_implicit or a.paired_saves or not standalone):
         p.error("--positions-from requires an unpaired --implicit-mode or --indexed-saves run")
     if not (

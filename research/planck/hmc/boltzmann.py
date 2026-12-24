@@ -6,7 +6,9 @@ import jax.numpy as jnp
 import numpy as np
 from abcmb import species
 from abcmb.main import Model
-from abcmb.utils.batching import jvp_stage, pad_directions, stack_batch
+from abcmb.utils.batching import (
+    equal_chunk, jvp_stage_chunked, pad_directions, stack_batch, xla_safe_chunk,
+)
 
 from sample import params
 
@@ -17,7 +19,8 @@ def physical(row):
     return p
 
 
-def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False):
+def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False,
+            grid="dense", row_major=False):
     opts = dict(l_max=2508, k_max=0.5)
     if coarse:
         opts = dict(l_max=64, k_max=0.05, k_step_super=0.035, k_step_sub=0.38)
@@ -33,6 +36,8 @@ def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False):
         nonlinear="",
         bbn_type="",
         k_pivot=0.05,
+        k_grid=grid,
+        row_major=row_major,
         map_chunks=True,
         hierarchy_schur=True,
         differentiate_transfer_start=True,
@@ -42,8 +47,11 @@ def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False):
     assert m.PE.specs.get("implicit_jvp", False) == implicit_jvp
     assert m.PE.specs.get("indexed_saves", False) == indexed_saves
     assert set(m.SS.spectrum_only_params) == {"A_s", "n_s"}
-    if not coarse:
+    assert m.PE.specs["k_grid"] == grid
+    if not coarse and grid == "dense":
         assert len(m.PE.k_axis_perturbations) == 601
+    if grid == "sparse":
+        assert m.SS.ksets is not None and m.SS.k_node_matrix.shape[1] == m.SS.n_k_cmb
     return m
 
 
@@ -81,7 +89,14 @@ def stages(m, chunk=101, skip=True):
         tangent = (
             None if dz is None else (pad_directions(dpt, active), pad_directions(dz[0], active), dp)
         )
-        cl, dc = jvp_stage(m._cls_vmapped, (pt, *z), tangent)
+        # The physical inputs have six directions but only four enter evolution.
+        # Apply the upstream spectrum memory and XLA indexing guards after padding.
+        n = jax.tree.leaves(z[1])[0].shape[0]
+        directions = 1 if tangent is None else 6
+        points = max((m.specs["n_lna_PE"] - 1) * m.SS.k_axis_transfer.shape[0],
+                     m.SS.n_lna_lensing * (m.SS.l_top - 1))
+        limit = xla_safe_chunk(32 if tangent is None else 4, directions * points)
+        cl, dc = jvp_stage_chunked(m._cls_vmapped, (pt, *z), tangent, equal_chunk(n, limit))
 
         def pack(cls):
             x = jnp.stack([cls[i] for i in (0, 2, 4, 1)], axis=-2)

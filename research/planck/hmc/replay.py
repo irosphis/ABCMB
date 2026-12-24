@@ -13,7 +13,7 @@ from score import make_force
 from target import HIGH, LOW, build_target
 
 
-def run(out, data):
+def run(out, data, report_path=None):
     meta = json.loads((out / "summary.json").read_text())
     spec = json.loads(Path(__file__).resolve().parents[1].joinpath("nuisance.json").read_text())
     names, center, scale, score, _ = build_target(data, spec)
@@ -24,6 +24,7 @@ def run(out, data):
     ref = np.load(out / "seed.npz")
     start = np.load(out / "start.npz")
     dt, L = meta["dt"], meta["L"]
+    chains = meta.get("chains", 2)
     f = make_force(score)
 
     def decode(z):
@@ -87,13 +88,13 @@ def run(out, data):
         for i in range(sum(row["label"] == label for row in meta["moves"])):
             d = np.load(out / f"{label}_{i}.npz")
             key, pk, ak = jax.random.split(key, 3)
-            keys = jax.random.split(ak, 2)
+            keys = jax.random.split(ak, chains)
             np.testing.assert_array_equal(keys, d["keys"])
             np.testing.assert_array_equal(key, d["key"])
             p0 = np.array(
                 [
                     jax.random.normal(k, (len(names),), dtype=jnp.float64)
-                    for k in jax.random.split(pk, 2)
+                    for k in jax.random.split(pk, chains)
                 ]
             )
             if label == "hmc":
@@ -145,13 +146,14 @@ def run(out, data):
             check("x", decode(z)[0], d["x"])
             check("logp", val, d["logp"])
     report = dict(rows=rows, max_abs_deviation=errors)
-    (out.parent / "replay.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
-    print("Replayed", len(rows) * 2, "decisions. Max errors", errors)
+    (report_path or out.parent / "replay.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    print("Replayed", len(rows) * chains, "decisions. Max errors", errors)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", type=Path, default=Path("data"))
     p.add_argument("--out", type=Path, default=Path("forces"))
+    p.add_argument("--report", type=Path)
     a = p.parse_args()
-    run(a.out, a.data)
+    run(a.out, a.data, a.report)

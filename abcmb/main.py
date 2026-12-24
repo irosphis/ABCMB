@@ -14,8 +14,9 @@ file_dir = os.path.dirname(__file__)
 from hyrex import hyrex
 from . import background, perturbations, spectrum, model_specs
 from .utils.deprecation import deprecated, _REGISTRY
-from .utils.batching import stack_batch, jvp_stage_chunked, drop_primordial, pad_directions
+from .utils.batching import stack_batch, jvp_stage_chunked, equal_chunk, xla_safe_chunk, drop_primordial, pad_directions
 from .utils import tables
+from .utils import knodes
 
 from linx import BackgroundModel, AbundanceModel
 from linx.nuclear import NuclearRates
@@ -138,6 +139,9 @@ class Model(eqx.Module):
 
         # Intialize spectrum solver
         k_axis_transfer = model_specs.get_k_axis_transfer(specs)
+        # ksets for the sparse grid
+        ksets = (knodes.resolve_ksets(specs["ksets"]).fit(float(specs["k_min"]), float(specs["k_max_cmb"]))
+                  if specs["k_grid"] == "sparse" else None)
         self.SS = spectrum.SpectrumSolver(
             specs["l_min"],
             specs["l_max"],
@@ -152,6 +156,7 @@ class Model(eqx.Module):
             use_bessel_tables=specs["use_bessel_tables"],
             delta_l_max=specs["delta_l_max"],
             n_k_cmb=specs["k_size_cmb"],
+            ksets=ksets,
             recomb_lna_grid=self.PE.recomb_grid_base(specs["n_lna_PE"]) if specs["lna_grid_mode"] == "recomb" else None,
             nonlinear=specs["nonlinear"],
             halofit_prescription=specs["halofit_prescription"],
@@ -262,7 +267,7 @@ class Model(eqx.Module):
         full_params = self.add_derived_parameters(params)
         return self.run_cosmology_abbr(full_params)
 
-    def run_parallel_cosmologies(self, params_list, k_chunk_size=100, shard=True):
+    def run_parallel_cosmologies(self, params_list, k_chunk_size=100, shard=True, spectra_chunk=32):
         """
         Batched evaluation of several cosmologies at once (uses a refactored pipeline
         for performance).
@@ -282,6 +287,11 @@ class Model(eqx.Module):
             to True.  Note the outputs of a padded batch, trimmed back to len(params_list),
             are held as a full copy on every GPU rather than split across them: pass a number
             of cosmologies that are multiple of the GPU count to avoid this.
+        spectra_chunk : int or None, optional
+            Largest number of cosmologies per device in each call of the spectrum stage
+            (smaller values reduce max memory).  The batch is automatically split into
+            equal-size chunks, padding to reach the input if necessary.  None runs the
+            whole batch at once.  Defaults to 32.
 
         Returns:
         --------
@@ -290,12 +300,18 @@ class Model(eqx.Module):
 
         """
         num_cosmologies = len(params_list)
-        params, _, shardfn, _, _ = stack_batch([self.add_derived_parameters(p) for p in params_list], shard=shard)
+        params, _, shardfn, _, n_dev = stack_batch([self.add_derived_parameters(p) for p in params_list], shard=shard)
         BG, _ = self.get_BG_batched(params, shardfn=shardfn)
         
         PT = self.PE.full_evolution_batched((BG, params), k_chunk_size=k_chunk_size)
 
-        Cls, Pk, Pk_nl = self._spectra_vmapped(PT, BG, params)        
+        # points interpolated per cosmology.  In JAX < 0.12.1, an XLA bug triggers on a single batched spline lookup with
+        # more than 2^27 entries.  So we will make sure we cap the chunk at 2^27 / (directions × n_points)
+        n_points = max((self.specs["n_lna_PE"] - 1) * self.SS.k_axis_transfer.shape[0],
+                       self.SS.n_lna_lensing * (self.SS.l_top - 1) if self.specs["lensing"] else 0)
+        spectra_chunk = xla_safe_chunk(spectra_chunk, n_points)
+        chunk = equal_chunk(jax.tree_util.tree_leaves(params)[0].shape[0], spectra_chunk, n_dev if shardfn is not None else 1)
+        (Cls, Pk, Pk_nl), _ = jvp_stage_chunked(self._spectra_vmapped, (PT, BG, params), None, chunk, shardfn, lambda t: t)
         # params may have been augmented by stack_batch, so trim x here to num_cosmologies
         if jax.tree_util.tree_leaves(params)[0].shape[0] > num_cosmologies:
             Cls, Pk, Pk_nl, params, BG = jax.tree_util.tree_map(lambda x: x[:num_cosmologies], (Cls, Pk, Pk_nl, params, BG))
@@ -303,7 +319,7 @@ class Model(eqx.Module):
         return tables.Output(Cls[0], Cls[1], Cls[2], Cls[3] if lensed else None, Cls[4] if lensed else None,
                       Pk, self.SS.ells, self.SS.k_axis_Pk_output, BG, None, params, Pk_nl=Pk_nl)
 
-    def run_parallel_cosmologies_jvp(self, params_list, params_dots, k_chunk_size=100, shard=True, spectra_chunk=None):
+    def run_parallel_cosmologies_jvp(self, params_list, params_dots, k_chunk_size=100, shard=True, spectra_chunk="auto"):
         """
         Batched Cls and their forward-mode derivatives along several directions.
 
@@ -332,9 +348,12 @@ class Model(eqx.Module):
             to True.  Note the outputs of a padded batch, trimmed back to len(params_list),
             are held as a full copy on every GPU rather than split across them: pass a number
             of cosmologies that are multiple of the GPU count to avoid this.
-        spectra_chunk : int or None, optional
-            Cosmologies per device in each call of the spectrum stage, which sets the
-            memory peak.  Defaults to None (all at once).
+        spectra_chunk : int, "auto", or None, optional
+            Largest number of cosmologies per device in each call of the spectrum stage
+            (smaller values reduce max memory).  The batch is automatically split into
+            equal-size chunks, padding to reach the input if necessary.  Defaults to
+            "auto", which scales with the number of directions (4 for 6 directions).
+            None runs the whole batch at once.
 
         Returns:
         --------
@@ -368,7 +387,12 @@ class Model(eqx.Module):
             BG_dot, PT_dot = jax.tree_util.tree_map(zeros, eqx.filter((BG, PT), eqx.is_inexact_array))
 
         # need additional chunking for memory management through e.g. spectra
-        chunk = None if spectra_chunk is None else spectra_chunk * (n_dev if shardfn is not None else 1)
+        if spectra_chunk == "auto":
+            spectra_chunk = max(1, 28 // (1 + len(params_dots)))
+        n_points = max((self.specs["n_lna_PE"] - 1) * self.SS.k_axis_transfer.shape[0],
+                       self.SS.n_lna_lensing * (self.SS.l_top - 1) if self.specs["lensing"] else 0)
+        spectra_chunk = xla_safe_chunk(spectra_chunk, max(1, len(params_dots)) * n_points) # needed for JAX < 0.12.1
+        chunk = equal_chunk(jax.tree_util.tree_leaves(params)[0].shape[0], spectra_chunk, n_dev if shardfn is not None else 1)
         Cls, Cls_dot = jvp_stage_chunked(self._cls_vmapped, (PT, BG, params), (PT_dot, BG_dot, params_dot),
                                          chunk, shardfn, dir_shardfn)        
         # remove any padding that may have been added to fill the GPU
