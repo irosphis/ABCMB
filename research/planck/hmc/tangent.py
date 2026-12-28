@@ -44,17 +44,24 @@ def anchor(origin, scale, c, jac, sides=None, radius=None):
     return Taylor(jnp.asarray(origin[:6]), scale, c, first, second)
 
 
-def dynamics(decode, score, lowe, steps):
+def dynamics(decode, score, lowe, steps, *, coupled=False):
     """Compile the entire cheap proposal. Keep the expensive endpoint independent."""
     if steps < 1:
         raise ValueError("The leapfrog count must be positive")
     force = make_force(score, lowe)
 
     def gradient(z, root, coefficients):
-        x, _, dx, dld = decode(z @ root.T)
+        if coupled:
+            (x, ld), reverse = jax.vjp(lambda q: decode(q)[:2], z @ root.T)
+        else:
+            x, _, dx, dld = decode(z @ root.T)
         cube, to_x = jax.vjp(coefficients.spectra, x)
         _, gx, gc = force(x, cube)
-        g = ((gx+to_x(gc)[0])*dx+dld)@root
+        full = gx+to_x(gc)[0]
+        if coupled:
+            g = reverse((full, jnp.ones_like(ld)))[0]@root
+        else:
+            g = (full*dx+dld)@root
         # Any position-only finite kick defines a shear. This also covers a
         # step outside the domain of the local expansion, not an invalid
         # exact endpoint. Count such fallbacks explicitly.

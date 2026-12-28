@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.special import expit
 
-from dynamics import coordinates
+from dynamics import amplitude_coordinates, coordinates
 from lowe_force import LowEForce
 from samples import blocks, gpu, read_json
 from tangent import Taylor, dynamics
@@ -32,7 +32,7 @@ def uniforms(key, chains, count, size):
     return jax.device_get(draws)
 
 
-def physical(z, root, names, center, scale):
+def physical(z, root, names, center, scale, amplitude=False):
     """Independent coordinate and Jacobian calculation."""
     q = z @ root.T
     x = center+q*scale
@@ -48,6 +48,10 @@ def physical(z, root, names, center, scale):
         f = (center[i]-a)/(b-a)
         gain = scale[i]/((b-a)*f*(1.-f))
         v = np.log(f/(1.-f))+gain*q[..., i]
+        if amplitude and i == 4:
+            ridge = center[4]+2.*(x[..., 3]-center[3])
+            v = np.log((ridge-a)/(b-ridge))+gain*(
+                q[..., 4]-2.*scale[3]*q[..., 3]/scale[4])
         x[..., i] = a+(b-a)*expit(v)
         ld[..., i] = np.log((b-a)*gain)-np.logaddexp(0., v)-np.logaddexp(0., -v)
     return x, ld.sum(-1)
@@ -73,6 +77,7 @@ def audit(folder, data):
     with np.load(anchor) as f:
         root = f["root"]
         local = Taylor(*(jnp.asarray(f[k]) if k in f else None for k in Taylor._fields))
+    amplitude = cfg.get("amplitude", False)
     refresh = cfg.get("foreground", 0)
     if refresh:
         from foreground import conditional, kernel, refresh_keys, triangular_root
@@ -97,12 +102,12 @@ def audit(folder, data):
     np.testing.assert_array_equal(a["keys"], test)
     check("momentum", p, a["p0"], 1.e-12)
     for state, z, x in ((seed, "z", "x"), (a, "proposal", "y")):
-        xyz, ld = physical(state[z], root, names, center, scale)
+        xyz, ld = physical(state[z], root, names, center, scale, amplitude)
         check("normalized_position", xyz/scale, state[x]/scale)
         check("log_jacobian", ld, state["ld"])
     old = np.concatenate([seed["parts"][None], a["parts"][:-1]])
     z = np.concatenate([seed["z"][None], a["z"][:-1]])
-    _, ld0 = physical(z, root, names, center, scale)
+    _, ld0 = physical(z, root, names, center, scale, amplitude)
     delta = ((a["raw"]-old).sum(-1)+ld-ld0
              +.5*np.sum(p**2-a["p1"]**2, axis=-1))
     check("log_acceptance", delta, a["delta"])
@@ -111,7 +116,7 @@ def audit(folder, data):
     remove = delta-(a["raw"]-old)[:, :, 2]
     omit = u < np.exp(np.minimum(remove, 0.))
     if refresh:
-        fg_x, fg_ld = physical(a["fg_z"], root, names, center, scale)
+        fg_x, fg_ld = physical(a["fg_z"], root, names, center, scale, amplitude)
         check("foreground_normalized_x", fg_x/scale, a["fg_y"]/scale)
         check("foreground_jacobian", fg_ld, a["fg_ld"])
         fg_keys = jax.vmap(lambda i: refresh_keys(cfg["seed"], i, chains))(jnp.arange(n))
@@ -124,8 +129,10 @@ def audit(folder, data):
         intermediate = np.where(take[..., None], a["y"], prev)
         parts = np.where(take[..., None], a["raw"], old)
     low = LowEForce.read(data, names)
-    _, decode = coordinates(names, center, scale, SPEC)
-    gradient, _ = dynamics(decode, score, low, cfg["steps"])
+    encode, decode = coordinates(names, center, scale, SPEC)
+    if amplitude:
+        _, decode = amplitude_coordinates(encode, decode, center, scale)
+    gradient, _ = dynamics(decode, score, low, cfg["steps"], coupled=amplitude)
 
     def kick(q):
         g, ok = gradient(q, root, local)

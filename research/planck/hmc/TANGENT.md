@@ -1,6 +1,6 @@
 # Direct endpoint HMC with fixed ABCMB spectral derivatives
 
-[Driver](run_tangent.py) · [Proposal](tangent.py) · [Direct solve](endpoint.py) · [Low-ell force](lowe_force.py) · [Analytic test](check_tangent.py)
+[Driver](run_tangent.py) · [Proposal](tangent.py) · [Direct solve](endpoint.py) · [Low-ell force](lowe_force.py) · [Analytic test](check_tangent.py) · [Amplitude coordinates](AMPLITUDE.md)
 
 The cost of a standard trajectory is roughly proportional to the number
 of new spectrum calculations with derivatives. Here the physical solver

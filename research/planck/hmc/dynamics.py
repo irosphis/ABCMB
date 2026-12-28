@@ -43,6 +43,40 @@ def coordinates(names, center, scale, spec):
     return encode, decode
 
 
+def amplitude_coordinates(encode, decode, center, scale):
+    """Shear the logits along the high-ell ln(As)-2*tau degeneracy.
+
+    The shift depends only on q_tau. Its derivative vanishes at q=0,
+    preserving the pilot metric. Only the first two outputs of decode
+    remain valid for coordinate systems with a non-diagonal Jacobian.
+    """
+    width = HIGH-LOW
+    f = (center[:6]-LOW)/width
+    bias = np.log(f/(1.-f))
+    slope = scale[:6]/(width*f*(1.-f))
+    if not (LOW[4] < center[4]+2.*(LOW[3]-center[3]) and
+            center[4]+2.*(HIGH[3]-center[3]) < HIGH[4]):
+        raise ValueError("The constant attenuated amplitude line must stay inside the prior")
+
+    def offset(tau, u, xp):
+        v = (center[4]+2.*(tau-center[3])-LOW[4])/width[4]
+        return (xp.log(v)-xp.log1p(-v)-bias[4])/slope[4]-2.*scale[3]*u/scale[4]
+
+    def inverse(x, xp=np):
+        q = encode(x, xp)
+        delta = offset(x[..., 3], q[..., 3], xp)
+        return q - delta[..., None]*xp.asarray(np.eye(1, len(center), 4)[0])
+
+    @jax.jit
+    def forward(q):
+        tau = LOW[3]+width[3]*jax.nn.sigmoid(bias[3]+q[..., 3]*slope[3])
+        v = q.at[..., 4].add(offset(tau, q[..., 3], jnp))
+        x, ld, _, _ = decode(v)
+        return x, ld, None, None
+
+    return inverse, forward
+
+
 def precondition(q, c, jac, decode, force, pullback, *, lowe=None, ridge=.35):
     """Fixed metric from local spectral derivatives. No approximate spectrum in the chain."""
     x, _, dx, _ = decode(q)

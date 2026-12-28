@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from dynamics import coordinates, precondition
+from dynamics import amplitude_coordinates, coordinates, precondition
 from endpoint import Endpoint, timed
 from lowe_force import LowEForce
 from projection.options import Projection
@@ -110,6 +110,8 @@ def run(args, before, reference=None):
                target=["Plik_TTTEEE", "Commander_TT", "SimAll_EE", "prior"])
     if reference is not None:
         cfg.update(solver="CLASS 3.4.4.0 and Cobaya 3.6.2", reference_workers=args.reference_workers)
+    if args.amplitude:
+        cfg.update(amplitude=True)
     if args.foreground:
         cfg.update(foreground=args.foreground, layout="lower")
     if args.evolution != Evolution():
@@ -162,7 +164,9 @@ def run(args, before, reference=None):
             coefficients, solver, center, scale, encode, decode, lowe, score, cfg, anchor_path)
         report["anchor_sha256"] = hashlib.sha256(anchor_path.read_bytes()).hexdigest()
         write()
-    gradient, propose = dynamics(decode, score, lowe, args.steps)
+    if args.amplitude:
+        encode, decode = amplitude_coordinates(encode, decode, center, scale)
+    gradient, propose = dynamics(decode, score, lowe, args.steps, coupled=args.amplitude)
     refresh_foreground = None
     if args.foreground:
         from foreground import bind_refresh, triangular_root
@@ -287,6 +291,8 @@ if __name__ == "__main__":
     p.add_argument("--rounds", type=int, required=True)
     p.add_argument("--block", type=int, default=16)
     p.add_argument("--rate", type=int, default=512)
+    p.add_argument("--amplitude", action="store_true",
+                   help="Follow the high-ell amplitude degeneracy in the tau and ln(As) logits")
     p.add_argument("--foreground", type=int, default=0, metavar="CANDIDATES",
                    help="Draw a conditional Plik foreground proposal after HMC, e.g. 512 candidates")
     p.add_argument("--audit", type=int, default=5)
