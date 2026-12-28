@@ -8,7 +8,7 @@ import numpy as np
 # Each active lane owns one row. Inactive lanes participate in all warp
 # reductions and block barriers. The shared buffers are reused only after
 # all readers have completed. No CUDA dependency is needed for CPU runs.
-SOURCE = r"""
+COMMON = r"""
 constexpr int N = 103;
 constexpr int WIDTH = 128;
 __constant__ double LOWER[36] = { @LOWER@ };
@@ -70,6 +70,9 @@ __device__ __forceinline__ double inverse(
     return x + coupled(a, x, 22, scratch);
 }
 
+"""
+
+SOURCE = COMMON + r"""
 @NODE_SOLVER@
 
 extern "C" __global__ void advance(
@@ -138,7 +141,7 @@ extern "C" __global__ void advance(
 """
 
 
-def source(tab, *, local=False):
+def tableau(cuda, tab):
     lower = np.zeros((6, 6))
     for i, row in enumerate(tab.a_lower):
         lower[i, :i+1] = row
@@ -146,11 +149,15 @@ def source(tab, *, local=False):
     def values(a):
         return ", ".join(format(float(x), ".17g") for x in a.ravel())
 
+    return cuda.replace("@LOWER@", values(lower)).replace("@ERROR@", values(tab.b_error))
+
+
+def source(tab, *, local=False):
     solver = ""
     if local:
         solver = "#define FACTOR_LOCAL\n" + Path(__file__).with_name("factor.cu").read_text()
     cuda = SOURCE.replace("@NODE_SOLVER@", solver)
-    return cuda.replace("@LOWER@", values(lower)).replace("@ERROR@", values(tab.b_error))
+    return tableau(cuda, tab)
 
 
 def benchmark(coeff, initial, dt, tab, controls, *, fields=None):

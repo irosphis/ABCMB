@@ -171,6 +171,13 @@ def run(args):
         print("Computing background and its tangents on CPU", flush=True)
         background = host_background(background, dev)
 
+    if args.cuda_evolution:
+        from research.planck.hmc.operator.device.coefficients import Grid
+        from research.planck.hmc.operator.device.stages import cuda_evolution
+        report.update(evolution_backend="cuda_scalar", background_rate=args.background_rate,
+                      endpoint_solver="cuda_scalar", solver_stats=[])
+        evolve = clock("cuda_binding", cuda_evolution, model.PE, Grid(args.background_rate))
+
     grid = None
     if args.interior_table:
         from projection.lensed import projector, table_bytes
@@ -180,7 +187,18 @@ def run(args):
     def compute(rows, diff, tag, *, interior=False):
         nonlocal grid
         z, dz, dp = clock(tag + "_bg", background, rows, diff)
-        pt, dpt = clock(tag + "_pe", evolve, z, dz)
+        result = clock(tag + "_pe", evolve, z, dz)
+        if args.cuda_evolution:
+            pt, dpt, stats = result
+            info = np.asarray(stats)
+            if np.any(info[..., 0]) or np.any(info[..., 3] != report["output_times"]):
+                errors = info[info[..., 0] != 0][:10].tolist()
+                raise ArithmeticError(f"CUDA evolution failed in {tag} with status {errors}")
+            report["solver_stats"].append(dict(
+                label=tag, trials=int(info[..., 1].sum()), rejected=int(info[..., 2].sum()),
+                max_trials=int(info[..., 1].max())))
+        else:
+            pt, dpt = result
         if args.interior_table and tag == "init_g":
             # Freeze the reference before drawing any momentum. Warm the
             # approximate force on the same perturbations as the native seed.
@@ -371,6 +389,10 @@ def parse_args(argv=None):
                    help="Schur linear solves only. Mixed uses FP32 tails with an FP64 core.")
     p.add_argument("--host-background", action="store_true",
                    help="Run the background and its JVPs on CPU, including transfers in the timing")
+    p.add_argument("--cuda-evolution", action="store_true",
+                   help="Experimental FP64 ABCMB scalar CUDA integrator for both forces and endpoints")
+    p.add_argument("--background-rate", type=int, default=512,
+                   help="Number of shared CUDA background knots per unit of log scale factor")
     p.add_argument("--compact-history", action="store_true",
                    help="Save only the scalar moments needed by the perturbation table")
     p.add_argument("--node-design", help="Named design or ksets JSON for --grid sparse")
@@ -418,6 +440,9 @@ def parse_args(argv=None):
     a = p.parse_args(argv)
     if a.node_design is not None and a.grid != "sparse":
         p.error("--node-design requires --grid sparse")
+    if a.cuda_evolution and (a.implicit_mode != "shared" or a.paired_saves or a.paired_implicit
+                             or a.linear_precision != "fp64"):
+        p.error("--cuda-evolution requires unpaired --implicit-mode shared and FP64")
     standalone = a.implicit_mode or a.indexed_saves
     if a.paired_interior and (not a.interior_table or a.positions_from):
         p.error("--paired-interior requires --interior-table without --positions-from")
