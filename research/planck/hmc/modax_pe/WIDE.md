@@ -81,3 +81,28 @@ A score batch measures actual theory and likelihood work. There is
 no Markov chain, random proposal or effective sample count in this
 experiment. Success at a particular batch size does not determine the
 largest number of chains the board can support.
+
+## Controlled host comparison of the storage order
+
+The [two pinned builds](layout-host.json) read the same ABCMB input
+arrays. The host runs use Python 3.12, JAX 0.8.1, modax 0.9.0, FP64,
+two Numba workers, a 0.03 step ceiling and the explicit stage loop.
+Both use one physical direction per thread and 103, 34 and 7 active
+variables as the hierarchy changes. Each trial covers two cosmologies,
+200 modes per cosmology, 500 samples, 25 fields and five columns.
+We compare every one of the 25 million values. The earlier build is
+`75177fe7` and the new one is `3a3aee83`.
+
+| Mode of traversing the four regimes | Earlier XLA temporary bytes | New XLA temporary bytes | Unequal entries | Largest absolute change |
+|---|---:|---:|---:|---:|
+| Unrolled | 1,415,828,072 | 1,218,651,688 | 513 | 8.89e-16 or less |
+| Scan | 1,180,521,664 | 1,022,952,264 | 0 | 0 |
+
+The scan gives an identical SHA-256 digest of the history in both
+revisions. The unrolled primal is unchanged. The largest relative L2
+difference among its derivative columns is below 1.02e-22. All four
+runs have identical counters for every mode and interval, with 208,013
+attempts and 7,316 rejections per trajectory copy in aggregate. Changing
+from unrolled to scan within either revision changes the arithmetic
+order. The largest relative L2 change over its five columns is below
+3.53e-14. CPU temporary allocations cannot establish the GPU peak.
