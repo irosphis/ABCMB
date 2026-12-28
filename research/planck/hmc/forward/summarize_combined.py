@@ -12,22 +12,34 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-ABCMB = ("cyclic", "shared", "colored", "shared_native", "colored_native")
 ANCHORS = ("tight", "refined", "base", "neutrino")
-COMPARISONS = (
-    *((name, "tight") for name in (*ABCMB, "disco", "refined", "base")),
-    *((name, "refined") for name in (*ABCMB, "disco", "base")),
-    ("neutrino", "base"), ("colored", "shared"), ("colored_native", "shared_native"),
-    ("shared_native", "cyclic"), ("shared", "shared_native"), ("colored", "colored_native"),
-    ("disco", "cyclic"), ("disco", "colored"),
-)
+
+
+def variants(cfg):
+    if isinstance(cfg["linear_precision"], dict):
+        assert cfg["linear_precision"] == dict(cyclic="fp64", host="fp64", host_fp32="fp32")
+        a, b = "host", "host_fp32"
+    else:
+        a, b = "shared", "colored"
+    native_a, native_b = f"{a}_native", f"{b}_native"
+    models = ("cyclic", a, b, native_a, native_b)
+    comparisons = (
+        *((name, "tight") for name in (*models, "disco", "refined", "base")),
+        *((name, "refined") for name in (*models, "disco", "base")),
+        ("neutrino", "base"), (b, a), (native_b, native_a),
+        (native_a, "cyclic"), (a, native_a), (b, native_b),
+        ("disco", "cyclic"), ("disco", b),
+    )
+    if a == "host":
+        comparisons += ((a, "cyclic"), (b, "cyclic"), (native_b, "cyclic"))
+    return models, comparisons
 
 
 def read(folder):
     return json.loads((folder / "summary.json").read_text())
 
 
-def load(root):
+def load(root, models):
     points = json.loads((HERE.parent / "stage/points.json").read_text())
     x = np.array([points["seed_x"]] + [v for m in points["moves"] for v in m["positions"]])
     assert x.shape == (5, 2, 27)
@@ -36,8 +48,8 @@ def load(root):
         rows = x[:, :, :6].copy()
         rows[:, :, 3] = data["z_reion"]
     cubes = {}
-    for key in (*ABCMB, "disco", *ANCHORS):
-        folder = "abcmb" if key in ABCMB else "class" if key in ANCHORS else "disco"
+    for key in (*models, "disco", *ANCHORS):
+        folder = "abcmb" if key in models else "class" if key in ANCHORS else "disco"
         prefix = "pair" if key == "disco" else key
         batches = []
         for i in range(5):
@@ -53,7 +65,7 @@ def load(root):
     return x.reshape(10, 27), cubes
 
 
-def scores(path, x, cubes, data):
+def scores(path, x, cubes, data, comparisons):
     fingerprint = np.frombuffer(hashlib.sha256(b"".join(
         a.tobytes() for a in (x, *cubes.values()))).digest(), dtype=np.uint8)
     if data is not None:
@@ -64,7 +76,7 @@ def scores(path, x, cubes, data):
         spec = json.loads((HERE.parents[1] / "nuisance.json").read_text())
         score = build_target(data, spec)[3]
         parts = {k: np.asarray(score(x, a)) for k, a in cubes.items()}
-        for a, b in COMPARISONS:
+        for a, b in comparisons:
             parts[f"mid_{a}_{b}"] = np.asarray(score(x, (cubes[a] + cubes[b]) / 2))[:, 0]
         assert all(np.isfinite(a).all() for a in parts.values())
         np.savez(path, fingerprint=fingerprint, **parts)
@@ -101,17 +113,18 @@ def summary(root, data):
     cfg, ref = read(root / "abcmb"), read(root / "disco")
     assert cfg["device"] == ref["device"]
     assert cfg["jax"] == "0.8.1" and ref["jax"] == "0.10.2"
-    x, cubes = load(root)
-    parts = scores(root / "parts.npz", x, cubes, data)
-    stats = [errors(cubes, parts, a, b) for a, b in COMPARISONS]
+    models, comparisons = variants(cfg)
+    x, cubes = load(root, models)
+    parts = scores(root / "parts.npz", x, cubes, data, comparisons)
+    stats = [errors(cubes, parts, a, b) for a, b in comparisons]
     assert len(cfg["batches"]) == len(ref["batches"]) == 5
     mean = lambda values: float(np.mean(values))
     fused = mean([d["fused_s"] for d in ref["batches"][1:]])
     ode = mean([d["ode_s"] for d in ref["batches"][1:]])
     proj = mean([d["projection_s"] for d in ref["batches"][1:]])
     results = dict(disco=dict(fused_s=fused, ode_s=ode, projection_s=proj, points_per_s=2/fused))
-    for k in ABCMB:
-        label, _, native = k.partition("_")
+    for k in models:
+        label, native = k.removesuffix("_native"), k.endswith("_native")
         rows = [b[label] for b in cfg["batches"][1:]]
         key = "native_" if native else ""
         bg = mean([r["background_s"] for r in rows])

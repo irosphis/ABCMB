@@ -1,13 +1,15 @@
 # What separates ABCMB from DISCO on a Tesla T4?
 
-[Forward benchmark](forward/README.md) · [Perturbation solver](shared/README.md) · [Radial cache](projection/README.md) · [HMC comparison](projection/INTERIOR.md) · [Stage algebra](operator/README.md)
+[Combined T4 tests and CLASS accuracy](forward/COMBINED.md) · [Forward benchmark](forward/README.md) · [Perturbation solver](shared/README.md) · [Radial cache](projection/README.md) · [HMC comparison](projection/INTERIOR.md) · [Stage algebra](operator/README.md)
 
 **The largest gap is already visible before sampling.** The matched
 forward benchmark took 14.57 s in ABCMB and 0.0797 s in DISCO for two
 cosmologies on the same T4. This is a factor of 183 at those settings.
 The optimized pilot still takes 49.67 s for a two-chain HMC round.
-These are different units of work. We have not measured a new full
-forward ratio with all the experimental changes combined.
+These are different units of work. A [new comparison](forward/COMBINED.md)
+measured 13.79 s per pair with shared stage factors, CPU background
+and cached projection versus 14.61 s for the control on that device.
+The shared method helps gradients more than pure forward calls.
 
 ## What the comparison establishes
 
@@ -91,9 +93,9 @@ convergence or a speedup to a fixed posterior uncertainty.
    and lensing code. That exceeds the measured entire DISCO forward
    pair. The geometry-only angular recurrence is a candidate for reuse.
    Its memory and derivative costs remain unmeasured.
-3. **Compare at fixed accuracy.** Repeat a combined forward run against
-   the same pinned reference and independent high-accuracy spectra,
-   then compare the score and force over a wider parameter region.
+3. **Compare at fixed accuracy.** The [ten-point comparison](forward/COMBINED.md)
+   now includes three CLASS grids. Extend it to a wider parameter
+   region and compare the score and force at fixed error.
    Only matched posterior runs with diagnostics can support a scientific
    throughput claim.
 
