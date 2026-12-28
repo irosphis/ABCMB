@@ -259,7 +259,7 @@ source "$1"
 
 
 @pytest.mark.parametrize("fault", ["", "widecuda", "widemodax"])
-def test_wide_recovery_preserves_both_allocator_pairs(tmp_path, fault):
+def test_wide_backends_share_a_pool_policy_and_preserve_errors(tmp_path, fault):
     suite = Path(__file__).with_name("wide.sh").resolve()
     script = """
 set -eu
@@ -278,16 +278,14 @@ run() {
 fault=$2
 source "$1"
 """
-    subprocess.run(
+    result = subprocess.run(
         ["bash", "-c", script, "test", str(suite), fault, "wide", "positions.npz", "probe"],
         cwd=tmp_path,
-        check=True,
+        check=False,
     )
+    assert result.returncode == (4 if fault else 0)
     assert (tmp_path / "probe.exit").read_text().strip() == "139"
-    assert (tmp_path / "widecuda.mode").read_text().strip() == "platform"
-    assert (tmp_path / "widemodax.mode").exists() == (fault != "widecuda")
-    for backend in ("cuda", "modax"):
-        path = tmp_path / f"pooled{backend}.mode"
-        assert path.exists() == bool(fault)
-        if path.exists():
-            assert path.read_text().strip() == "bfc"
+    assert (tmp_path / "probe.mode").read_text().strip() == "platform"
+    for tag in ("widecuda", "widemodax"):
+        assert (tmp_path / f"{tag}.mode").read_text().strip() == "bfc"
+        assert int((tmp_path / f"{tag}.exit").read_text()) == (139 if tag == fault else 0)

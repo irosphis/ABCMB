@@ -72,10 +72,13 @@ def block(rows, dual, prepare, evolve, project, *, progress=None):
     start = time.perf_counter()
     physical, backgrounds = zip(*(prepare(x, dual) for x in inputs), strict=True)
     args = jax.block_until_ready(concatenate(physical))
+    save_grids = tuple(p[-1] for p in physical)
+    del physical
     before = time.perf_counter()
     output = jax.block_until_ready(evolve(*args))
     after = time.perf_counter()
     history, counters = output[:2]
+    del output, args
     if history.shape != (5 if dual else 1, len(rows), 200, 500, 25):
         raise ValueError("Expected all times and retained fields for a single wide batch")
     checks = np.asarray(counters)
@@ -88,9 +91,9 @@ def block(rows, dual, prepare, evolve, project, *, progress=None):
     ):
         raise ArithmeticError("Invalid mode in the wide solve")
     results = []
-    for n, (x, bg, params) in enumerate(zip(inputs, backgrounds, physical, strict=True)):
+    for n, (x, bg, times) in enumerate(zip(inputs, backgrounds, save_grids, strict=True)):
         h = jax.lax.slice_in_dim(history, 2 * n, 2 * n + 2, axis=1)
-        result = jax.block_until_ready(project(x, h, params[-1], *bg))
+        result = jax.block_until_ready(project(x, h, times, *bg))
         results.append(result)
         if progress:
             progress(f"synchronized pair {n + 1}")
@@ -108,7 +111,9 @@ def block(rows, dual, prepare, evolve, project, *, progress=None):
         history_bytes=int(history.nbytes),
         peak_bytes=allocator_peak(),
     )
-    return dict(**result, rows=rows, stats=checks), timing
+    # The NumPy copy above is only for error inspection. Preserve the device
+    # array in the result so the caller can check placement on every leaf.
+    return dict(**result, rows=rows, stats=counters), timing
 
 
 def kernel(pe, grid, backend, count, dual, width, drop):

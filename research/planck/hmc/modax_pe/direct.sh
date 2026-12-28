@@ -17,14 +17,14 @@ run scanmodax 6900 python -m modax_pe.run_direct modax out/scanmodax "$PLANCK_DA
 test "$(cat scancuda.exit)" = 0 && test "$(cat scanmodax.exit)" = 0 || exit 3
 
 # Optional large batches in fresh processes, after both direct runs have
-# finished. There is no sampler in these measurements. Releasing buffers
-# between stages avoids keeping large projection and integration pools.
+# finished. There is no sampler in these measurements. Both backends
+# use the same growing BFC pool in fresh processes.
 if [[ -n ${6:-} ]] && (( SECONDS < 10300 )); then
     positions=$(realpath "$6")
     large_width=${7:-4}
     reduced=()
     case "${8:-full}" in full) ;; drop) reduced=(--drop-frozen);; *) exit 2;; esac
-    export XLA_PYTHON_CLIENT_ALLOCATOR=platform
+    export XLA_PYTHON_CLIENT_ALLOCATOR=bfc PYTHONFAULTHANDLER=1
     run widecuda 1880 python -m modax_pe.wide cuda "$positions" "$PLANCK_DATA" out/widecuda
     run widemodax "$((15500-SECONDS))" python -m modax_pe.wide modax "$positions" "$PLANCK_DATA" \
         out/widemodax --width "$large_width" "${reduced[@]}"

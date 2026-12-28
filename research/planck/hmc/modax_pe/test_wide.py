@@ -40,6 +40,8 @@ def test_batches_and_history_selection():
 
     data, t = block(rows, False, prepare, evolve, project)
     assert seen == [(1, 4)]
+    assert all(t.devices() == rows.devices() for t in data.values())
+    np.testing.assert_array_equal(np.asarray(data["stats"])[..., 3], 500)
     np.testing.assert_array_equal(data["rows"], rows)
     np.testing.assert_array_equal(data["parts"][:, 0], ids)
     assert t["history_bytes"] == 4 * 200 * 500 * 25

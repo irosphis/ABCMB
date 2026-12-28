@@ -29,9 +29,9 @@ latter was already completed.
    checking all mode counters. They exclude writing results. The first
    call for each shape includes new compilations and any reusable
    code or assets from preceding shapes. The board sampler and JAX
-   record different quantities. These processes use the platform
-   allocator to release large unused buffers to the device. It may
-   introduce extra allocation overhead and omit allocator statistics.
+   record different quantities. These processes grow the BFC
+   memory pool on demand and report its own high-water mark
+   separately from the sampled whole-board maximum.
    Compare the implementations within this experiment. Each row
    includes the compiler's memory analysis of the actual launch shape.
    Its static temporary allocation excludes the live projection tables,
@@ -74,15 +74,23 @@ bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" wide "$WORK/positions.npz
 ```
 
 The default uses a phase scan, one column per thread and reduced late
-systems. The platform allocator releases buffers after each use. The
-benchmark does not query JAX pool statistics in that configuration.
-If a solver process exits with a segmentation fault, the standalone
-driver retains its data and tries both methods with the BFC allocator
-in separate folders. In that case run the analysis with
-`--prefix pooled` and check the corresponding exit files. The optional
-last argument `probe` isolates a call to the JAX device statistics
-method in a dedicated process before running either solver. The probe
-can fail at the native runtime level. It does not enter timing.
+systems. Both drivers use the BFC allocator. The optional final
+argument `probe` runs a separate JAX platform allocator query outside
+the timed benchmark.
+
+At revision `3a3aee83`, both platform allocator jobs exited 139
+during the first eight-row measurement. The controlled repeat at
+`f53e9d1f` returned no allocator statistics in the isolated probe.
+With the query removed, the CUDA job completed the eight-row evolution
+and the first two projections, then failed inside the third pair's
+projection call in the Equinox JIT wrapper. In a fresh process on
+the same T4, the BFC run completed every projection and the join.
+A separate Python placement check then rejected a NumPy copy of
+the mode counters. We now retain the GPU counters in the output and
+use the host copy only for status inspection. We also release the
+per-pair input buffers after packing, retaining each pair's save grid.
+The device failure is localized to a dispatch path. The trace alone
+does not identify a bug inside Equinox or the native CUDA runtime.
 
 The [comparison](compare_wide.py) restores the four-row files that
 were written after timing. It checks the input row order across methods,
