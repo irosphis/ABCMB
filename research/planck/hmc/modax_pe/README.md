@@ -6,6 +6,11 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+The [host measurements](HOST.md) include the step-ceiling comparison,
+Planck scores, physical force tests and two clock implementations. See
+the [switch analysis](SWITCHES.md) for the event definitions and the
+discrete RSA controls.
+
 ## What is shared
 
 1. The native ABCMB model supplies the species, thermal history, initial
@@ -341,8 +346,8 @@ The [pre-recombination adapter](tabulated.py) overrides just the clock
 tabulation method in a local subclass. The ABCMB constructor computes
 the slopes, temperature, expansion rate and today's time using its own
 clipped Hermite interpolation. The original adaptive integration does
-not enter the trace. The consumer reads the assembled fields through the same table adapter as in
-the staged measurement. The returned step counts check the number of clock
+not enter the trace. The consumer reads the assembled fields through
+the same table adapter as in the staged measurement. The returned step counts check the number of clock
 integrations. This sequence includes a synchronization at each transfer.
 It does not overlap independent CPU and GPU work. The original sampler
 retains the native ABCMB clock.
