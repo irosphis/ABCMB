@@ -6,7 +6,9 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
-The [host measurements](HOST.md) include the step-ceiling comparison,
+The [Tesla T4 measurements](T4.md) include synchronized times, memory,
+physical sensitivities, numerical refinement and the first two-chain
+Planck pilot. The [host measurements](HOST.md) include the step-ceiling comparison,
 Planck scores, physical force tests and two clock implementations. See
 the [switch analysis](SWITCHES.md) for the event definitions and the
 discrete RSA controls.

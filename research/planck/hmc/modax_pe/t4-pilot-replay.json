@@ -1,0 +1,33 @@
+{
+  "decisions": 32,
+  "accepted": 24,
+  "foreground_decisions": 32,
+  "foreground_accepted": 30,
+  "different_without_raw_SimAll": 4,
+  "max_probability_change": 0.5965801330428042,
+  "audited_rounds": [1, 2, 4, 8, 12, 16],
+  "audited_spectra": 14,
+  "max_absolute_error": {
+    "seed_z": 0.0,
+    "momentum": 3.219646771412954e-15,
+    "normalized_position": 1.1368683772161603e-13,
+    "log_jacobian": 5.684341886080802e-14,
+    "log_acceptance": 5.584421813864537e-13,
+    "foreground_normalized_x": 1.1368683772161603e-13,
+    "foreground_jacobian": 5.684341886080802e-14,
+    "components": 4.092726157978177e-12,
+    "direct_SimAll_lookup": 5.684341886080802e-14,
+    "initial_force": 8.460593337034084e-14,
+    "saved_position": 0.0,
+    "saved_components": 0.0,
+    "foreground_x": 1.976491859068119e-09,
+    "foreground_components": 1.6370904631912708e-11,
+    "foreground_log_acceptance": 1.9257928585147965e-11,
+    "foreground_log_proposal_ratio": 4.1303849229734624e-11,
+    "proposal_z": 4.2743586448068527e-14,
+    "proposal_p": 1.3733458814613186e-13,
+    "reversed_z": 3.652633751016765e-14,
+    "reversed_p": 7.638334409421077e-14
+  },
+  "fallbacks": 0
+}
