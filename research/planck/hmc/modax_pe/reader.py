@@ -76,6 +76,36 @@ def _specialization(directions, stage_loop, fused, lu, compact):
     return system, options
 
 
+def gpu_resources(config, directions, count):
+    """Read the current CUDA launch's geometry, stack, registers and residency limit."""
+    import ctypes
+
+    from modax._jax_numba_custom_call import _driver_int, local_bytes, resident_blocks
+    from modax._solve import _make_jax_launch
+
+    if modax.target != "cuda":
+        raise RuntimeError("Resource queries require a live GPU")
+    system, options = _specialization(
+        directions, config.stage_loop, config.fused, config.lu, config.compact
+    )
+    width = (9 if config.compact else 3) * (directions + 1)
+    launch = _make_jax_launch(system, count, width, options, True)
+    driver = ctypes.CDLL("libcuda.so.1")
+    func = ctypes.c_void_p(launch.function)
+    threads = int(np.prod(launch.block))
+    device = _driver_int(driver.cuCtxGetDevice)
+    return {
+        "grid": launch.grid,
+        "block": launch.block,
+        "dynamic_shared_bytes": launch.shared_mem,
+        "multiprocessors": _driver_int(driver.cuDeviceGetAttribute, 16, device),
+        "threads_per_sm": _driver_int(driver.cuDeviceGetAttribute, 39, device),
+        "local_bytes_per_thread": local_bytes(launch.function),
+        "registers_per_thread": _driver_int(driver.cuFuncGetAttribute, 4, func),
+        "resident_blocks_per_sm": resident_blocks(launch.function, threads, launch.shared_mem),
+    }
+
+
 def scales(waves, batch, split=0.01, limber=0.50232097996148495):
     """Apply the three ABCMB tolerances in one modax launch.
 

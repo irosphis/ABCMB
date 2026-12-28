@@ -102,6 +102,8 @@ def summary(row, samples):
         "rejected": row.get("rejected"),
         "invalid": row.get("invalid", []),
     }
+    if "launch" in row:
+        stats["launch"] = row["launch"]
     if "encode" in row:
         stats["encode_s"] = row["encode"].get("median_s")
     return stats
@@ -159,6 +161,18 @@ def audit(root):
             "completed": "end" in d,
             "output_labels": sorted(files),
         }
+        if "scaling" in d:
+            sizes = record["scaling"] = {}
+            for key, v in d["scaling"].items():
+                if key == "stop":
+                    sizes[key] = v
+                    continue
+                sizes[key] = dict(v, **summary({"evolution": v, **v}, samples))
+        if "held_rsa" in d:
+            record["held_rsa"] = {
+                k: dict(v, **meta.get("held_rsa", {}).get(name, {}).get(k, {}))
+                for k, v in d["held_rsa"].items()
+            }
         if "value" in files:
             record["parts"] = files["value"]["parts"].tolist()
         if "dual" in files:

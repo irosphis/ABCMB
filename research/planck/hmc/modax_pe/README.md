@@ -156,3 +156,59 @@ configuration. Its fixed local force builds proposals
 and each candidate is corrected with the direct lensed spectra and all
 three original Planck likelihoods. A short pilot validates execution only.
 It cannot establish convergence or constraints.
+
+## Shared conformal time and controlled derivatives
+
+Run the producer separately in the environment above, from the same work directory.
+
+```bash
+MODAX_TARGET=cpu JAX_PLATFORMS=cpu python -m modax_pe.check_background clock-case
+```
+
+[shared_clock.py](shared_clock.py) takes ABCMB densities, temperature,
+massive-neutrino weights and an early radiation solution as input. It uses
+a Tsit5 block starting at $\ln a=-16.1$ with relative tolerance $10^{-11}$
+and absolute tolerance $10^{-13}$. Each cosmology gets one 10,000-entry
+clock and four variations. The original ABCMB Hermite slopes and the
+Hubble, hydrogen-density and temperature inputs of HyRex are preserved.
+The check repeats the post-recombination stage with the original clock
+first, then with the new clock. Both produce all 200 initial states and
+their varying times. The new clock remains separate from the common-input
+backend comparison. That comparison always uses the original time table.
+
+[clock_reference.py](clock_reference.py) integrates $d\tau/d\ln a$ and
+its analytic variations over each output interval using Gauss-Legendre
+rules of orders four and eight. It is independent of the time solvers
+and shares the matter model with them. The normalization for each entry
+of a value or derivative is $|x-r|/(1+|r|)$ where $r$ is the reference.
+The native ABCMB Kvaerno5 clock uses absolute and relative tolerances of
+$10^{-8}$. Different integrators and tolerances can change the table.
+Do not interpret this check as a solver speed comparison.
+
+The diagnostic in [rsa.py](rsa.py) isolates the jump from the discrete RSA
+lookup. For a displaced pair we preserve both physical background rows.
+Only the first-hit index of each mode is reset to the reference cosmology
+for a second pass. Both the ODE and the output-table substitution read the
+same controlled times. The report gives the change to the centered
+Plik plus Commander secant, in sampling coordinates, with SimAll separate.
+The held-switch calculation is absent from sampling and physical derivatives.
+
+## Batch measurements
+
+[scaling.py](scaling.py) measures one, four and eight different cosmologies
+in addition to the common two-row comparison. The large batches use additional
+physical inputs from the stored proposal fixture. The sweep starts with
+the pair kernels already compiled. Its timings include the integration
+and its outputs, excluding the new background assembly and projection.
+The histories of the original rows are checked after batching. The
+summary identifies controls skipped for insufficient time or a high
+previous device memory peak. The number of simultaneous trajectories
+must be distinguished from effective posterior samples per second.
+
+The modax reader launches one thread per trajectory. The custom CUDA solver
+launches a block of 128 threads per trajectory. At 200 modes per cosmology
+a two-row modax launch with 32 threads per block contains 13 blocks. Driver
+queries record its launch geometry, per-thread registers and local bytes,
+and a theoretical maximum number of resident blocks per multiprocessor.
+These are structural limits. Actual utilization and peak device memory
+must be read from hardware telemetry.

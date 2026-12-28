@@ -124,6 +124,17 @@ def run(args):
         del z, dz, h
     report.update(end=time.time())
     snapshot(out, report)
+    if args.scale_time:
+        if args.backend != "cuda":
+            raise ValueError("Batch sweep expects the reference CUDA backend")
+        from .scaling import prepare, sweep
+
+        prepare(cache, waves, engine.background, encode)
+
+        def bind(dual, count):
+            return jax.jit(lambda *values: launch[dual](*values, pe.k_axis_perturbations))
+
+        sweep(out, cache, report, waves, bind, deadline=report["start"] + args.scale_time)
 
 
 if __name__ == "__main__":
@@ -134,6 +145,7 @@ if __name__ == "__main__":
     p.add_argument("--upstream", type=Path)
     p.add_argument("--chunk", type=int, default=100)
     p.add_argument("--no-fd", action="store_true")
+    p.add_argument("--scale-time", type=float, default=0.0)
     p.add_argument("--warm", type=int, default=3)
     args = p.parse_args()
     if args.backend in ("upstream", "diffrax") and not args.upstream:

@@ -114,3 +114,50 @@ def test_absolute_te_at_a_zero():
     assert change["ell_at_max"][0][3] == 99
     assert change["relative_l2_Dl"][0][3] is None
     assert change["max_abs_Dl"][0][3] == pytest.approx(0.2 * 99 * 100 / (2 * np.pi))
+
+
+def test_distinct_batches(tmp_path):
+    from forward.common import fixture
+
+    from .measure import FIELDS
+    from .scaling import batch, prepare
+
+    k = np.arange(5, dtype=float)
+    pairs = fixture()
+
+    def background(pair, dual):
+        return pair, (4 if dual else 0), None
+
+    def encode(pair, directions):
+        return tuple(jnp.broadcast_to(pair[:, :1] * j, (directions + 1, 2, 1)) for j in range(1, 6))
+
+    (tmp_path / "packed").mkdir()
+    prepare(tmp_path, k, background, encode)
+    for dual, n in ((False, 1), (True, 5)):
+        label = "dual" if dual else "value"
+        data = dict(zip(FIELDS, encode(pairs[0], n - 1), strict=True))
+        np.savez(tmp_path / "packed" / (label + ".npz"), rows=pairs[0], k=k, **data)
+        for b in (1, 2, 4, 8):
+            rows, physical = batch(tmp_path, k, dual, b)
+            np.testing.assert_array_equal(rows, pairs.reshape(-1, pairs.shape[-1])[:b, :6])
+            for j, p in enumerate(physical, 1):
+                assert p.shape == (n, b, 1)
+                np.testing.assert_allclose(p[0, :, 0], j * rows[:, 0], rtol=2.0e-7)
+
+
+def test_cell_quadrature():
+    pytest.importorskip("modax")
+    from .clock import START
+    from .clock_reference import primitive
+
+    # In a pure radiation universe d tau/d ln a = a / sqrt(C).
+    rho = np.array([1.4, 2.6])
+    params = np.zeros((2, 2, 6))
+    params[0, :, 0] = rho
+    params[0, :, 5] = np.exp(START) / np.sqrt(rho)
+    params[1, :, 0] = 1.0
+    params[1, :, 5] = -0.5 * np.exp(START) / rho**1.5
+    value, gradient = primitive(params, 4)
+    expected = np.exp(np.linspace(-33.0, 0.0, 10000)) / np.sqrt(rho[:, None])
+    np.testing.assert_allclose(value, expected, rtol=4e-14)
+    np.testing.assert_allclose(gradient, -0.5 * expected / rho[:, None], rtol=4e-14)

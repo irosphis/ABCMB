@@ -92,6 +92,9 @@ def run(out, cache, data, names):
         del physical, z, dz, dp
     report.update(end=time.time())
     snapshot(out, report)
+    from .rsa import score_controls
+
+    score_controls(cache, out, manifests, solver, encode, project[False], score, report)
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ mcmd() (
     fi
     run "$key" "$budget" python -m modax_pe.benchmark_modax "out/$key" scratch --name "$key" "$@"
 )
-native cuda 1500
+native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2
 JAX_PLATFORMS=cpu run thresholds 180 python -m modax_pe.check_events \
     scratch/packed/dual.npz out/thresholds.json scratch/packed/fd_*.npz
@@ -58,7 +58,7 @@ if ! test -s out/modax/dual.npz; then
 fi
 native upstream 2100
 if (( SECONDS < 8600 )); then
-    mcmd capped 2200 0.03 --compact "${layout[@]}"
+    mcmd capped 2650 0.03 --compact --scale-time 2560 "${layout[@]}"
 fi
 if (( SECONDS < 9900 )); then
     native diffrax 1700 --no-fd --warm 2

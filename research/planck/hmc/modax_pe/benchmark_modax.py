@@ -12,6 +12,7 @@ import numpy as np
 
 from .evolution import Options, solve
 from .measure import FIELDS, begin, digest, inputs, record, snapshot, timed
+from .reader import gpu_resources
 from .sensitivity import physical_solution
 from .step_limit import describe
 
@@ -100,6 +101,14 @@ def run(args):
         n = 0 if label.startswith("fd_") else args.warm
         (h, status, work), clock = timed(dispatch, data, n)
         record(out, args.cache, report, label, h, status, {"evolution": clock}, work=work)
+        if label in ("value", "dual"):
+            try:
+                info = gpu_resources(options, 4 if dual else 0, 2 * len(waves))
+            except (OSError, RuntimeError) as exc:
+                info = {"query_error": str(exc)}
+            report["calls"][label]["launch"] = info
+            print("Resource usage", label, info, flush=True)
+            snapshot(out, report)
         if dual and args.check_motion:
             for key in ("move_boundaries", "move_saves"):
                 control = replace(options, **{key: False})
@@ -124,6 +133,13 @@ def run(args):
         del h, status, data
     report.update(end=time.time())
     snapshot(out, report)
+    if args.scale_time:
+        from .scaling import sweep
+
+        def bind(dual, count):
+            return jax.jit(solve(waves, count, options))
+
+        sweep(out, args.cache, report, waves, bind, deadline=report["start"] + args.scale_time)
 
 
 if __name__ == "__main__":
@@ -139,6 +155,7 @@ if __name__ == "__main__":
     p.add_argument("--primal-only", action="store_true")
     p.add_argument("--no-fd", action="store_true")
     p.add_argument("--check-motion", action="store_true")
+    p.add_argument("--scale-time", type=float, default=0.0)
     p.add_argument("--reverse", action="store_true")
     p.add_argument("--max-steps", type=int, default=2048)
     p.add_argument("--tighten", type=float, default=1.0)
