@@ -139,6 +139,22 @@ def scales(waves, batch, split=0.01, limber=0.50232097996148495):
     return 1.0e-2 * r / a, np.repeat(weights[:, None], N, axis=1)
 
 
+def restore_fields(saved, initial, phase, compact):
+    """Fill frozen fields after merging sensitivity groups and removing padding.
+
+    The active columns are in KEEP or READ order. Select a valid source
+    column even for a frozen entry, then take that entry from the initial
+    state. Broadcasting the entry values avoids a scatter into a separate
+    copy of the full history for every replicated trajectory.
+    """
+    kept = READ if initial.shape[0] > 1 else KEEP
+    active = np.isin(kept, layout(phase, compact).active)
+    if not active.any() or saved.shape[-1] != active.sum() or saved.shape[:3] != initial.shape[:3]:
+        raise ValueError("Inconsistent reduced history")
+    slots = np.maximum(np.cumsum(active) - 1, 0)
+    return jnp.where(active, saved[..., slots], initial[..., np.asarray(kept)][..., None, :])
+
+
 def segment(
     tab,
     initial,
@@ -154,7 +170,7 @@ def segment(
     constants=None,
     phase=None,
 ):
-    """Run one physical segment for all modes. Rows are k-major, then cosmology."""
+    """Return a full endpoint and only the evolving saved fields when reduced."""
     columns, batch, waves, states = initial.shape
     compact = constants is not None
     if states != N or tab.shape[2:] != (columns, 17 if compact else 121):
@@ -195,11 +211,6 @@ def segment(
     saved = q.reshape(waves, batch, times.shape[-1], columns, -1).transpose(3, 1, 0, 2, 4)
     if phase is not None:
         end = full.at[..., np.asarray(sub.active)].set(end)
-        kept = READ if columns > 1 else KEEP
-        active_positions = np.array([i for i, j in enumerate(kept) if j in sub.active])
-        stable = full[..., np.asarray(kept)]
-        shape = (*stable.shape[:-1], times.shape[2], len(kept))
-        saved = jnp.broadcast_to(stable[..., None, :], shape).at[..., active_positions].set(saved)
     counts = jnp.stack(
         [
             stats[x].reshape(waves, batch).T

@@ -39,6 +39,23 @@ def archive(folder, tag, values):
         save(folder, f"{tag}_{i:02d}", **block)
 
 
+def instrument(fn, profile):
+    """Measure the static storage estimate on the exact physical launch shape."""
+    from .scaling import executable
+
+    compiled = None
+
+    def run(*args):
+        nonlocal compiled
+        if compiled is None:
+            compiled, measurement = executable(fn, args)
+            profile.update(measurement)
+            print("Wide evolution layout", measurement, flush=True)
+        return compiled(*args)
+
+    return run
+
+
 def block(rows, dual, prepare, evolve, project):
     """Retain the full output history for the batch until all pairs consume it."""
     if len(rows) % 2 or rows.ndim != 2 or rows.shape[1] != 27 or len(rows) < 2:
@@ -164,6 +181,8 @@ def pipeline(data, args):
             tag = ("dual" if dual else "value") + "_" + str(count)
             started = time.time()
             fn, settings = kernel(pe, grid, args.backend, count, dual, args.width, args.drop_frozen)
+            layout = {}
+            fn = instrument(fn, layout)
             values = []
             for i in range(1 + args.warm):
                 result, cost = block(rows[:count], dual, prepare, fn, project)
@@ -182,6 +201,7 @@ def pipeline(data, args):
                 values.append(cost)
                 del result
             entry = report["calls"][tag] = dict(
+                layout=layout,
                 start=started,
                 end=time.time(),
                 options=settings,

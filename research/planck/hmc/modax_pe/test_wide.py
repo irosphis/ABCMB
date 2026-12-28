@@ -74,3 +74,24 @@ def test_contrasts_preserve_column_order():
     np.testing.assert_allclose(diff["rel_norm_physical_force"], [0.0, 1 / np.sqrt(6.0)])
     with pytest.raises(AssertionError):
         contrast(x, dict(y, rows=y["rows"][::-1]), np.ones(27))
+
+
+def test_measure_exact_launch_layout_once():
+    import jax
+
+    from .wide import instrument
+
+    profile = {}
+    run = instrument(jax.jit(lambda x, y: (x + y, y - x)), profile)
+    x = jnp.zeros((5, 8, 3), dtype=jnp.float32)
+    y = jnp.ones_like(x)
+    a, b = run(x, y)
+    np.testing.assert_array_equal(a, y)
+    np.testing.assert_array_equal(b, y)
+    layout = profile.copy()
+    if layout["xla_bytes"] is not None:
+        assert layout["xla_bytes"]["argument_size_in_bytes"] == x.nbytes + y.nbytes
+    a, b = run(y, x)
+    np.testing.assert_array_equal(a, y)
+    np.testing.assert_array_equal(b, -y)
+    assert profile == layout

@@ -47,6 +47,7 @@ def read(folder, samples):
             raise ValueError("Missing GPU samples")
         out[tag] = dict(
             first=d["first"],
+            layout=d["layout"],
             synchronized_median_s=d["median"],
             warm_calls=len(d["warm"]),
             board_peak_MiB=float(board.max()),

@@ -11,7 +11,7 @@ import numpy as np
 from . import events
 from .groups import grouped, sizes
 from .hierarchy import KEEP
-from .reader import scales, segment
+from .reader import restore_fields, scales, segment
 
 
 @dataclass(frozen=True)
@@ -139,6 +139,7 @@ def solve(waves, batch, options=Options()):
                 -1,
             )
             before = events.translate(y, k, left, tab, opts.rate, phase, -1.0)
+            reduced = opts.drop_frozen and phase >= 2
             after, history, work = grouped(
                 segment,
                 upstream,
@@ -148,7 +149,7 @@ def solve(waves, batch, options=Options()):
                 weights,
                 constants=constants,
                 limit=opts.max_directions_per_thread,
-                phase=phase if opts.drop_frozen and phase >= 2 else None,
+                phase=phase if reduced else None,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,
                 lu=opts.lu,
@@ -159,8 +160,11 @@ def solve(waves, batch, options=Options()):
             valid &= (work[..., 2] < opts.max_steps) & jnp.all(jnp.isfinite(y), axis=(0, 3))
             active = (hi > lo) & (saved >= lo) & ((saved < hi) | (hi == 0.0))
             count += jnp.sum(active, axis=-1, dtype=jnp.int32)
+            history = history[..., 1:-1, :]
+            if reduced:
+                history = restore_fields(history, before, phase, opts.compact)
             moving = events.moving_saves(
-                history[..., 1:-1, :],
+                history,
                 k,
                 u,
                 saves if opts.move_saves else jnp.zeros_like(saves),

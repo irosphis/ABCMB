@@ -32,7 +32,20 @@ latter was already completed.
    record different quantities. These processes use the platform
    allocator to release large unused buffers to the device. It may
    introduce extra allocation overhead and omit allocator statistics.
-   Compare the implementations within this experiment.
+   Compare the implementations within this experiment. Each row
+   includes the compiler's memory analysis of the actual launch shape.
+   Its static temporary allocation excludes the live projection tables,
+   other inputs and outputs, and private solver storage.
+
+With the reduced reader, the solver returns only the evolving saved
+fields for the two late regimes. The reader first checks that all
+copies have identical primals and counters, merges the directions
+and discards the two padding samples. Only then does it restore the
+constant fields from the segment entrance, including their derivatives.
+This avoids scattering into a full saved array per copy. The full
+terminal state still passes to the next physical regime. The
+[regression test](test_frozen.py) compares the old and new layouts
+byte for byte, including a padded direction group.
 
 ## Running
 

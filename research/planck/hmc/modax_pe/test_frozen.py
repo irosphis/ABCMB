@@ -113,9 +113,64 @@ def test_abi(monkeypatch, phase, nd, compact):
         constants=constants,
         phase=phase,
     )
+    assert history.shape[-1] == len(select)
+    history = reader.restore_fields(history, full, phase, compact)
     expected = np.asarray(full).copy()
     expected[..., spec.active] += 1.0
     np.testing.assert_array_equal(end, expected)
     np.testing.assert_array_equal(
         history, np.broadcast_to(expected[..., keep][..., None, :], history.shape)
     )
+
+
+@pytest.mark.parametrize("phase", [2, 3])
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("directions, width", [(0, 1), (4, 1), (4, 2), (5, 2)])
+def test_delayed_reconstruction(phase, compact, directions, width):
+    """The legacy per-copy scatter and delayed gather must agree bit for bit."""
+    pytest.importorskip("modax")
+    import jax
+    import jax.numpy as jnp
+
+    from . import reader
+    from .groups import grouped
+
+    cols, batch, modes, saves = directions + 1, 2, 3, 7
+    rng = np.random.default_rng(853)
+    full = jnp.asarray(rng.normal(size=(cols, batch, modes, N)))
+    keep = np.asarray(reader.READ if directions else reader.KEEP)
+    active = np.flatnonzero(np.isin(keep, layout(phase, compact).active))
+    selected = keep[active]
+    weights = np.ones((batch * modes, N))
+    times = jnp.asarray(rng.normal(size=(batch, modes, saves)))
+
+    def compare(entry, times):
+        def run(early):
+            def reader_stub(tab, state, t, p, w, *, constants):
+                history = state[..., selected][..., None, :] + t[None, ..., None]
+                if early:
+                    stable = state[..., keep]
+                    out = jnp.broadcast_to(
+                        stable[..., None, :], (*stable.shape[:-1], saves, len(keep))
+                    )
+                    history = out.at[..., active].set(history)
+                return state, history, jnp.zeros((*state.shape[1:3], 3), dtype=jnp.int32)
+
+            _, history, _ = grouped(
+                reader_stub,
+                jnp.zeros((batch, 2, cols, 1)),
+                entry,
+                times,
+                jnp.zeros((batch, modes, 3)),
+                weights,
+                constants=None,
+                limit=width,
+            )
+            interior = history[..., 1:-1, :]
+            return interior if early else reader.restore_fields(interior, entry, phase, compact)
+
+        return run(True), run(False)
+
+    old, new = jax.jit(compare)(full, times)
+    assert old.shape == (cols, batch, modes, saves - 2, len(keep))
+    assert np.asarray(old).tobytes() == np.asarray(new).tobytes()
