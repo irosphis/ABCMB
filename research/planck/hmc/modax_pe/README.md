@@ -20,6 +20,8 @@ scores, the failed eight-row case and the single-precision control.
 [Direct HMC](DIRECT.md) explains how to put BlackJAX and a fresh physical
 spectrum and Jacobian at each drift inside a compiled scan while leaving
 HyRex on CPU. It also describes the independent replay of SimAll decisions.
+[Matched T4 trajectories](SCANS.md) report the measured warm round,
+startup cost and all 32 decisions per backend.
 
 The [eight-chain comparison](ENSEMBLE.md) uses the existing fixed
 BlackJAX proposal and evaluates a direct spectrum at each Metropolis

@@ -1,0 +1,542 @@
+{
+  "common": {
+    "names": [
+      "omega_b",
+      "omega_c",
+      "h",
+      "tau",
+      "ln1e10As",
+      "ns",
+      "A_planck",
+      "calib_100T",
+      "calib_217T",
+      "A_cib_217",
+      "xi_sz_cib",
+      "A_sz",
+      "ksz_norm",
+      "gal545_A_100",
+      "gal545_A_143",
+      "gal545_A_143_217",
+      "gal545_A_217",
+      "ps_A_100_100",
+      "ps_A_143_143",
+      "ps_A_143_217",
+      "ps_A_217_217",
+      "galf_TE_A_100",
+      "galf_TE_A_100_143",
+      "galf_TE_A_100_217",
+      "galf_TE_A_143",
+      "galf_TE_A_143_217",
+      "galf_TE_A_217"
+    ],
+    "center": [
+      0.02237,
+      0.12,
+      0.674,
+      0.0544,
+      3.044522437723423,
+      0.9649,
+      1.000442,
+      0.9997421,
+      0.9981871,
+      46.05402,
+      0.6567009,
+      7.083803,
+      1.0,
+      8.802494,
+      11.00657,
+      20.15894,
+      95.45041,
+      248.2123,
+      50.67985,
+      53.30959,
+      121.8608,
+      0.1138247,
+      0.1345639,
+      0.4787342,
+      0.2248485,
+      0.6649451,
+      2.082494
+    ],
+    "scales": [
+      5e-05,
+      0.00035,
+      0.0011,
+      0.0024,
+      0.0048,
+      0.0012,
+      0.0002,
+      0.0002,
+      0.0002,
+      0.48,
+      0.04000000000000001,
+      0.24,
+      0.4,
+      0.4,
+      0.4,
+      0.6000000000000001,
+      0.8,
+      6.800000000000001,
+      1.2000000000000002,
+      0.8,
+      1.0,
+      0.04000000000000001,
+      0.04000000000000001,
+      0.04000000000000001,
+      0.04000000000000001,
+      0.04000000000000001,
+      0.08000000000000002
+    ],
+    "components": [
+      "Plik",
+      "Commander",
+      "SimAll",
+      "prior"
+    ],
+    "steps": 3,
+    "block": 4,
+    "blocks": 4,
+    "chains": 2,
+    "dt": 0.2,
+    "seed": 270319,
+    "ridge": 0.05,
+    "independent_rows": true,
+    "device": "Tesla T4",
+    "jax": "0.8.1",
+    "packages": {
+      "blackjax": "1.3",
+      "modax-solvers": "0.9.0",
+      "numba-enzyme-cuda": "0.5.0"
+    },
+    "clock": "ABCMB",
+    "metric_sha256": "f63525d3b9c8f16e3d2f3763145d3312d546a0e496790dfb219f40cd926a45d9",
+    "projection": {
+      "radial": null,
+      "fraction": null,
+      "angular": "float64"
+    },
+    "host": {
+      "leaves": 132,
+      "buffers": 2,
+      "bytes": 16207024
+    }
+  },
+  "max_abs_log_ratio_difference": 0.0014740709843863442,
+  "max_abs_probability_difference": 0.0011693205031871878,
+  "max_abs_position_difference": 0.000712066599975858,
+  "methods": {
+    "scancuda": {
+      "session_s": 1059.1598358154297,
+      "through_first_block_s": 823.7407450675964,
+      "scan_elapsed_s": 311.1779398918152,
+      "accept_by_chain": [
+        11,
+        13
+      ],
+      "whole_board_peak_MiB": 8657.0,
+      "warm_proposals_per_s": 0.10209195027784507,
+      "mean_s_per_batched_drift_from_warm_round": 6.530061036666666,
+      "independent_over_direct": 1.0424812215192925,
+      "replay": {
+        "decisions": 32,
+        "acceptances": 24,
+        "mean_probability": 0.8302686576710163,
+        "changed_without_lowE": 7,
+        "effect_of_including_lowE": {
+          "gained": 0,
+          "lost": 7
+        },
+        "smooth_log_ratio_rms": 0.038364597215324495,
+        "lowE_change_rms": 0.5938979844621491,
+        "mean_squared_jump_in_z": 6.386866577691772,
+        "final_force_sha256": "c616e7be88a7a4028ce3b6b2aa3f77ba8458501a1f3d55d126a2ab403467b2dd",
+        "maximum_abs_log_ratio": 2.282878382371586,
+        "errors": {
+          "momentum": 2.886579864025407e-15,
+          "drift": 2.3314683517128287e-15,
+          "inputs": 5.684341886080802e-14,
+          "log_jacobian": 5.684341886080802e-14,
+          "kick": 2.886579864025407e-15,
+          "ratio": 3.04867242562068e-13,
+          "probability": 2.327027459614328e-13,
+          "retained_position": 1.9984014443252818e-15,
+          "retained_physical": 5.684341886080802e-14,
+          "retained_parts": 0.0,
+          "retained_logp": 2.2737367544323206e-13
+        },
+        "block_times_s": [
+          75.77322429599997,
+          77.61698729400018,
+          78.36073243999999,
+          78.65670131499996
+        ],
+        "block_transitions": 4,
+        "chains": 2,
+        "per_round_s": 19.590183109999998,
+        "batch_drifts": 48,
+        "jax_peak_so_far_MiB": 4211.871826171875,
+        "scan_board_sample_MiB": 8657.0
+      },
+      "host": {
+        "leaves": 132,
+        "buffers": 2,
+        "bytes": 16207024
+      },
+      "background_bytes_per_round": 48621072,
+      "staged": {
+        "start": 1798494387.4955537,
+        "end": 1798494631.301852,
+        "first_s": 230.63463889399998,
+        "warm_s": [
+          6.943145115999982,
+          6.228315503999966
+        ],
+        "peak_bytes": 4416467712,
+        "live_bytes": 1576855296,
+        "median_s": 6.585730309999974
+      },
+      "staged_last_s": [
+        0.6471561930000007,
+        3.632300258999976,
+        1.9275604169999951
+      ],
+      "stage_to_force_abs": 2.0943247136528953e-12,
+      "stage_to_force_relative": [
+        3.5919128558112736e-12,
+        5.08349027060871e-13
+      ],
+      "stage_to_force_components": [
+        [
+          1.4097167877480388e-11,
+          2.842170943040401e-14,
+          0.0,
+          0.0
+        ],
+        [
+          -3.001332515850663e-11,
+          -2.842170943040401e-14,
+          0.0,
+          0.0
+        ]
+      ],
+      "force_build": {
+        "lower_s": 17.03631103300006,
+        "compile_s": 73.88804856399997,
+        "xla_bytes": {
+          "argument_size_in_bytes": 1402130432,
+          "output_size_in_bytes": 161584,
+          "alias_size_in_bytes": 0,
+          "temp_size_in_bytes": 2655917720
+        }
+      },
+      "force": {
+        "start": 1798494812.388203,
+        "end": 1798494832.4944649,
+        "first_s": 6.995501139999988,
+        "warm_s": [
+          6.344212812000023,
+          6.766138543000011
+        ],
+        "peak_bytes": 4416467712,
+        "live_bytes": 1577036288,
+        "median_s": 6.555175677500017
+      },
+      "alternative": {
+        "independent_rows": false,
+        "build": {
+          "lower_s": 5.1867065569999795,
+          "compile_s": 58.009565174000045,
+          "xla_bytes": {
+            "argument_size_in_bytes": 1402130432,
+            "output_size_in_bytes": 161584,
+            "alias_size_in_bytes": 0,
+            "temp_size_in_bytes": 2655914648
+          }
+        },
+        "cost": {
+          "start": 1798494896.6637497,
+          "end": 1798494915.711286,
+          "first_s": 6.471018320999974,
+          "warm_s": [
+            6.275855101000047,
+            6.300248031000024
+          ],
+          "peak_bytes": 4416467712,
+          "live_bytes": 1577199616,
+          "median_s": 6.288051566000036
+        },
+        "max_abs": {
+          "value": 0.0,
+          "force": 3.552713678800501e-15,
+          "parts": 0.0,
+          "ld": 0.0,
+          "rows": 0.0,
+          "cl": 0.0
+        }
+      },
+      "scan_build": {
+        "lower_s": 4.08943763000002,
+        "compile_s": 69.77171799999996,
+        "xla_bytes": {
+          "argument_size_in_bytes": 1402130960,
+          "output_size_in_bytes": 1950240,
+          "alias_size_in_bytes": 0,
+          "temp_size_in_bytes": 2658333080
+        }
+      },
+      "setup_s": 119.07473699600001,
+      "options": {
+        "method": "rodas5p",
+        "align_events": true,
+        "descending": true,
+        "register_factors": true,
+        "pcr_precision": "fp64",
+        "phase_limit": false,
+        "refinement": 0
+      }
+    },
+    "scanmodax": {
+      "session_s": 1551.4721961021423,
+      "through_first_block_s": 1364.0950767993927,
+      "scan_elapsed_s": 250.2751989364624,
+      "accept_by_chain": [
+        11,
+        13
+      ],
+      "whole_board_peak_MiB": 10283.0,
+      "warm_proposals_per_s": 0.12842825016473017,
+      "mean_s_per_batched_drift_from_warm_round": 5.190965895833339,
+      "independent_over_direct": 0.989074089248235,
+      "replay": {
+        "decisions": 32,
+        "acceptances": 24,
+        "mean_probability": 0.8302182909371802,
+        "changed_without_lowE": 7,
+        "effect_of_including_lowE": {
+          "gained": 0,
+          "lost": 7
+        },
+        "smooth_log_ratio_rms": 0.038490746268355636,
+        "lowE_change_rms": 0.5938942631905926,
+        "mean_squared_jump_in_z": 6.38687886435123,
+        "final_force_sha256": "4ec7007bbb333b9d566513435dd78e28ce1007cf0a176c224972878516f30995",
+        "maximum_abs_log_ratio": 2.2827899633929065,
+        "errors": {
+          "momentum": 2.886579864025407e-15,
+          "drift": 1.9984014443252818e-15,
+          "inputs": 5.684341886080802e-14,
+          "log_jacobian": 5.684341886080802e-14,
+          "kick": 2.886579864025407e-15,
+          "ratio": 3.5965674882731946e-13,
+          "probability": 2.7466917629226373e-13,
+          "retained_position": 1.7763568394002505e-15,
+          "retained_physical": 5.684341886080802e-14,
+          "retained_parts": 0.0,
+          "retained_logp": 2.2737367544323206e-13
+        },
+        "block_times_s": [
+          62.91115339499993,
+          62.54230519700013,
+          61.81244528800016,
+          62.29159075000007
+        ],
+        "block_transitions": 4,
+        "chains": 2,
+        "per_round_s": 15.572897687500017,
+        "batch_drifts": 48,
+        "jax_peak_so_far_MiB": 4211.885009765625,
+        "scan_board_sample_MiB": 10283.0
+      },
+      "host": {
+        "leaves": 132,
+        "buffers": 2,
+        "bytes": 16207024
+      },
+      "background_bytes_per_round": 48621072,
+      "staged": {
+        "start": 1798495460.9267056,
+        "end": 1798496153.8319988,
+        "first_s": 682.30669386,
+        "warm_s": [
+          5.15080257999989,
+          5.447609689000274
+        ],
+        "peak_bytes": 4416481536,
+        "live_bytes": 1576869120,
+        "median_s": 5.299206134500082
+      },
+      "staged_last_s": [
+        1.0450772250001137,
+        2.4137336269996013,
+        1.9711125210001228
+      ],
+      "stage_to_force_abs": 1.9910184612115245e-12,
+      "stage_to_force_relative": [
+        2.889630635305083e-12,
+        1.0950534775250454e-12
+      ],
+      "stage_to_force_components": [
+        [
+          4.001776687800884e-11,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          2.319211489520967e-11,
+          2.842170943040401e-14,
+          0.0,
+          0.0
+        ]
+      ],
+      "force_build": {
+        "lower_s": 24.27440318400022,
+        "compile_s": 116.73122677499987,
+        "xla_bytes": {
+          "argument_size_in_bytes": 1402130432,
+          "output_size_in_bytes": 161584,
+          "alias_size_in_bytes": 0,
+          "temp_size_in_bytes": 2655928504
+        }
+      },
+      "force": {
+        "start": 1798496362.660275,
+        "end": 1798496377.8156555,
+        "first_s": 5.140863778000039,
+        "warm_s": [
+          4.9859908900002665,
+          5.028117271000156
+        ],
+        "peak_bytes": 4416481536,
+        "live_bytes": 1577037568,
+        "median_s": 5.007054080500211
+      },
+      "alternative": {
+        "independent_rows": false,
+        "build": {
+          "lower_s": 9.639437497000017,
+          "compile_s": 91.23138263500005,
+          "xla_bytes": {
+            "argument_size_in_bytes": 1402130432,
+            "output_size_in_bytes": 161584,
+            "alias_size_in_bytes": 0,
+            "temp_size_in_bytes": 2655925432
+          }
+        },
+        "cost": {
+          "start": 1798496479.6539881,
+          "end": 1798496494.989443,
+          "first_s": 5.210314017000201,
+          "warm_s": [
+            5.036258863000057,
+            5.088471194999784
+          ],
+          "peak_bytes": 4416481536,
+          "live_bytes": 1577201152,
+          "median_s": 5.0623650289999205
+        },
+        "max_abs": {
+          "value": 0.0,
+          "force": 5.773159728050814e-15,
+          "parts": 0.0,
+          "ld": 0.0,
+          "rows": 0.0,
+          "cl": 0.0
+        }
+      },
+      "scan_build": {
+        "lower_s": 5.218298978999883,
+        "compile_s": 117.68159072700018,
+        "xla_bytes": {
+          "argument_size_in_bytes": 1402130960,
+          "output_size_in_bytes": 1950240,
+          "alias_size_in_bytes": 0,
+          "temp_size_in_bytes": 2658344632
+        }
+      },
+      "setup_s": 117.58400591700001,
+      "options": {
+        "rate": 512,
+        "aligned": true,
+        "compact": true,
+        "drop_frozen": true,
+        "scan_phases": false,
+        "max_directions_per_thread": 1,
+        "stage_loop": false,
+        "fused": true,
+        "lu": "fp64",
+        "tighten": 1.0,
+        "max_steps": 2048,
+        "move_boundaries": true,
+        "move_saves": true
+      }
+    }
+  },
+  "initial_physical_comparison": {
+    "delta_parts": [
+      [
+        0.0018703931257277873,
+        -2.4508882461304893e-06,
+        0.0,
+        0.0
+      ],
+      [
+        0.0021854873623396998,
+        -2.3376662454666075e-06,
+        0.0,
+        0.0
+      ]
+    ],
+    "delta_like": [
+      0.0018679422374816568,
+      0.002183149696094233
+    ],
+    "max_abs_Dl_uK2": [
+      0.006077943734326608,
+      3.474085436718899e-05,
+      7.660114553404453e-08,
+      0.0007805846785726891
+    ],
+    "relative_force": [
+      0.0006930343697198956,
+      0.0023443340100798237
+    ],
+    "max_scaled_nuisance": [
+      0.00023440390178885995,
+      0.0003611013098283322
+    ]
+  },
+  "same_momenta_and_decision_keys": true,
+  "first_distinct_decision_by_chain": [
+    null,
+    null
+  ],
+  "number_distinct_decisions": 0,
+  "caution": "Only the initial positions are matched. Conditional scores along later trajectories need not refer to the same cosmology.",
+  "scan_speed_ratio_cuda_over_modax": 1.2579664686119756,
+  "maximum_telemetry_gap_s": 0.372999906539917,
+  "rescore": {
+    "count": 200,
+    "components": [
+      "planck_2018_highl_plik.TTTEEE",
+      "planck_2018_lowl.TT_clik",
+      "planck_2018_lowl.EE_clik",
+      "prior"
+    ],
+    "max_abs": [
+      3.865352482534945e-12,
+      5.684341886080802e-14,
+      5.684341886080802e-14,
+      7.327471962526033e-15
+    ]
+  },
+  "solver": {
+    "commit": "3a3aee8322bb17839dfd930f475dd37b82667111",
+    "tree": "c475fd742ec27b4dc4d65fbb96592297af2dbe98",
+    "gpu": "name, driver_version, memory.total [MiB]\nTesla T4, 580.82.07, 15360 MiB",
+    "exits": {
+      "scancuda": 0,
+      "scanmodax": 0
+    }
+  }
+}
