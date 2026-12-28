@@ -1,0 +1,206 @@
+{
+  "replicated_cuda": {
+    "equal_output_digest": {
+      "dual": true,
+      "fd_0_0": true,
+      "fd_0_1": true,
+      "fd_0_2": true,
+      "fd_1_0": true,
+      "fd_1_1": true,
+      "fd_1_2": true,
+      "fd_2_0": true,
+      "fd_2_1": true,
+      "fd_2_2": true,
+      "fd_3_0": true,
+      "fd_3_1": true,
+      "fd_3_2": true,
+      "value": true
+    },
+    "value": {
+      "sample_relative_l2": [
+        0.0
+      ],
+      "counter_changes": 0,
+      "attempts_difference": 0,
+      "rejected_difference": 0,
+      "time_s": [
+        0.4601873709999609,
+        0.4603493240001626
+      ],
+      "ratio": 0.9996481954208286
+    },
+    "dual": {
+      "sample_relative_l2": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "counter_changes": 0,
+      "attempts_difference": 0,
+      "rejected_difference": 0,
+      "time_s": [
+        3.619115463000071,
+        3.6303702000000158
+      ],
+      "ratio": 0.9968998376529355
+    }
+  },
+  "replicated_capped": {
+    "equal_output_digest": {
+      "dual": true,
+      "fd_0_0": true,
+      "fd_0_1": true,
+      "fd_0_2": true,
+      "fd_1_0": true,
+      "fd_1_1": true,
+      "fd_1_2": true,
+      "fd_2_0": true,
+      "fd_2_1": true,
+      "fd_2_2": true,
+      "fd_3_0": true,
+      "fd_3_1": true,
+      "fd_3_2": true,
+      "value": true
+    },
+    "value": {
+      "sample_relative_l2": [
+        0.0
+      ],
+      "counter_changes": 0,
+      "attempts_difference": 0,
+      "rejected_difference": 0,
+      "time_s": [
+        1.291468544000054,
+        1.3005846129999554
+      ],
+      "ratio": 0.9929907912881776
+    },
+    "dual": {
+      "sample_relative_l2": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "counter_changes": 0,
+      "attempts_difference": 0,
+      "rejected_difference": 0,
+      "time_s": [
+        16.387171569000202,
+        16.35720886900026
+      ],
+      "ratio": 1.001831773393609
+    }
+  },
+  "capped_to_pair": {
+    "equal_output_digest": {
+      "dual": false,
+      "value": true
+    },
+    "value": {
+      "sample_relative_l2": [
+        0.0
+      ],
+      "counter_changes": 0,
+      "attempts_difference": 0,
+      "rejected_difference": 0,
+      "time_s": [
+        1.3005846129999554,
+        1.3018068379997203
+      ],
+      "ratio": 0.9990611318330123
+    },
+    "dual": {
+      "sample_relative_l2": [
+        6.681778576325558e-12,
+        2.9488410171130277e-10,
+        3.5673359407182126e-10,
+        6.679003595189153e-12,
+        6.881663563854937e-12
+      ],
+      "counter_changes": 14,
+      "attempts_difference": -17,
+      "rejected_difference": -11,
+      "time_s": [
+        16.35720886900026,
+        7.9016117289997965
+      ],
+      "ratio": 2.0701104318967585
+    }
+  },
+  "capped_to_solo": {
+    "equal_output_digest": {
+      "dual": false,
+      "value": true
+    },
+    "value": {
+      "sample_relative_l2": [
+        0.0
+      ],
+      "counter_changes": 0,
+      "attempts_difference": 0,
+      "rejected_difference": 0,
+      "time_s": [
+        1.3005846129999554,
+        1.30711035000013
+      ],
+      "ratio": 0.9950075087385132
+    },
+    "dual": {
+      "sample_relative_l2": [
+        1.1763151120043426e-08,
+        1.204545685063376e-06,
+        4.875454746038275e-07,
+        1.1715882695657415e-08,
+        1.1901887959848364e-08
+      ],
+      "counter_changes": 13,
+      "attempts_difference": 1,
+      "rejected_difference": -10,
+      "time_s": [
+        16.35720886900026,
+        5.225508292000086
+      ],
+      "ratio": 3.1302617764557152
+    }
+  },
+  "solo_to_drop": {
+    "equal_output_digest": {
+      "dual": false,
+      "value": false
+    },
+    "value": {
+      "sample_relative_l2": [
+        1.106938948184478e-09
+      ],
+      "counter_changes": 13,
+      "attempts_difference": 14,
+      "rejected_difference": 1,
+      "time_s": [
+        1.30711035000013,
+        0.5955330890001278
+      ],
+      "ratio": 2.1948576395556914
+    },
+    "dual": {
+      "sample_relative_l2": [
+        6.791950957256238e-09,
+        1.1910439425984843e-06,
+        4.3523929487743005e-07,
+        6.689271534133735e-09,
+        6.784360385134077e-09
+      ],
+      "counter_changes": 15,
+      "attempts_difference": -9,
+      "rejected_difference": 1,
+      "time_s": [
+        5.225508292000086,
+        2.399722372999804
+      ],
+      "ratio": 2.177547015769108
+    }
+  }
+}

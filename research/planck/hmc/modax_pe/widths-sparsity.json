@@ -1,0 +1,67 @@
+{
+  "union": {
+    "dimension": 103,
+    "structural_nonzeros": 431,
+    "factor_storage": 597,
+    "derivative_colours": 20,
+    "substitutions": 494
+  },
+  "phase_0": {
+    "dimension": 100,
+    "structural_nonzeros": 345,
+    "factor_storage": 491,
+    "derivative_colours": 18,
+    "substitutions": 391,
+    "carried_constants": [
+      100,
+      101
+    ]
+  },
+  "phase_1": {
+    "dimension": 85,
+    "structural_nonzeros": 310,
+    "factor_storage": 429,
+    "derivative_colours": 18,
+    "substitutions": 344,
+    "carried_constants": [
+      100,
+      101
+    ]
+  },
+  "phase_2": {
+    "dimension": 34,
+    "structural_nonzeros": 144,
+    "factor_storage": 177,
+    "derivative_colours": 14,
+    "substitutions": 143,
+    "carried_constants": [
+      46,
+      47,
+      48,
+      64,
+      65,
+      66,
+      82,
+      83,
+      84
+    ]
+  },
+  "phase_3": {
+    "dimension": 7,
+    "structural_nonzeros": 34,
+    "factor_storage": 38,
+    "derivative_colours": 6,
+    "substitutions": 31,
+    "carried_constants": [
+      46,
+      47,
+      48,
+      64,
+      65,
+      66,
+      82,
+      83,
+      84
+    ]
+  }
+}

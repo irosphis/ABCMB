@@ -13,6 +13,10 @@ Planck scores, physical force tests and two clock implementations. See
 the [switch analysis](SWITCHES.md) for the event definitions and the
 discrete RSA controls.
 
+[Direction grouping and late systems](WIDTHS.md) reports the second
+T4 experiment, including synchronized physical inputs to full Planck
+scores, the failed eight-row case and the single-precision control.
+
 [Direct HMC](DIRECT.md) explains how to put BlackJAX and a fresh physical
 spectrum and Jacobian at each drift inside a compiled scan while leaving
 HyRex on CPU. It also describes the independent replay of SimAll decisions.
