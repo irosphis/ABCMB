@@ -152,7 +152,7 @@ def compare(candidate, reference):
     return errors
 
 
-def run(out, count, width):
+def run(out, count, width, *, local=False):
     from boltzmann import prepare, stages
 
     if count < 1 or not 0 < width <= 200:
@@ -177,6 +177,8 @@ def run(out, count, width):
     record("starts", [float(jnp.min(t0)), float(jnp.max(t0))])
     args = t0, k, bg, params, cuts
     gpu = jax.default_backend() == "gpu"
+    if local and not gpu:
+        raise RuntimeError("The local factorization requires CUDA")
     repeats = 5 if gpu else 1
     build = operators(pe, count)
     (coeff, invalid), timing = evaluate(build, args, repeats)
@@ -196,19 +198,25 @@ def run(out, count, width):
     if gpu:
         from research.planck.hmc.operator.trajectory_cuda import benchmark
         fields = operators(pe, count, fields_only=True)
-        (_, bad), timing = evaluate(fields, args, 1)
+        (raw, bad), timing = evaluate(fields, args, 1)
         if np.any(bad):
             raise ArithmeticError("Invalid unscaled source coefficients")
         record("fields_only", timing)
         controls = dict(native=lambda: original(*args, y), jax=lambda: replay(*inputs),
                         prepare=lambda: build(*args), fields=lambda: fields(*args))
-        fused, timing = benchmark(coeff, inputs[1], STEP, TAB, controls)
+        report["field_MiB"] = raw.nbytes/2**20
+        fused, direct, timing = benchmark(coeff, inputs[1], STEP, TAB, controls,
+                                          fields=raw if local else None)
         record("cuda", timing)
         record("cuda_vs_jax", compare(fused, result))
         record("cuda_vs_native", compare(fused, expected))
+        if local:
+            record("local_vs_cuda", compare(direct, fused))
+            record("local_vs_native", compare(direct, expected))
         record("peak_jax_MiB", jax.devices()[0].memory_stats()["peak_bytes_in_use"]/2**20)
     np.savez(out / "last.npz", t0=np.asarray(t0), k=np.asarray(k), initial=np.asarray(y),
-             native=expected[-1], replay=result[-1], **({"cuda": fused[-1]} if gpu else {}))
+             native=expected[-1], replay=result[-1], **({"cuda": fused[-1]} if gpu else {}),
+             **({"local": direct[-1]} if local else {}))
 
 
 if __name__ == "__main__":
@@ -216,5 +224,6 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--steps", type=int, default=12)
     parser.add_argument("--width", type=int, default=200)
+    parser.add_argument("--local", action="store_true", help="also factor each stage inside CUDA")
     opts = parser.parse_args()
-    run(opts.out, opts.steps, opts.width)
+    run(opts.out, opts.steps, opts.width, local=opts.local)

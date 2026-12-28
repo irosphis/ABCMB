@@ -1,5 +1,6 @@
 """Optional FP64 CUDA replay. One block advances a complete 103-component mode."""
 
+from pathlib import Path
 import time
 
 import numpy as np
@@ -69,10 +70,22 @@ __device__ __forceinline__ double inverse(
     return x + coupled(a, x, 22, scratch);
 }
 
+@NODE_SOLVER@
+
 extern "C" __global__ void advance(
     const double* __restrict__ coeff, const double* __restrict__ initial,
     double* __restrict__ output, double dt, double scale, int first, int count
+#ifdef FACTOR_LOCAL
+    , int* invalid
+#endif
 ) {
+#ifdef FACTOR_LOCAL
+    constexpr int ROWS = 11;
+    __shared__ double node[26*N];
+    __shared__ double work[7*WIDTH];
+#else
+    constexpr int ROWS = 26;
+#endif
     __shared__ double state[WIDTH];
     __shared__ double scratch[16];
     const int i = threadIdx.x;
@@ -83,7 +96,7 @@ extern "C" __global__ void advance(
     double y = i < N ? start[i] : 0.;
     for (int step = first; step < first+count; ++step) {
         const int index = step*batch+b;
-        const double* table = coeff + index*6*26*N;
+        const double* table = coeff + index*6*ROWS*N;
         double* dest = output + index*9*N;
         double f[7];
         f[0] = field(table, y, state, scratch);
@@ -91,7 +104,12 @@ extern "C" __global__ void advance(
         double penalty = 0.;
         #pragma unroll
         for (int s = 0; s < 6; ++s) {
-            const double* a = table + (s < 5 ? s+1 : 5)*26*N;
+#ifdef FACTOR_LOCAL
+            if (s < 5) factor_node(table + (s+1)*ROWS*N, scale, node, work, invalid);
+            const double* a = node;
+#else
+            const double* a = table + (s < 5 ? s+1 : 5)*ROWS*N;
+#endif
             double transport = 0.;
             #pragma unroll
             for (int j = 0; j < 6; ++j)
@@ -120,7 +138,7 @@ extern "C" __global__ void advance(
 """
 
 
-def source(tab):
+def source(tab, *, local=False):
     lower = np.zeros((6, 6))
     for i, row in enumerate(tab.a_lower):
         lower[i, :i+1] = row
@@ -128,10 +146,14 @@ def source(tab):
     def values(a):
         return ", ".join(format(float(x), ".17g") for x in a.ravel())
 
-    return SOURCE.replace("@LOWER@", values(lower)).replace("@ERROR@", values(tab.b_error))
+    solver = ""
+    if local:
+        solver = "#define FACTOR_LOCAL\n" + Path(__file__).with_name("factor.cu").read_text()
+    cuda = SOURCE.replace("@NODE_SOLVER@", solver)
+    return cuda.replace("@LOWER@", values(lower)).replace("@ERROR@", values(tab.b_error))
 
 
-def benchmark(coeff, initial, dt, tab, controls):
+def benchmark(coeff, initial, dt, tab, controls, *, fields=None):
     import jax
     import cupy as cp
 
@@ -145,12 +167,21 @@ def benchmark(coeff, initial, dt, tab, controls):
     stream = cp.cuda.get_current_stream()
     args = (y, dest, np.float64(dt), np.float64(dt * tab.a_diagonal[1]))
 
-    def execute(split, data=c):
+    if fields is not None:
+        raw = cp.from_dlpack(fields)
+        assert raw.shape == (steps, batch, 6, 11, 103) and raw.flags.c_contiguous
+        assert raw.dtype == c.dtype
+        direct = cp.RawKernel(source(tab, local=True), "advance", options=("--std=c++17",))
+        invalid_local = cp.zeros(1, dtype=cp.int32)
+
+    def execute(split, data=c, *, local=False):
+        launch = direct if local else kernel
+        extra = (invalid_local,) if local else ()
         stream.synchronize()
         start = time.perf_counter()
         stride = 1 if split else steps
         for first in range(0, steps, stride):
-            kernel((batch,), (128,), (data, *args, np.int32(first), np.int32(stride)))
+            launch((batch,), (128,), (data, *args, np.int32(first), np.int32(stride), *extra))
         stream.synchronize()
         return time.perf_counter()-start
 
@@ -160,17 +191,34 @@ def benchmark(coeff, initial, dt, tab, controls):
     if not bool(cp.array_equal(reference, dest)):
         raise ArithmeticError("One-launch and split CUDA replay disagree")
 
-    def pipeline():
+    def check_local():
+        if int(invalid_local[0]):
+            raise ArithmeticError("Invalid local elimination, coupling or pivot")
+
+    if fields is not None:
+        direct_first = execute(False, raw, local=True)
+        check_local()
+        direct_reference = dest.copy()
+        execute(True, raw, local=True)
+        check_local()
+        if not bool(cp.array_equal(direct_reference, dest)):
+            raise ArithmeticError("One-launch and split local solves disagree")
+
+    def pipeline(local=False):
         # Regenerate the physical coefficients and factors every time.
-        data, invalid = jax.block_until_ready(controls["prepare"]())
+        data, invalid = jax.block_until_ready(controls["fields" if local else "prepare"]())
         if np.any(invalid):
             raise ArithmeticError("Invalid trajectory input")
-        execute(False, cp.from_dlpack(data))
+        execute(False, cp.from_dlpack(data), local=local)
+        if local:
+            check_local()
 
     def control(key):
         start = time.perf_counter()
-        if key == "pipeline":
-            pipeline()
+        if key == "local":
+            return execute(False, raw, local=True)
+        if key in ("pipeline", "local_pipeline"):
+            pipeline(local=key == "local_pipeline")
         else:
             jax.block_until_ready(controls[key]())
         return time.perf_counter()-start
@@ -182,11 +230,18 @@ def benchmark(coeff, initial, dt, tab, controls):
     while time.perf_counter() - start < 2.:
         execute(False)
         execute(True)
+        if fields is not None:
+            execute(False, raw, local=True)
         warm_pairs += 1
     pipeline()
     if not bool(cp.array_equal(reference, dest)):
         raise ArithmeticError("Regenerating the input changed the CUDA result")
     names = (*controls, "pipeline")
+    if fields is not None:
+        pipeline(local=True)
+        if not bool(cp.array_equal(direct_reference, dest)):
+            raise ArithmeticError("Regenerating fields changed the local result")
+        names += ("local", "local_pipeline")
     samples = {key: [] for key in (*names, "fused", "split")}
     for i in range(12):
         if i % 2 == 0:
@@ -201,4 +256,10 @@ def benchmark(coeff, initial, dt, tab, controls):
                   warmup_pairs=warm_pairs, median_s={k: float(np.median(v)) for k, v in samples.items()},
                   registers=kernel.num_regs, local_bytes=kernel.local_size_bytes,
                   shared_bytes=kernel.shared_size_bytes)
-    return cp.asnumpy(dest), report
+    if fields is not None:
+        check_local()
+        report["local_kernel"] = dict(first_s=direct_first, registers=direct.num_regs,
+                                      local_bytes=direct.local_size_bytes,
+                                      shared_bytes=direct.shared_size_bytes)
+        return cp.asnumpy(reference), cp.asnumpy(direct_reference), report
+    return cp.asnumpy(reference), None, report
