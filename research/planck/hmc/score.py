@@ -4,13 +4,16 @@ import jax
 import jax.numpy as jnp
 
 
-def make_force(score):
+def make_force(score, lowe=None):
     def batch(x, c):
         def smooth(y, cube):
             parts = score(y, cube)
             return (parts[:, 0] + parts[:, 1] + parts[:, 3]).sum(), parts
 
         (_, parts), (gx, gc) = jax.value_and_grad(smooth, argnums=(0, 1), has_aux=True)(x, c)
+        if lowe is not None:
+            px, pc = lowe.kick(x, c)
+            gx, gc = gx+px, gc+pc
         return parts, gx, gc
 
     return jax.jit(batch)

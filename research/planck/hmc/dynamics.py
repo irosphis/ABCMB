@@ -43,7 +43,7 @@ def coordinates(names, center, scale, spec):
     return encode, decode
 
 
-def precondition(q, c, jac, decode, force, pullback):
+def precondition(q, c, jac, decode, force, pullback, *, lowe=None, ridge=.35):
     """Fixed metric from local spectral derivatives. No approximate spectrum in the chain."""
     x, _, dx, _ = decode(q)
     dc = jac * dx[:, :6].T[:, :, None, None]
@@ -63,8 +63,12 @@ def precondition(q, c, jac, decode, force, pullback):
     for d in basis:
         columns.append((linear_gradient(-d) - linear_gradient(d)) / (2 * eps))
     precision = np.stack(columns, axis=-1).mean(axis=0)
+    if lowe is not None:
+        precision += lowe.curvature(x, c, jac, dx)
+    if not np.isfinite(ridge) or ridge <= 0.:
+        raise ValueError("The regularization of the proposal precision must be positive")
     eig, U = np.linalg.eigh(0.5 * (precision + precision.T))
-    root = (U / np.sqrt(np.maximum(eig, 0.0) + 0.35)) @ U.T
+    root = (U / np.sqrt(np.maximum(eig, 0.0) + ridge)) @ U.T
     return root, eig
 
 

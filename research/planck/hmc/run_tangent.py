@@ -1,0 +1,215 @@
+"""Batched fixed-force BlackJAX proposals corrected by one direct solve per chain."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import time
+
+import blackjax
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from dynamics import coordinates, precondition
+from endpoint import Endpoint, timed
+from lowe_force import LowEForce
+from score import make_force, pullback
+from tangent import Taylor, anchor, correct, dynamics
+from target import build_target
+
+HERE = Path(__file__).resolve().parent
+VERSION = 1
+
+
+def save(path, **kwargs):
+    items = jax.device_get(kwargs)
+    bad = [k for k, v in items.items() if not np.isfinite(v).all()]
+    if bad:
+        raise ArithmeticError(f"Nonfinite {bad} in {path}")
+    tmp = path.with_suffix(".part")
+    with tmp.open("wb") as f:
+        np.savez(f, **items)
+    tmp.replace(path)
+
+
+def coefficients(solver, center, scale, encode, decode, lowe, score, cfg, store):
+    x = jnp.broadcast_to(jnp.asarray(center), (2, len(center)))
+    q = jnp.asarray(encode(x))
+    c, j, counts, timing = solver.compute(x[:, :6], True)
+    stats = [timing]
+    trials = [counts]
+    print("Reference", timing, flush=True)
+    sides = None
+    radius = cfg["radius"]
+    if cfg["order"] == 2:
+        derivatives = []
+        for i in range(6):
+            points = x[:, :6].at[:, i].add(jnp.array([1., -1.])*radius*scale[i])
+            _, jac, counts, timing = solver.compute(points, True)
+            derivatives.append(jac.swapaxes(0, 1))
+            stats.append(timing)
+            trials.append(counts)
+            print("Spectral curvature", i, timing, flush=True)
+        sides = jnp.stack(derivatives)
+    local = anchor(center, scale, c[0], j[:, 0], sides, radius)
+    root, eig = precondition(q, c, j, decode, make_force(score), pullback,
+                             lowe=lowe, ridge=cfg["ridge"])
+    payload = {k: a for k, a in local._asdict().items() if a is not None}
+    save(store, **payload, root=root, eig=eig, timings=stats, trials=trials)
+    return local, jnp.asarray(root)
+
+
+def recover(path):
+    with np.load(path) as archive:
+        local = Taylor(*(jnp.asarray(archive[k]) if k in archive else None
+                         for k in Taylor._fields))
+        return local, jnp.asarray(archive["root"])
+
+
+def main(args):
+    before = time.perf_counter()
+    folder = args.out
+    folder.mkdir(parents=True, exist_ok=args.resume)
+    summary = folder/"summary.json"
+    dev = jax.devices()[0]
+    spec = json.loads((HERE.parent/"nuisance.json").read_text())
+    names, center, scale, score, _ = build_target(args.data, spec)
+    lowe = LowEForce.read(args.data, names)
+    encode, decode = coordinates(names, center, scale, spec)
+    cfg = dict(version=VERSION, seed=args.seed, order=args.order, radius=args.radius,
+               chains=args.chains, steps=args.steps, dt=args.dt, ridge=args.ridge,
+               rate=args.rate, names=names, center=center.tolist(), scale=scale.tolist(),
+               jax=jax.__version__, blackjax=blackjax.__version__, device=dev.device_kind,
+               solver="ABCMB Kvaerno5 warp FP64 moving radial", lens_reconstruction=False,
+               target=["Plik_TTTEEE", "Commander_TT", "SimAll_EE", "prior"])
+    anchor_path = folder/"anchor.npz"
+    checkpoint = folder/"checkpoint.npz"
+    if args.resume:
+        report = json.loads(summary.read_text())
+        if report["config"] != cfg or not checkpoint.exists():
+            raise ValueError("The run configuration must match the checkpoint")
+        if hashlib.sha256(anchor_path.read_bytes()).hexdigest() != report["anchor_sha256"]:
+            raise ValueError("The fixed coefficients have changed")
+    else:
+        report = dict(config=cfg, sessions=[], completed=0)
+    session = dict(unix_start=time.time())
+    report["sessions"].append(session)
+
+    def write():
+        session.update(wall_s=time.perf_counter()-before,
+                       peak_MiB=dev.memory_stats()["peak_bytes_in_use"]/2**20)
+        tmp = summary.with_suffix(".part")
+        tmp.write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
+        tmp.replace(summary)
+
+    write()
+    batch = args.chains
+    rows = jnp.asarray(center[:6]+np.array([[-.5], [.5]])*scale[:6])
+    solver, session["setup_s"] = timed(Endpoint, rows, args.rate)
+    session["binding_s"] = solver.setup
+    print("Model setup", session["setup_s"], flush=True)
+    if args.resume:
+        local, root = recover(anchor_path)
+    else:
+        (local, root), session["anchor_s"] = timed(
+            coefficients, solver, center, scale, encode, decode, lowe, score, cfg, anchor_path)
+        report["anchor_sha256"] = hashlib.sha256(anchor_path.read_bytes()).hexdigest()
+        write()
+    gradient, propose = dynamics(decode, score, lowe, args.steps)
+
+    @jax.jit
+    def positions(z):
+        x, ld, _, _ = decode(z@root.T)
+        return x, ld
+
+    if args.resume:
+        with np.load(checkpoint) as f:
+            start = int(f["completed"])
+            key, z, lp, grad, parts = [jnp.asarray(f[k]) for k in ("key", "z", "logp", "grad", "parts")]
+            x, ld = positions(z)
+            np.testing.assert_allclose(f["x"], x, atol=1.e-12, rtol=1.e-13)
+            np.testing.assert_allclose(lp, parts.sum(axis=1)+ld, atol=1.e-10, rtol=0.)
+            np.testing.assert_allclose(grad, gradient(z, root, local)[0], rtol=1.e-9, atol=1.e-9)
+        if start > args.rounds:
+            raise ValueError("The checkpoint is already past the requested final round")
+    else:
+        start = 0
+        key = jax.random.PRNGKey(args.seed)
+        z = jnp.asarray(.55*np.random.default_rng(args.seed+1).normal(size=(batch, len(names))))
+        x, ld = positions(z)
+        c, _, trials, times = solver.compute(x[:, :6], False)
+        parts, session["score_s"] = timed(score, x, c)
+        (grad, good), session["kick_s"] = timed(gradient, z, root, local)
+        if not np.all(good):
+            raise ArithmeticError("Invalid reference force at the initial position")
+        lp = parts.sum(axis=1)+ld
+        save(folder/"seed.npz", x=x, c=c, parts=parts, ld=ld, z=z, logp=lp,
+             grad=grad, key=key, trials=trials, timings=times)
+        session["forward_first_s"] = times.tolist()
+    state = z, lp, grad
+    session["starting_round"] = start
+    session["initialization_s"] = time.perf_counter()-before
+    print("Ready", start, session, flush=True)
+    write()
+    block = []
+    for i in range(start, args.rounds):
+        t = time.perf_counter()
+        proposal, path_s = timed(propose, key, *state, root, local, args.dt)
+        key, keys, initial, trial, y, ld, fallbacks = proposal
+        c, _, trials, times = solver.compute(y[:, :6], False)
+        exact, score_s = timed(score, y, c)
+        (state, accept, prob, delta), test_s = timed(correct, keys, initial, trial, exact, ld)
+        parts = jnp.where(accept[:, None], exact, parts)
+        x, _ = positions(state[0])
+        row = jax.device_get(dict(x=x, parts=parts, z=state[0], logp=state[1],
+                                 y=y, proposal=trial.position, raw=exact, ld=ld,
+                                 key=key, keys=keys, p0=initial.momentum, p1=trial.momentum,
+                                 accept=accept, prob=prob, delta=delta, fallback=fallbacks,
+                                 trials=trials, stage_s=np.r_[path_s, times, score_s, test_s]))
+        if not all(np.isfinite(v).all() for v in row.values()):
+            raise ArithmeticError(f"Nonfinite result in round {i}")
+        row["seconds"] = time.perf_counter()-t
+        block.append(row)
+        if i < args.audit or (args.audit_every and (i+1)%args.audit_every == 0):
+            save(folder/f"spectra_{i:06}.npz", c=c, x=y, raw=exact)
+        if len(block) == args.block or i+1 == args.rounds:
+            data = {k: np.stack([m[k] for m in block]) for k in row}
+            save(folder/f"block_{i+1-len(block):06}_{i+1:06}.npz", **data)
+            save(checkpoint, completed=i+1, key=key, z=state[0], logp=state[1],
+                 grad=state[2], parts=parts, x=x)
+            report["completed"] = i+1
+            print("Block", i+1, "accepted", data["accept"].mean(axis=0),
+                  "seconds", round(float(data["seconds"].mean()), 4),
+                  "fallbacks", int(data["fallback"].sum()), flush=True)
+            block.clear()
+            write()
+        elif i < start+3:
+            print("Round", i+1, row["accept"], row["delta"], row["seconds"], flush=True)
+    session["unix_end"] = time.time()
+    write()
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--seed", type=int, default=218457)
+    p.add_argument("--order", type=int, choices=(1, 2), default=2)
+    p.add_argument("--radius", type=float, default=1.)
+    p.add_argument("--ridge", type=float, default=.005)
+    p.add_argument("--steps", type=int, default=5)
+    p.add_argument("--dt", type=float, default=.285)
+    p.add_argument("--chains", type=int, default=4)
+    p.add_argument("--rounds", type=int, required=True)
+    p.add_argument("--block", type=int, default=16)
+    p.add_argument("--rate", type=int, default=512)
+    p.add_argument("--audit", type=int, default=5)
+    p.add_argument("--audit-every", type=int, default=100)
+    p.add_argument("--resume", action="store_true")
+    a = p.parse_args()
+    if min(a.steps, a.chains, a.rounds, a.block, a.rate) < 1 or min(a.audit, a.audit_every) < 0:
+        p.error("Invalid counts")
+    if any(not np.isfinite(v) or v <= 0. for v in (a.dt, a.radius, a.ridge)):
+        p.error("Step size, radius and ridge must be positive")
+    main(a)

@@ -26,6 +26,9 @@ def run(out, data, report_path=None):
     dt, L = meta["dt"], meta["L"]
     chains = meta.get("chains", 2)
     f = make_force(score)
+    if meta.get("secant_lowe"):
+        from lowe_force import LowEForce
+        low = LowEForce.read(data, names)
 
     def decode(z):
         q = z @ root.T
@@ -64,6 +67,17 @@ def run(out, data, report_path=None):
         else:
             s, n, cp = map(np.asarray, f(xx, c))
             gg = n.copy()
+            if meta.get("secant_lowe"):
+                # Reconstruct the additional force with independent NumPy indexing.
+                a = xx[:, low.calibration, None]
+                w = low.factor/a**2
+                u = c[:, 1, low.multipoles]*w
+                k = np.floor(u).astype(int)
+                lo = np.take_along_axis(low.table, np.maximum(0, k.T-1), axis=1).T
+                hi = np.take_along_axis(low.table, np.minimum(low.table.shape[1]-1, k.T+1), axis=1).T
+                gg[:, low.calibration] -= np.sum((hi-lo)*u/a, axis=1)
+                cp = cp.copy()
+                cp[:, 1, low.multipoles] += .5*(hi-lo)*w
             gg[:, :6] += np.einsum("dijk,ijk->id", jac, cp)
             check("scaled_force", gg * scale, g * scale)
             grad = (gg * dx + dlog) @ root

@@ -70,6 +70,8 @@ def run(args):
         L=args.steps,
         rw_scale=args.rw_scale,
         seed=20261213,
+        secant_lowe=args.secant_lowe,
+        metric_ridge=args.metric_ridge,
         paired_implicit=args.paired_implicit,
         paired_saves=args.paired_saves,
         chains=args.chains,
@@ -148,7 +150,13 @@ def run(args):
     names, center, scale, score, _ = build_target(args.data, spec)
     assert len(names) == 27
     report.update(names=names, scale=scale.tolist(), center=center.tolist())
-    force = make_force(score)
+    lowe = None
+    if args.secant_lowe:
+        from lowe_force import LowEForce
+        lowe = LowEForce.read(args.data, names)
+    force = make_force(score, lowe)
+    # Keep secants out of the finite differences used for smooth curvature.
+    smooth_force = force if lowe is None else make_force(score)
     encode, decode = coordinates(names, center, scale, spec)
     init = np.tile(center, (args.chains, 1))
     init[:, :6] += np.linspace(-0.45, 0.45, args.chains)[:, None] * scale[:6]
@@ -245,7 +253,8 @@ def run(args):
     if args.match_only:
         compare_positions(args.positions_from, report, x0, gradients, save)
         return
-    root, eigs = clock("metric", lambda: precondition(q0, c0, jac0, decode, force, pullback))
+    root, eigs = clock("metric", lambda: precondition(
+        q0, c0, jac0, decode, smooth_force, pullback, lowe=lowe, ridge=args.metric_ridge))
     z0 = jax.device_put(np.linalg.solve(root, np.asarray(q0).T).T, dev)
     root = jax.device_put(root, dev)
     save("metric", root=root, eigs=eigs, z=z0)
@@ -457,6 +466,10 @@ def parse_args(argv=None):
         "--paired-interior", action="store_true",
         help="Alternate cached HMC and native controls with matched random draws",
     )
+    p.add_argument("--secant-lowe", action="store_true",
+                   help="Use one-bin lowE secants only as a proposal force with exact raw MH")
+    p.add_argument("--metric-ridge", type=float, default=.35,
+                   help="Diagonal regularization in the proposal metric, independent of the prior")
     p.add_argument("--rounds", type=int, default=4)
     p.add_argument("--rw-rounds", type=int, default=8)
     p.add_argument("--fd", type=int, default=6)
@@ -464,6 +477,8 @@ def parse_args(argv=None):
     p.add_argument("--dt", type=float, default=0.65)
     p.add_argument("--rw-scale", type=float, default=0.46)
     a = p.parse_args(argv)
+    if not np.isfinite(a.metric_ridge) or a.metric_ridge <= 0:
+        p.error("--metric-ridge must be finite and positive")
     if a.node_design is not None and a.grid != "sparse":
         p.error("--node-design requires --grid sparse")
     if a.cuda_projection and (not a.angular_cache or not a.implicit_mode or a.paired_saves
