@@ -1,5 +1,7 @@
 # Simultaneous mode batches with the physical Planck score
 
+[T4 results](BATCHES.md) · [Synchronized timings and residuals](batches.json)
+
 The [driver](wide.py) evaluates 8, 16 and 32 distinct cosmologies for
 the forward problem and 8 and 16 with four perturbation sensitivities.
 There are 200 modes per cosmology. The first eight positions are common

@@ -17,6 +17,10 @@ discrete RSA controls.
 T4 experiment, including synchronized physical inputs to full Planck
 scores, the failed eight-row case and the single-precision control.
 
+[Physical batches](BATCHES.md) measures 8 to 32 distinct cosmologies
+with the full Planck score. It includes the new storage layout, the
+eight-row smooth gradient and the failed 16-row modax derivative call.
+
 [Direct HMC](DIRECT.md) explains how to put BlackJAX and a fresh physical
 spectrum and Jacobian at each drift inside a compiled scan while leaving
 HyRex on CPU. It also describes the independent replay of SimAll decisions.

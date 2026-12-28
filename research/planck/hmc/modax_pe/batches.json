@@ -1,0 +1,1268 @@
+{
+  "solver": "993e030d804b6b62aa079a0da6eee09cd4c9f2ab",
+  "tree": "39f986be1f38e6ab7e209b050d2ebe43d01f0862",
+  "exits": {
+    "run": 4,
+    "setup": 0,
+    "widecuda": 0,
+    "widemodax": 1
+  },
+  "hardware": "Tesla T4",
+  "status": "Report only complete individual batch sizes. A nonzero exit indicates incomplete coverage.",
+  "scope": "Full lensed spectra and Plik TTTEEE, Commander TT, raw SimAll EE. No reconstruction.",
+  "units": "Synchronized seconds per batch, history and allocator in bytes, board samples in MiB. Timing uses medians of three warm calls.",
+  "spectra": [
+    "TT",
+    "EE",
+    "BB",
+    "TE"
+  ],
+  "benchmark": {
+    "cuda": {
+      "complete": true,
+      "missing": [],
+      "options": {
+        "value_8": {
+          "method": "rodas5p",
+          "align_events": true,
+          "descending": true,
+          "register_factors": true,
+          "pcr_precision": "fp64",
+          "phase_limit": false,
+          "refinement": 0
+        },
+        "value_16": {
+          "method": "rodas5p",
+          "align_events": true,
+          "descending": true,
+          "register_factors": true,
+          "pcr_precision": "fp64",
+          "phase_limit": false,
+          "refinement": 0
+        },
+        "value_32": {
+          "method": "rodas5p",
+          "align_events": true,
+          "descending": true,
+          "register_factors": true,
+          "pcr_precision": "fp64",
+          "phase_limit": false,
+          "refinement": 0
+        },
+        "dual_8": {
+          "method": "rodas5p",
+          "align_events": true,
+          "descending": true,
+          "register_factors": true,
+          "pcr_precision": "fp64",
+          "phase_limit": false,
+          "refinement": 0
+        },
+        "dual_16": {
+          "method": "rodas5p",
+          "align_events": true,
+          "descending": true,
+          "register_factors": true,
+          "pcr_precision": "fp64",
+          "phase_limit": false,
+          "refinement": 0
+        }
+      },
+      "settings": {
+        "name": "cuda",
+        "device": "Tesla T4",
+        "jax": "0.8.1",
+        "packages": {
+          "modax-solvers": "0.9.0",
+          "numba-enzyme-cuda": "0.5.0"
+        },
+        "setup_s": 121.07775106499997,
+        "parameters": [
+          "omega_b",
+          "omega_c",
+          "h",
+          "tau",
+          "ln1e10As",
+          "ns",
+          "A_planck",
+          "calib_100T",
+          "calib_217T",
+          "A_cib_217",
+          "xi_sz_cib",
+          "A_sz",
+          "ksz_norm",
+          "gal545_A_100",
+          "gal545_A_143",
+          "gal545_A_143_217",
+          "gal545_A_217",
+          "ps_A_100_100",
+          "ps_A_143_143",
+          "ps_A_143_217",
+          "ps_A_217_217",
+          "galf_TE_A_100",
+          "galf_TE_A_100_143",
+          "galf_TE_A_100_217",
+          "galf_TE_A_143",
+          "galf_TE_A_143_217",
+          "galf_TE_A_217"
+        ],
+        "scales": [
+          5e-05,
+          0.00035,
+          0.0011,
+          0.0024,
+          0.0048,
+          0.0012,
+          0.0002,
+          0.0002,
+          0.0002,
+          0.48,
+          0.04000000000000001,
+          0.24,
+          0.4,
+          0.4,
+          0.4,
+          0.6000000000000001,
+          0.8,
+          6.800000000000001,
+          1.2000000000000002,
+          0.8,
+          1.0,
+          0.04000000000000001,
+          0.04000000000000001,
+          0.04000000000000001,
+          0.04000000000000001,
+          0.04000000000000001,
+          0.08000000000000002
+        ],
+        "projection": {
+          "radial": null,
+          "fraction": null,
+          "angular": "float64"
+        },
+        "components": [
+          "Plik",
+          "Commander",
+          "SimAll",
+          "prior"
+        ],
+        "rows_sha256": "6b9de04c070f03c7043f23b65a93c696b7714ab7be9eb415a9345e45099fc836",
+        "wave_sha256": "f0d7e17538b9bd0bc46aa6201e8781dca96df07c88f487ce5935396bd950d005",
+        "rounds": [
+          528,
+          544,
+          560,
+          576,
+          592,
+          608,
+          624,
+          640
+        ],
+        "allocator": "bfc",
+        "producer_batch": 2,
+        "projection_batch": 2
+      },
+      "calls": {
+        "value_8": {
+          "first": {
+            "total_s": 111.01810071099999,
+            "prepare_s": 72.94186859799999,
+            "evolution_s": 4.560087355999997,
+            "finish_s": 33.516144757000006,
+            "attempts": 835571,
+            "rejected": 47475,
+            "history_bytes": 160000000,
+            "peak_bytes": 2947692032
+          },
+          "layout": {
+            "prepare_s": 0.028215238000029785,
+            "xla_bytes": {
+              "argument_size_in_bytes": 43376384,
+              "output_size_in_bytes": 160025616,
+              "temp_size_in_bytes": 0,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 6.247139264999987,
+            "prepare_s": 0.9579365109999571,
+            "evolution_s": 1.7187869949999595,
+            "finish_s": 3.5647450310000295
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 4545.0,
+          "per_s": {
+            "total_s": 1.2805861468177173,
+            "evolution_s": 4.654445270573035
+          },
+          "warm": [
+            {
+              "total_s": 6.261463169999956,
+              "prepare_s": 0.9579365109999571,
+              "evolution_s": 1.7371022340000764,
+              "finish_s": 3.566424424999923,
+              "attempts": 835571,
+              "rejected": 47475,
+              "history_bytes": 160000000,
+              "peak_bytes": 2947692032
+            },
+            {
+              "total_s": 6.247139264999987,
+              "prepare_s": 0.9688931890000276,
+              "evolution_s": 1.7164680790000375,
+              "finish_s": 3.561777996999922,
+              "attempts": 835571,
+              "rejected": 47475,
+              "history_bytes": 160000000,
+              "peak_bytes": 2947692032
+            },
+            {
+              "total_s": 6.224941816999944,
+              "prepare_s": 0.9414097909999555,
+              "evolution_s": 1.7187869949999595,
+              "finish_s": 3.5647450310000295,
+              "attempts": 835571,
+              "rejected": 47475,
+              "history_bytes": 160000000,
+              "peak_bytes": 2947692032
+            }
+          ]
+        },
+        "value_16": {
+          "first": {
+            "total_s": 13.578184907000036,
+            "prepare_s": 2.229118748000019,
+            "evolution_s": 3.6049492979999513,
+            "finish_s": 7.744116861000066,
+            "attempts": 1671075,
+            "rejected": 94921,
+            "history_bytes": 320000000,
+            "peak_bytes": 2947692032
+          },
+          "layout": {
+            "prepare_s": 0.027096766999989086,
+            "xla_bytes": {
+              "argument_size_in_bytes": 86752768,
+              "output_size_in_bytes": 320051216,
+              "temp_size_in_bytes": 0,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 12.58497296600001,
+            "prepare_s": 1.912562041000001,
+            "evolution_s": 3.5302233429999887,
+            "finish_s": 7.12881883700004
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 4545.0,
+          "per_s": {
+            "total_s": 1.271357518464771,
+            "evolution_s": 4.532291145750336
+          },
+          "warm": [
+            {
+              "total_s": 12.649415775999955,
+              "prepare_s": 1.9990383779999092,
+              "evolution_s": 3.521558561000006,
+              "finish_s": 7.12881883700004,
+              "attempts": 1671075,
+              "rejected": 94921,
+              "history_bytes": 320000000,
+              "peak_bytes": 2947692032
+            },
+            {
+              "total_s": 12.58497296600001,
+              "prepare_s": 1.8961010850000548,
+              "evolution_s": 3.5487883529999635,
+              "finish_s": 7.140083527999991,
+              "attempts": 1671075,
+              "rejected": 94921,
+              "history_bytes": 320000000,
+              "peak_bytes": 2947692032
+            },
+            {
+              "total_s": 12.557216038999968,
+              "prepare_s": 1.912562041000001,
+              "evolution_s": 3.5302233429999887,
+              "finish_s": 7.114430654999978,
+              "attempts": 1671075,
+              "rejected": 94921,
+              "history_bytes": 320000000,
+              "peak_bytes": 2947692032
+            }
+          ]
+        },
+        "value_32": {
+          "first": {
+            "total_s": 26.21320369199998,
+            "prepare_s": 4.102271858999984,
+            "evolution_s": 6.932125224999936,
+            "finish_s": 15.178806608000059,
+            "attempts": 3342798,
+            "rejected": 189960,
+            "history_bytes": 640000000,
+            "peak_bytes": 2947692032
+          },
+          "layout": {
+            "prepare_s": 0.02893549299994902,
+            "xla_bytes": {
+              "argument_size_in_bytes": 173505536,
+              "output_size_in_bytes": 640102416,
+              "temp_size_in_bytes": 0,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 24.885214240000096,
+            "prepare_s": 3.760975270000017,
+            "evolution_s": 6.893320765999988,
+            "finish_s": 14.23091820400009
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 4547.0,
+          "per_s": {
+            "total_s": 1.2859041393569244,
+            "evolution_s": 4.642174807508451
+          },
+          "warm": [
+            {
+              "total_s": 24.86922469299998,
+              "prepare_s": 3.7542728189999934,
+              "evolution_s": 6.872944236999956,
+              "finish_s": 14.242007637000029,
+              "attempts": 3342798,
+              "rejected": 189960,
+              "history_bytes": 640000000,
+              "peak_bytes": 2947692032
+            },
+            {
+              "total_s": 24.885214240000096,
+              "prepare_s": 3.760975270000017,
+              "evolution_s": 6.893320765999988,
+              "finish_s": 14.23091820400009,
+              "attempts": 3342798,
+              "rejected": 189960,
+              "history_bytes": 640000000,
+              "peak_bytes": 2947692032
+            },
+            {
+              "total_s": 24.97522255199999,
+              "prepare_s": 3.8415596280000273,
+              "evolution_s": 6.906484559999967,
+              "finish_s": 14.227178363999997,
+              "attempts": 3342798,
+              "rejected": 189960,
+              "history_bytes": 640000000,
+              "peak_bytes": 2947692032
+            }
+          ]
+        },
+        "dual_8": {
+          "first": {
+            "total_s": 238.55231973899993,
+            "prepare_s": 143.16660565199993,
+            "evolution_s": 20.38029614100003,
+            "finish_s": 75.00541794599997,
+            "attempts": 835471,
+            "rejected": 47389,
+            "history_bytes": 800000000,
+            "peak_bytes": 5470261248
+          },
+          "layout": {
+            "prepare_s": 0.02593860499996481,
+            "xla_bytes": {
+              "argument_size_in_bytes": 216881920,
+              "output_size_in_bytes": 800025616,
+              "temp_size_in_bytes": 0,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 24.908507095000004,
+            "prepare_s": 2.6522767469999735,
+            "evolution_s": 14.074364962000004,
+            "finish_s": 8.150112881000041
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 8651.0,
+          "per_s": {
+            "total_s": 0.3211754108541445,
+            "evolution_s": 0.5684093045476333
+          },
+          "warm": [
+            {
+              "total_s": 24.908507095000004,
+              "prepare_s": 2.635514693999994,
+              "evolution_s": 14.12287951999997,
+              "finish_s": 8.150112881000041,
+              "attempts": 835471,
+              "rejected": 47389,
+              "history_bytes": 800000000,
+              "peak_bytes": 5470261248
+            },
+            {
+              "total_s": 24.967079625999986,
+              "prepare_s": 2.65912249400003,
+              "evolution_s": 14.074364962000004,
+              "finish_s": 8.233592169999952,
+              "attempts": 835471,
+              "rejected": 47389,
+              "history_bytes": 800000000,
+              "peak_bytes": 5470261248
+            },
+            {
+              "total_s": 24.829935415000023,
+              "prepare_s": 2.6522767469999735,
+              "evolution_s": 14.064741986000058,
+              "finish_s": 8.112916681999991,
+              "attempts": 835471,
+              "rejected": 47389,
+              "history_bytes": 800000000,
+              "peak_bytes": 5470261248
+            }
+          ]
+        },
+        "dual_16": {
+          "first": {
+            "total_s": 51.215453166999964,
+            "prepare_s": 6.001004968000075,
+            "evolution_s": 28.087790756000004,
+            "finish_s": 17.126657442999885,
+            "attempts": 1670985,
+            "rejected": 94836,
+            "history_bytes": 1600000000,
+            "peak_bytes": 6560368640
+          },
+          "layout": {
+            "prepare_s": 0.03578626900002746,
+            "xla_bytes": {
+              "argument_size_in_bytes": 433763840,
+              "output_size_in_bytes": 1600051216,
+              "temp_size_in_bytes": 0,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 51.04595577000009,
+            "prepare_s": 6.698038251000071,
+            "evolution_s": 28.00273564200006,
+            "finish_s": 16.293716141000004
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 8651.0,
+          "per_s": {
+            "total_s": 0.31344304869306144,
+            "evolution_s": 0.5713727474540848
+          },
+          "warm": [
+            {
+              "total_s": 51.04595577000009,
+              "prepare_s": 6.7495039870000255,
+              "evolution_s": 28.00273564200006,
+              "finish_s": 16.293716141000004,
+              "attempts": 1670985,
+              "rejected": 94836,
+              "history_bytes": 1600000000,
+              "peak_bytes": 6560368640
+            },
+            {
+              "total_s": 51.22578297300015,
+              "prepare_s": 6.698038251000071,
+              "evolution_s": 28.13041718599993,
+              "finish_s": 16.397327536000148,
+              "attempts": 1670985,
+              "rejected": 94836,
+              "history_bytes": 1600000000,
+              "peak_bytes": 6560368640
+            },
+            {
+              "total_s": 49.84795736700016,
+              "prepare_s": 5.595810716000187,
+              "evolution_s": 27.970846996999853,
+              "finish_s": 16.281299654000122,
+              "attempts": 1670985,
+              "rejected": 94836,
+              "history_bytes": 1600000000,
+              "peak_bytes": 6560368640
+            }
+          ]
+        }
+      }
+    },
+    "modax": {
+      "complete": false,
+      "missing": [
+        "dual_16"
+      ],
+      "options": {
+        "value_8": {
+          "rate": 512,
+          "aligned": true,
+          "compact": true,
+          "drop_frozen": true,
+          "scan_phases": true,
+          "split_quotients": false,
+          "max_directions_per_thread": 1,
+          "stage_loop": false,
+          "fused": true,
+          "lu": "fp64",
+          "tighten": 1.0,
+          "max_steps": 2048,
+          "move_boundaries": true,
+          "move_saves": true
+        },
+        "value_16": {
+          "rate": 512,
+          "aligned": true,
+          "compact": true,
+          "drop_frozen": true,
+          "scan_phases": true,
+          "split_quotients": false,
+          "max_directions_per_thread": 1,
+          "stage_loop": false,
+          "fused": true,
+          "lu": "fp64",
+          "tighten": 1.0,
+          "max_steps": 2048,
+          "move_boundaries": true,
+          "move_saves": true
+        },
+        "value_32": {
+          "rate": 512,
+          "aligned": true,
+          "compact": true,
+          "drop_frozen": true,
+          "scan_phases": true,
+          "split_quotients": false,
+          "max_directions_per_thread": 1,
+          "stage_loop": false,
+          "fused": true,
+          "lu": "fp64",
+          "tighten": 1.0,
+          "max_steps": 2048,
+          "move_boundaries": true,
+          "move_saves": true
+        },
+        "dual_8": {
+          "rate": 512,
+          "aligned": true,
+          "compact": true,
+          "drop_frozen": true,
+          "scan_phases": true,
+          "split_quotients": false,
+          "max_directions_per_thread": 1,
+          "stage_loop": false,
+          "fused": true,
+          "lu": "fp64",
+          "tighten": 1.0,
+          "max_steps": 2048,
+          "move_boundaries": true,
+          "move_saves": true
+        }
+      },
+      "settings": {
+        "name": "modax",
+        "device": "Tesla T4",
+        "jax": "0.8.1",
+        "packages": {
+          "modax-solvers": "0.9.0",
+          "numba-enzyme-cuda": "0.5.0"
+        },
+        "kernel": {
+          "source_sha256": "4ce34bf02215cce29ae470c70fe1c6f9b1e3e314a10294ef170cac2473a3197f",
+          "max_step": 0.03
+        },
+        "setup_s": 104.19304870499991,
+        "parameters": [
+          "omega_b",
+          "omega_c",
+          "h",
+          "tau",
+          "ln1e10As",
+          "ns",
+          "A_planck",
+          "calib_100T",
+          "calib_217T",
+          "A_cib_217",
+          "xi_sz_cib",
+          "A_sz",
+          "ksz_norm",
+          "gal545_A_100",
+          "gal545_A_143",
+          "gal545_A_143_217",
+          "gal545_A_217",
+          "ps_A_100_100",
+          "ps_A_143_143",
+          "ps_A_143_217",
+          "ps_A_217_217",
+          "galf_TE_A_100",
+          "galf_TE_A_100_143",
+          "galf_TE_A_100_217",
+          "galf_TE_A_143",
+          "galf_TE_A_143_217",
+          "galf_TE_A_217"
+        ],
+        "scales": [
+          5e-05,
+          0.00035,
+          0.0011,
+          0.0024,
+          0.0048,
+          0.0012,
+          0.0002,
+          0.0002,
+          0.0002,
+          0.48,
+          0.04000000000000001,
+          0.24,
+          0.4,
+          0.4,
+          0.4,
+          0.6000000000000001,
+          0.8,
+          6.800000000000001,
+          1.2000000000000002,
+          0.8,
+          1.0,
+          0.04000000000000001,
+          0.04000000000000001,
+          0.04000000000000001,
+          0.04000000000000001,
+          0.04000000000000001,
+          0.08000000000000002
+        ],
+        "projection": {
+          "radial": null,
+          "fraction": null,
+          "angular": "float64"
+        },
+        "components": [
+          "Plik",
+          "Commander",
+          "SimAll",
+          "prior"
+        ],
+        "rows_sha256": "6b9de04c070f03c7043f23b65a93c696b7714ab7be9eb415a9345e45099fc836",
+        "wave_sha256": "f0d7e17538b9bd0bc46aa6201e8781dca96df07c88f487ce5935396bd950d005",
+        "rounds": [
+          528,
+          544,
+          560,
+          576,
+          592,
+          608,
+          624,
+          640
+        ],
+        "allocator": "bfc",
+        "producer_batch": 2,
+        "projection_batch": 2
+      },
+      "calls": {
+        "value_8": {
+          "first": {
+            "total_s": 369.88046706499995,
+            "prepare_s": 63.83804668499988,
+            "evolution_s": 290.47657399000013,
+            "finish_s": 15.565846389999933,
+            "attempts": 831735,
+            "rejected": 29110,
+            "history_bytes": 160000000,
+            "peak_bytes": 2947693568
+          },
+          "layout": {
+            "prepare_s": 289.582002678,
+            "xla_bytes": {
+              "argument_size_in_bytes": 43376384,
+              "output_size_in_bytes": 160102424,
+              "temp_size_in_bytes": 336786576,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 5.259315825000158,
+            "prepare_s": 0.957579343000134,
+            "evolution_s": 0.752429167000173,
+            "finish_s": 3.5425582929999564
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 5115.0,
+          "per_s": {
+            "total_s": 1.5211104003246962,
+            "evolution_s": 10.632230050165187
+          },
+          "warm": [
+            {
+              "total_s": 5.222627658999954,
+              "prepare_s": 0.9298632719999205,
+              "evolution_s": 0.752429167000173,
+              "finish_s": 3.540335219999861,
+              "attempts": 831735,
+              "rejected": 29110,
+              "history_bytes": 160000000,
+              "peak_bytes": 2947693568
+            },
+            {
+              "total_s": 5.259315825000158,
+              "prepare_s": 0.957579343000134,
+              "evolution_s": 0.7517743829998835,
+              "finish_s": 3.5499620990001404,
+              "attempts": 831735,
+              "rejected": 29110,
+              "history_bytes": 160000000,
+              "peak_bytes": 2947693568
+            },
+            {
+              "total_s": 5.474755115000107,
+              "prepare_s": 1.1770101720001094,
+              "evolution_s": 0.7551866500000415,
+              "finish_s": 3.5425582929999564,
+              "attempts": 831735,
+              "rejected": 29110,
+              "history_bytes": 160000000,
+              "peak_bytes": 2947693568
+            }
+          ]
+        },
+        "value_16": {
+          "first": {
+            "total_s": 17.20083932700004,
+            "prepare_s": 2.2571130730000277,
+            "evolution_s": 7.282520974999898,
+            "finish_s": 7.661205279000114,
+            "attempts": 1663438,
+            "rejected": 58266,
+            "history_bytes": 320000000,
+            "peak_bytes": 2947693568
+          },
+          "layout": {
+            "prepare_s": 6.15046647600002,
+            "xla_bytes": {
+              "argument_size_in_bytes": 86752768,
+              "output_size_in_bytes": 320204824,
+              "temp_size_in_bytes": 673564048,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 10.13878605800005,
+            "prepare_s": 1.9008307579999837,
+            "evolution_s": 1.0994671660000677,
+            "finish_s": 7.126894357000083
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 5125.0,
+          "per_s": {
+            "total_s": 1.5780981972072619,
+            "evolution_s": 14.552503698868088
+          },
+          "warm": [
+            {
+              "total_s": 10.814960104999955,
+              "prepare_s": 2.591871869999977,
+              "evolution_s": 1.0961938779998945,
+              "finish_s": 7.126894357000083,
+              "attempts": 1663438,
+              "rejected": 58266,
+              "history_bytes": 320000000,
+              "peak_bytes": 2947693568
+            },
+            {
+              "total_s": 10.135789757000111,
+              "prepare_s": 1.8862958070001241,
+              "evolution_s": 1.1291344579999532,
+              "finish_s": 7.120359492000034,
+              "attempts": 1663438,
+              "rejected": 58266,
+              "history_bytes": 320000000,
+              "peak_bytes": 2947693568
+            },
+            {
+              "total_s": 10.13878605800005,
+              "prepare_s": 1.9008307579999837,
+              "evolution_s": 1.0994671660000677,
+              "finish_s": 7.138488133999999,
+              "attempts": 1663438,
+              "rejected": 58266,
+              "history_bytes": 320000000,
+              "peak_bytes": 2947693568
+            }
+          ]
+        },
+        "value_32": {
+          "first": {
+            "total_s": 26.483885024000074,
+            "prepare_s": 4.179449562999935,
+            "evolution_s": 7.066510491000145,
+            "finish_s": 15.237924969999995,
+            "attempts": 3327043,
+            "rejected": 116498,
+            "history_bytes": 640000000,
+            "peak_bytes": 3789281024
+          },
+          "layout": {
+            "prepare_s": 5.294854688999976,
+            "xla_bytes": {
+              "argument_size_in_bytes": 173505536,
+              "output_size_in_bytes": 640409624,
+              "temp_size_in_bytes": 1347118480,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 19.884812807000117,
+            "prepare_s": 3.84412827999995,
+            "evolution_s": 1.7744597660000636,
+            "finish_s": 14.238186007999957
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 5131.0,
+          "per_s": {
+            "total_s": 1.6092683552311307,
+            "evolution_s": 18.033657687338543
+          },
+          "warm": [
+            {
+              "total_s": 19.884812807000117,
+              "prepare_s": 3.8376778030001333,
+              "evolution_s": 1.7806142959998397,
+              "finish_s": 14.266520708000144,
+              "attempts": 3327043,
+              "rejected": 116498,
+              "history_bytes": 640000000,
+              "peak_bytes": 3789281024
+            },
+            {
+              "total_s": 21.307939226999906,
+              "prepare_s": 5.304687861000048,
+              "evolution_s": 1.7650653579999016,
+              "finish_s": 14.238186007999957,
+              "attempts": 3327043,
+              "rejected": 116498,
+              "history_bytes": 640000000,
+              "peak_bytes": 3789281024
+            },
+            {
+              "total_s": 19.845239516999982,
+              "prepare_s": 3.84412827999995,
+              "evolution_s": 1.7744597660000636,
+              "finish_s": 14.226651470999968,
+              "attempts": 3327043,
+              "rejected": 116498,
+              "history_bytes": 640000000,
+              "peak_bytes": 3789281024
+            }
+          ]
+        },
+        "dual_8": {
+          "first": {
+            "total_s": 640.1479727849999,
+            "prepare_s": 127.95523286599996,
+            "evolution_s": 490.83562764499993,
+            "finish_s": 21.357112273999974,
+            "attempts": 831712,
+            "rejected": 29096,
+            "history_bytes": 800000000,
+            "peak_bytes": 5711110400
+          },
+          "layout": {
+            "prepare_s": 485.16275435500006,
+            "xla_bytes": {
+              "argument_size_in_bytes": 216881920,
+              "output_size_in_bytes": 800102424,
+              "temp_size_in_bytes": 3050573176,
+              "alias_size_in_bytes": 0
+            }
+          },
+          "synchronized_median_s": {
+            "total_s": 16.3093864880002,
+            "prepare_s": 2.688910971000041,
+            "evolution_s": 5.58636913700002,
+            "finish_s": 8.049236222000218
+          },
+          "warm_calls": 3,
+          "board_peak_MiB": 10293.0,
+          "per_s": {
+            "total_s": 0.4905150789017161,
+            "evolution_s": 1.4320571741337063
+          },
+          "warm": [
+            {
+              "total_s": 16.261843219000184,
+              "prepare_s": 2.688910971000041,
+              "evolution_s": 5.584945594000146,
+              "finish_s": 7.987986653999997,
+              "attempts": 831712,
+              "rejected": 29096,
+              "history_bytes": 800000000,
+              "peak_bytes": 5711110400
+            },
+            {
+              "total_s": 16.3093864880002,
+              "prepare_s": 2.6737811289999627,
+              "evolution_s": 5.58636913700002,
+              "finish_s": 8.049236222000218,
+              "attempts": 831712,
+              "rejected": 29096,
+              "history_bytes": 800000000,
+              "peak_bytes": 5711110400
+            },
+            {
+              "total_s": 17.29684040300026,
+              "prepare_s": 3.586519298999974,
+              "evolution_s": 5.599674837000293,
+              "finish_s": 8.110646266999993,
+              "attempts": 831712,
+              "rejected": 29096,
+              "history_bytes": 800000000,
+              "peak_bytes": 5711110400
+            }
+          ]
+        }
+      }
+    }
+  },
+  "contrast": {
+    "widecuda_value_8_to_value_16": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_loglike": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 0
+    },
+    "widecuda_value_8_to_value_32": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_loglike": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 0
+    },
+    "widecuda_value_8_to_dual_8": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        1.989370911708638e-09,
+        4.7121682423753354e-11,
+        8.906369962553382e-12,
+        1.231509069965011e-10
+      ],
+      "delta_loglike": [
+        8.611777957412414e-12,
+        -1.2128111848141998e-09,
+        -3.0237856663006824e-10,
+        -3.3085711947933305e-10,
+        1.311946107307449e-10,
+        -3.551861027517589e-10,
+        5.820766091346741e-11,
+        -2.6830093702301383e-11
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 235
+    },
+    "widecuda_dual_8_to_dual_16": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_loglike": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 0,
+      "rel_norm_physical_force": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_abs_scaled_nuisance": 0.0,
+      "max_abs_sky_jacobian": 0.0
+    },
+    "widecuda_value_16_to_dual_16": {
+      "common": 16,
+      "max_abs_Dl_uK2": [
+        3.0031998845258186e-09,
+        4.7121682423753354e-11,
+        8.906369962553382e-12,
+        1.1605348451440474e-09
+      ],
+      "delta_loglike": [
+        8.611777957412414e-12,
+        -1.2128111848141998e-09,
+        -3.0237856663006824e-10,
+        -3.3085711947933305e-10,
+        1.311946107307449e-10,
+        -3.551861027517589e-10,
+        5.820766091346741e-11,
+        -2.6830093702301383e-11,
+        5.638867150992155e-11,
+        1.3289991329656914e-09,
+        -1.8141577129426878e-10,
+        7.133849067031406e-12,
+        -6.631069027207559e-10,
+        -6.891696102684364e-10,
+        -6.035349997546291e-10,
+        3.7545078157563694e-11
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 459
+    },
+    "widemodax_value_8_to_value_16": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_loglike": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 0
+    },
+    "widemodax_value_8_to_value_32": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "delta_loglike": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 0
+    },
+    "widemodax_value_8_to_dual_8": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        8.743258004410402e-10,
+        2.268070548758744e-12,
+        4.2803789214021137e-13,
+        6.625021633740767e-12
+      ],
+      "delta_loglike": [
+        -2.7426949600339867e-11,
+        6.045297595846932e-11,
+        -3.328182174300309e-11,
+        3.7346126191550866e-11,
+        1.1712586456269491e-10,
+        4.638422979041934e-11,
+        -8.290612640848849e-11,
+        -1.3923795449954923e-10
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 56
+    },
+    "cuda_to_modax_value_8": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        0.006229087351294374,
+        3.471232900405361e-05,
+        7.522441533181042e-08,
+        0.0008885255353094297
+      ],
+      "delta_loglike": [
+        0.0005423702660607432,
+        0.005034506977096953,
+        0.0013276117797147435,
+        0.0011225212029444265,
+        0.0018874610677244164,
+        0.0009992420060882523,
+        0.001104145660605127,
+        -0.000405842560127212
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 1576
+    },
+    "cuda_to_modax_value_16": {
+      "common": 16,
+      "max_abs_Dl_uK2": [
+        0.006249885285192456,
+        4.1543270280729206e-05,
+        8.303765276435254e-08,
+        0.0011597554001743532
+      ],
+      "delta_loglike": [
+        0.0005423702660607432,
+        0.005034506977096953,
+        0.0013276117797147435,
+        0.0011225212029444265,
+        0.0018874610677244164,
+        0.0009992420060882523,
+        0.001104145660605127,
+        -0.000405842560127212,
+        0.002259071393183376,
+        0.0009423246621338421,
+        0.0015083872981733748,
+        0.0006141501137904015,
+        0.003076327049569727,
+        0.00508032637790734,
+        0.0013654315679616502,
+        0.0015446627754442943
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 3152
+    },
+    "cuda_to_modax_value_32": {
+      "common": 32,
+      "max_abs_Dl_uK2": [
+        0.006318432890150029,
+        4.230134548078639e-05,
+        8.303765276435254e-08,
+        0.0014498716843305004
+      ],
+      "delta_loglike": [
+        0.0005423702660607432,
+        0.005034506977096953,
+        0.0013276117797147435,
+        0.0011225212029444265,
+        0.0018874610677244164,
+        0.0009992420060882523,
+        0.001104145660605127,
+        -0.000405842560127212,
+        0.002259071393183376,
+        0.0009423246621338421,
+        0.0015083872981733748,
+        0.0006141501137904015,
+        0.003076327049569727,
+        0.00508032637790734,
+        0.0013654315679616502,
+        0.0015446627754442943,
+        0.0055154929400202946,
+        0.002044434314797172,
+        0.001420939058817794,
+        0.00020418544252720494,
+        0.001305414058919041,
+        0.0019399091935099477,
+        0.002567038071561001,
+        0.002028882281308597,
+        0.0030094959278699207,
+        -0.0001373010107954542,
+        0.0002564709038779256,
+        0.0019429326073918674,
+        0.0014046865567536315,
+        0.0045352642296450085,
+        0.001499875544027418,
+        0.002484904120962028
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 6303
+    },
+    "cuda_to_modax_dual_8": {
+      "common": 8,
+      "max_abs_Dl_uK2": [
+        0.006229087562191654,
+        3.471232882815535e-05,
+        7.521609790868776e-08,
+        0.0008885255877052111
+      ],
+      "delta_loglike": [
+        0.0005423702300220157,
+        0.005034508250361114,
+        0.0013276120488114884,
+        0.0011225215711476721,
+        0.0018874610536556702,
+        0.0009992424076585849,
+        0.0011041455194913397,
+        -0.0004058426725350728
+      ],
+      "changed_lowE": 0,
+      "different_mode_counters": 1576,
+      "rel_norm_physical_force": [
+        0.00037038325845717884,
+        0.0004690280323629364,
+        0.0002901420487651039,
+        0.003685134644876598,
+        0.00019935457601328704,
+        0.00482925987070226,
+        0.000665632323763468,
+        0.0002525488317959762
+      ],
+      "max_abs_scaled_nuisance": 0.0005215401158699785,
+      "max_abs_sky_jacobian": 0.09685621179755799
+    }
+  },
+  "gradient": "27 smooth columns, SimAll excluded from forces only. Relative norm of first six elements after scaling by input scales.",
+  "difference": "Second method minus first method, compared on the common rows in input order.",
+  "cpu_score": {
+    "count": 144,
+    "max_abs": [
+      5.6843418860808015e-12,
+      5.684341886080802e-14,
+      5.684341886080802e-14,
+      5.329070518200751e-15
+    ]
+  },
+  "failed_launch": {
+    "name": "modax dual_16",
+    "message": "jax.errors.JaxRuntimeError: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 5.69GiB.",
+    "layout": {
+      "prepare_s": 50.718911746999765,
+      "xla_bytes": {
+        "argument_size_in_bytes": 433763840,
+        "output_size_in_bytes": 1600204824,
+        "temp_size_in_bytes": 6114300024,
+        "alias_size_in_bytes": 0
+      }
+    }
+  }
+}
