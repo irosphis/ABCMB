@@ -119,7 +119,43 @@ def read(folder):
     return report, arrays
 
 
-def report_pair(reference, cuda, modax):
+def add_bands(data, names, indices, x, skies, terms, comparisons):
+    """Decompose matched shifts while keeping the original importance weights."""
+    import jax
+    from reference.spectral_shift import attribute
+    from target import build_target
+
+    if jax.default_backend() != "cpu" or not jax.config.x64_enabled:
+        raise RuntimeError("Run with a separate x64 CPU process")
+    nuisance = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
+    order, _, _, score, _ = build_target(data, nuisance)
+    if names != order:
+        raise ValueError("Target parameter order changed")
+    rounds, count, nparams = x.shape
+    if len(indices) != rounds or nparams != len(names):
+        raise ValueError("Expected original round and chain axes")
+    points = x.reshape(-1, nparams)
+    for key, stats in comparisons.items():
+        left, right = key.split("_to_")
+        delta = (terms[right] - terms[left]).reshape(-1, 3)
+        start = terms[left].sum(-1).ravel()
+        result = attribute(
+            names,
+            score,
+            np.repeat(indices, count),
+            np.tile(np.arange(count), rounds),
+            points,
+            skies[left].reshape(-1, 4, 2509),
+            skies[right].reshape(-1, 4, 2509),
+            delta,
+            start,
+        )
+        predicted = [stats["parameters"][name]["shift_in_sd"] for name in names[:6]]
+        np.testing.assert_allclose(result["sd_shift"], predicted, rtol=1.0e-6, atol=5.0e-8)
+        stats["bands"] = result
+
+
+def report_pair(reference, cuda, modax, bands_data=None):
     from .compare import spectra
 
     a, left = read(cuda)
@@ -142,11 +178,14 @@ def report_pair(reference, cuda, modax):
         np.testing.assert_array_equal(left[key], right[key])
     np.testing.assert_allclose(left["parts"][..., 3], right["parts"][..., 3], rtol=0, atol=1.0e-10)
     records = []
+    ref_skies = []
     for i, index in enumerate(a["rounds"]):
         if index != config["first"] + i * config["stride"]:
             raise ValueError("Mismatched reference positions")
         with np.load(reference / f"row_{index:06d}.npz", allow_pickle=False) as f:
             records.append((f["x"], f["abcmb"][:, :3], f["cobaya"][:, :3]))
+            if bands_data is not None:
+                ref_skies.append(f["c"])
     x, stored, cpu = (np.stack(q) for q in zip(*records, strict=True))
     np.testing.assert_array_equal(x, left["x"].reshape(x.shape))
     np.testing.assert_array_equal(stored, left["recorded"].reshape(stored.shape))
@@ -160,6 +199,9 @@ def report_pair(reference, cuda, modax):
         f"{u}_to_{v}": contrast(x, terms[u], terms[v], a["names"])
         for u, v in [("replay", "modax"), ("replay", "CLASS"), ("modax", "CLASS")]
     }
+    if bands_data is not None:
+        skies = dict(replay=left["c"], modax=right["c"], CLASS=np.stack(ref_skies))
+        add_bands(bands_data, a["names"], a["rounds"], x, skies, terms, comparisons)
     costs = {}
     for source in (a, b):
         stats = source["series"][2:]
@@ -205,10 +247,11 @@ if __name__ == "__main__":
     analyze.add_argument("cuda", type=Path)
     analyze.add_argument("modax", type=Path)
     analyze.add_argument("output", type=Path)
+    analyze.add_argument("--bands-data", type=Path, help="Planck directory for Plik band shifts")
     args = parser.parse_args()
     if args.action == "run":
         run(args.positions, args.data, args.output, args.backend, args.batch, args.reader)
     else:
-        study = report_pair(args.reference, args.cuda, args.modax)
+        study = report_pair(args.reference, args.cuda, args.modax, args.bands_data)
         args.output.write_text(json.dumps(study, indent=2, allow_nan=False) + "\n")
         print(study["timings"])

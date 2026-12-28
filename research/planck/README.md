@@ -1,5 +1,10 @@
 # ABCMB and Planck in a compiled Metropolis loop
 
+For the current GPU work, start with the [ABCMB, modax and Enzyme study](hmc/modax_pe/README.md)
+and [comparison to CLASS](hmc/reference/README.md). The five-round Metropolis
+example below is an earlier integration test. The [four-chain CUDA analysis](hmc/reference/MIXED.md)
+uses full Planck 2018 TTTEEE, Commander and SimAll with 27 sampled parameters.
+
 [Results](RESULTS.md) · [Equations and methodology](METHODS.md) · [Measured values](measurements.json) · [Multipole Schur experiment](schur/README.md) · [Gradient sampling](hmc/README.md) · [Sparse gradients at 2, 4 and 8 chains](hmc/grid/README.md) · [Cyclic reduction and grid accuracy](hmc/stage/README.md)
 
 The [indexed history experiment](hmc/history/README.md) traces the cost of saving perturbation derivatives and compares two implementations on the same T4. It builds on the earlier [implicit differentiation method](hmc/IMPLICIT.md) and [paired L4 measurements](hmc/implicit/RESULTS.md).

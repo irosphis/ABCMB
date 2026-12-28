@@ -1,5 +1,7 @@
 # Forward-mode ABCMB and force-corrected Planck HMC
 
+[ABCMB with modax and Enzyme](modax_pe/README.md) · [Direct gradients inside BlackJAX](modax_pe/DIRECT.md) · [Four-chain Planck posterior](reference/MIXED.md) · [Independent CLASS checks](reference/README.md)
+
 [ABCMB and DISCO performance study](PERFORMANCE.md) · [Single-factor T4 result](forward/CHORD.md) · [Four-source tests](operator/FEEDBACK.md) · [Fused CUDA trajectory](operator/TRAJECTORY.md)
 
 [Method and equations](METHOD.md) · [Measured results](RESULTS.md) · [Implicit stage sensitivities](IMPLICIT.md) · [L4 comparison](implicit/RESULTS.md) · [Indexed saves and T4 measurements](history/README.md) · [Sparse and dense grids on a T4](grid/README.md) · [Cyclic reduction and grid accuracy](stage/README.md) · [Selective saves and step counts](moments/README.md) · [Linear precision](precision/README.md) · [Matched DISCO forward reference](forward/README.md) · [Shared stage factorizations](shared/README.md) · [Reusable projection](projection/README.md) · [Active perturbation equations](operator/README.md)

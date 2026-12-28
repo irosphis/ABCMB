@@ -62,7 +62,8 @@ python "$HMC/forward/recompute.py" collect "$REFERENCE" positions.npz
 )
 cp gpu_samples.csv out/
 export JAX_PLATFORMS=cpu JAX_ENABLE_X64=true
-python -m modax_pe.paired compare "$REFERENCE" out/pairedcuda out/pairedmodax paired.json
+python -m modax_pe.paired compare "$REFERENCE" out/pairedcuda out/pairedmodax paired.json \
+    --bands-data "$DATA"
 python "$HMC/reference/diagnose.py" --gpu out/ensemble --out diagnostics
 python "$HMC/reference/replay_tangent.py" --data "$DATA" --gpu out/ensemble --out replay.json
 python "$HMC/reference/contours.py" diagnostics/gpu --out modax-Planck
@@ -96,6 +97,15 @@ One HMC round advances all eight chains by one transition. Time per
 round includes one batched direct score, five cheap proposal steps,
 the correction and a foreground update. The separate timing at the
 384 retained positions excludes the proposal and foreground transition.
+The optional `--bands-data` argument requires a CPU JAX process and
+the Planck data. It decomposes the matched mean shifts using the
+[Plik midpoint identity](../reference/spectral_shift.py). Each pair
+uses the same original chain weights. The log likelihood difference
+is split into multipole bands with separate Commander and raw SimAll
+changes. Integrating weighted covariances over the path must recover the
+independently computed total shift. A particular spectral band can
+identify where a difference matters without identifying its physical cause.
+
 The matched point comparison excludes two initial synchronized calls
 per backend from timing but retains **all** scores for accuracy. Report
 the session wall clock, startup and pilot cost separately.

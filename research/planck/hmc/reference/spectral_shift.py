@@ -177,6 +177,25 @@ def evaluate(data, folder, audit, replay, optimized=False, origin=None):
         folder, audit, replay, optimized, origin, changes
     )
     print("Matched", len(points), "positions", flush=True)
+    report = attribute(names, score, rounds, chains, points, direct, ref, values, start)
+    report.update(
+        selection="accepted audit subset" if audit else "all paired positions",
+        source="optimized" if optimized else "original",
+        destination="CLASS",
+    )
+    if changes:
+        report["replay_changes"] = summarize_changes(changes)
+    print(report["selection"], report["sd_shift"], report["max_closure"], flush=True)
+    return report
+
+
+def attribute(names, score, rounds, chains, points, direct, ref, values, start):
+    """Resolve a paired log likelihood difference into multipole bands.
+
+    The log weight at the start of the path is relative to the posterior
+    that supplied the physical positions. Both endpoint scores must use
+    exactly those positions, including foreground and calibration values.
+    """
     labels, terms, delta = partition(points, direct, ref, values, score)
     shifts = path_shifts(points[:, :6], terms, start)
     totals = path_shifts(points[:, :6], values, start)
@@ -187,10 +206,7 @@ def evaluate(data, folder, audit, replay, optimized=False, origin=None):
         by_channel[name] = shifts[:, idx].sum(-1).tolist()
     start_weights = np.exp(start - start.max())
     start_weights /= start_weights.sum()
-    report = {
-        "selection": "accepted audit subset" if audit else "all paired positions",
-        "source": "optimized" if optimized else "original",
-        "destination": "CLASS",
+    return {
         "positions": len(points),
         "max_initial_change": float(abs(start).max()),
         "initial_kish_fraction": float(1.0 / (len(start) * np.dot(start_weights, start_weights))),
@@ -207,10 +223,6 @@ def evaluate(data, folder, audit, replay, optimized=False, origin=None):
         "max_abs_Dl": np.max(abs(delta), axis=(0, 2)).tolist(),
         "max_closure": float(np.max(abs(terms.sum(1) - values.sum(1)))),
     }
-    if changes:
-        report["replay_changes"] = summarize_changes(changes)
-    print(report["selection"], report["sd_shift"], report["max_closure"], flush=True)
-    return report
 
 
 if __name__ == "__main__":
