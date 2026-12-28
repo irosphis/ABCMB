@@ -222,7 +222,38 @@ a two-row modax launch with 32 threads per block contains 13 blocks. Driver
 queries record its launch geometry, per-thread registers and local bytes,
 and a theoretical maximum number of resident blocks per multiprocessor.
 These are structural limits. Actual utilization and peak device memory
-must be read from hardware telemetry.
+require separate evidence. The board's busy fraction does not measure
+warp occupancy.
+
+### Fitting joint histories in device memory
+
+In the original capped run on a 15 GiB T4 at revision `f40761da`,
+the eight-row four-direction solve failed at 18:19:34 UTC on
+2026-12-28. The JAX BFC allocator could not reserve 5,317,555,968
+bytes in one allocation. The two-row benchmark, the one-row and
+four-row joint runs and the eight-row primal run had already succeeded.
+A failure to reserve one buffer does not by itself measure the live
+working set or prove fragmentation.
+
+With `--scan-large` the eight-row joint measurement first compiles the
+unrolled layout for a static allocation estimate, without executing it.
+It then compiles and executes the same four physical intervals inside
+a scan. A switch selects a statically specialized branch because the
+RHS uses Python conditionals on the physical regime and the optional
+reduced late hierarchy has different dimensions. Only the endpoint
+state, accumulated observables, count and validity flags are carried
+between phases. Per-phase work counters are stacked separately. This
+ordering permits scratch reuse. All cosmologies and modes still advance
+together within each phase. There is no subdivision of the batch or
+discarded time interval.
+
+The report includes XLA buffer estimates for both layouts and records
+runtime memory independently. The comparison checks the overlapping
+two physical rows and their per-mode counters. The flag has no effect
+on the smaller controls or any forward-only timings. If the eight-row
+execution still exhausts device memory, the sweep records a failure
+in `scaling.stop` and leaves that measurement absent.
+
 ## Parallelism in the physical directions
 
 There are three different decisions in a derivative calculation.

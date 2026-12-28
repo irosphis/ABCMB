@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-
 from reference.cost import telemetry
 
 from .measure import SCALES
@@ -133,6 +132,29 @@ def read(folder, name):
     return files
 
 
+def completion(root, name, report):
+    """Distinguish the primary benchmark from an interrupted optional sweep."""
+    files = [root.parent / k / f"{name}.exit" for k in ("", "run", "runtime")]
+    codes = {int(f.read_text()) for f in files if f.is_file()}
+    if len(codes) > 1:
+        raise ValueError(f"Conflicting process exits for {name}")
+    code = next(iter(codes), None)
+    missing = []
+    if "scaling" in report:
+        missing = [
+            f"{kind}_{n}"
+            for n in (1, 4, 8)
+            for kind in ("value", "dual")
+            if f"{kind}_{n}" not in report["scaling"]
+        ]
+    return dict(
+        completed="end" in report and code in (None, 0) and not missing,
+        primary_finished="end" in report,
+        exit_code=code,
+        missing_batch_calls=missing,
+    )
+
+
 def audit(root):
     folder = root / "score"
     meta = json.loads((folder / "summary.json").read_text())
@@ -171,7 +193,7 @@ def audit(root):
             "measurements": series,
             "kernels": d.get("kernel"),
             "jax": d["jax"],
-            "completed": "end" in d,
+            **completion(root, name, d),
             "output_labels": sorted(files),
             "options": d.get("options", d.get("evolution", d.get("settings"))),
         }
@@ -187,6 +209,8 @@ def audit(root):
         for key in ("reverse", "move_boundaries", "move_saves"):
             if key in d:
                 record[key] = d[key]
+        if "phase_storage" in d:
+            record["phase_storage"] = d["phase_storage"]
         if "scaling" in d:
             sizes = record["scaling"] = {}
             for key, v in d["scaling"].items():

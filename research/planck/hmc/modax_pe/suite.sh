@@ -64,7 +64,7 @@ if ! test -s out/modax/dual.npz; then
 fi
 native upstream 2100
 if (( SECONDS < 8600 )); then
-    mcmd capped 2650 0.03 --compact --scale-time 2560 "${layout[@]}"
+    mcmd capped 2650 0.03 --compact --scan-large --scale-time 2560 "${layout[@]}"
 fi
 if (( SECONDS < 9900 )); then
     native diffrax 1700 --no-fd --warm 2

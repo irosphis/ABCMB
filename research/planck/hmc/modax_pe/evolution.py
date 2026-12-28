@@ -2,7 +2,9 @@
 
 import itertools
 from dataclasses import dataclass
+from functools import partial
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -18,6 +20,7 @@ class Options:
     aligned: bool = True
     compact: bool = False
     drop_frozen: bool = False
+    scan_phases: bool = False
     max_directions_per_thread: int | None = None
     stage_loop: bool = False
     fused: bool = True
@@ -36,6 +39,29 @@ class Options:
             raise ValueError("Fused stages require an unrolled primal")
         if self.lu not in ("fp64", "fp32") or self.max_steps < 1:
             raise ValueError("Check factor precision and step budget")
+
+
+def _phases(step, state, count, scan):
+    """Serialize phase scratch while keeping the physical regime static.
+
+    The RHS contains Python branches for each physical regime. Give XLA
+    the same four specialized calls inside a switch and carry the small
+    terminal state and the accumulated observables in a loop. The large
+    temporary history returned by a solver never crosses a loop boundary.
+    """
+    if scan:
+        branches = tuple(partial(step, i) for i in range(count))
+
+        def advance(carry, index):
+            return jax.lax.switch(index, branches, carry)
+
+        end, work = jax.lax.scan(advance, state, jnp.arange(count, dtype=jnp.int32))
+        return end, jnp.moveaxis(work, 0, -2)
+    trials = []
+    for i in range(count):
+        state, work = step(i, state)
+        trials.append(work)
+    return state, jnp.stack(trials, -2)
 
 
 def solve(waves, batch, options=Options()):
@@ -94,8 +120,11 @@ def solve(waves, batch, options=Options()):
         u = events.sample(tab, saves[0], opts.rate) if cols > 1 else None
         total = jnp.zeros((cols, batch, k.size, saves.shape[-1], len(KEEP)), y.dtype)
         count = jnp.zeros_like(start[0], dtype=jnp.int32)
-        trials = []
-        for phase, (left, right) in enumerate(itertools.pairwise(times)):
+        intervals = tuple(itertools.pairwise(times))
+
+        def step(phase, state):
+            y, total, count, valid = state
+            left, right = intervals[phase]
             # Zero-length late intervals are no-ops for modes below threshold.
             # Padding repeats endpoints. The reader consumes all save indices
             # inside each accepted step and returns the endpoint independently.
@@ -127,7 +156,6 @@ def solve(waves, batch, options=Options()):
                 max_steps=opts.max_steps,
             )
             y = events.translate(after, k, right, tab, opts.rate, phase, 1.0)
-            trials.append(work)
             valid &= (work[..., 2] < opts.max_steps) & jnp.all(jnp.isfinite(y), axis=(0, 3))
             active = (hi > lo) & (saved >= lo) & ((saved < hi) | (hi == 0.0))
             count += jnp.sum(active, axis=-1, dtype=jnp.int32)
@@ -139,7 +167,11 @@ def solve(waves, batch, options=Options()):
                 phase,
             )
             total += jnp.where(active[None, ..., None], moving, 0.0)
-        work = jnp.stack(trials, -2)
+            return (y, total, count, valid), work
+
+        (_, total, count, valid), work = _phases(
+            step, (y, total, count, valid), len(intervals), opts.scan_phases
+        )
         accepted = jnp.sum(work[..., 0], -1, dtype=jnp.int32)
         rejected = jnp.sum(work[..., 1], -1, dtype=jnp.int32)
         valid &= (count == saves.shape[-1]) & jnp.isfinite(total).all(axis=(0, 3, 4))

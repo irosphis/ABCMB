@@ -11,7 +11,7 @@ width() {
     local key=$1 directions=$2 budget=$3
     shift 3
     run "$key" "$budget" python -m modax_pe.benchmark_modax "out/$key" scratch --name "$key" \
-        --expect-ceiling 0.03 --compact --max-directions-per-thread "$directions" "$@"
+        --expect-ceiling 0.03 --compact --scan-large --max-directions-per-thread "$directions" "$@"
 }
 
 # No change in early or late equation count for the three width controls.

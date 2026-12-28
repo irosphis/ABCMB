@@ -113,3 +113,19 @@ def test_warp_padding_and_empty_intervals():
     assert report["max_fraction_sms_with_block"] == 0.05
     with pytest.raises(ValueError, match="geometry"):
         summarize(work, stats, dict(launch, copies_per_mode=1))
+
+
+def test_incomplete_large_batch_survives_as_a_partial_result(tmp_path):
+    from .compare import completion
+
+    record = dict(
+        end=1.0, scaling={f"{mode}_{b}": {} for b in (1, 4, 8) for mode in ("value", "dual")}
+    )
+    out = tmp_path / "out"
+    assert completion(out, "modax", record)["completed"]
+    del record["scaling"]["dual_8"]
+    assert completion(out, "modax", record)["missing_batch_calls"] == ["dual_8"]
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "modax.exit").write_text("1\n")
+    result = completion(out, "modax", record)
+    assert result["primary_finished"] and not result["completed"] and result["exit_code"] == 1

@@ -4,7 +4,6 @@ import time
 
 import jax
 import numpy as np
-
 from forward.common import fixture
 
 from .measure import FIELDS, digest, save, snapshot, timed
@@ -51,7 +50,23 @@ def batch(folder, waves, dual, count):
     return rows, jax.block_until_ready(jax.device_put(values))
 
 
-def sweep(out, folder, report, waves, bind, *, deadline):
+def executable(fn, data):
+    """Compile without allocating a live history. Record XLA's buffer estimates."""
+    begin = time.perf_counter()
+    program = fn.lower(*data).compile()
+    elapsed = time.perf_counter() - begin
+    memory = program.memory_analysis()
+    fields = (
+        "argument_size_in_bytes",
+        "output_size_in_bytes",
+        "temp_size_in_bytes",
+        "alias_size_in_bytes",
+    )
+    stats = None if memory is None else {s: int(getattr(memory, s)) for s in fields}
+    return program, dict(prepare_s=elapsed, xla_bytes=stats)
+
+
+def sweep(out, folder, report, waves, bind, *, deadline, phase_scan=None):
     """Use one warmed binary per direction count, recompiling shape-specific XLA glue.
 
     Include the baseline two-row measurement in the primary report. New rows
@@ -81,7 +96,31 @@ def sweep(out, folder, report, waves, bind, *, deadline):
                 return
             rows, data = batch(folder, waves, dual, count)
             run = bind(dual, count)
-            output, stats = timed(run, data, 3)
+            scan = phase_scan is not None and dual and count == 8
+            if scan:
+                # The control exhausted a 15 GiB T4 at eight simultaneous joint
+                # solves. Do not execute that allocation again just to size it.
+                old, before = executable(run, data)
+                del old
+                run, after = executable(phase_scan(count), data)
+                report["phase_storage"] = dict(count=count, unrolled=before, scanned=after)
+                print("Phase storage", report["phase_storage"], flush=True)
+                snapshot(out, report)
+            try:
+                output, stats = timed(run, data, 3)
+            except jax.errors.JaxRuntimeError as exc:
+                if not scan or "RESOURCE_EXHAUSTED" not in str(exc):
+                    raise
+                # Preserve smaller valid measurements and explicitly mark this
+                # size as missing. No microbatch is counted as an eight-row call.
+                result["stop"] = f"dual_{count} failed: {str(exc).splitlines()[0]}"
+                snapshot(out, report)
+                print("Scaling", report["name"], result["stop"], flush=True)
+                return
+            stats["scan_phases"] = scan
+            if scan:
+                stats["first_execution_s"] = stats["first_s"]
+                stats["first_s"] += after["prepare_s"]
             h, status = output[:2]
             checks = np.asarray(status)
             if h.shape != (5 if dual else 1, count, 200, 500, 25):
@@ -104,8 +143,16 @@ def sweep(out, folder, report, waves, bind, *, deadline):
                 rejected=int(checks[..., 2].sum()),
                 common_relative_l2=(diff / np.maximum(norm, 1e-25)).tolist(),
                 common_max_abs=float(np.max(np.abs(got - ref))),
+                common_identical=bool(np.array_equal(got, ref)),
                 cosmologies_per_s=count / stats["median_s"],
             )
+            if scan:
+                with np.load(out / "dual.npz", allow_pickle=False) as control:
+                    stats["common_counter_mismatches"] = int(
+                        np.count_nonzero(np.any(checks[:n] != control["stats"][:n], axis=-1))
+                    )
+                if len(output) > 2:
+                    save(out, f"{label}_{count}_scanned", stats=checks, work=output[2])
             result[f"{label}_{count}"] = stats
             snapshot(out, report)
             print(

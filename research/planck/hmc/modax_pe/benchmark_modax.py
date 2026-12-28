@@ -146,7 +146,18 @@ def run(args):
         def bind(dual, count):
             return jax.jit(solve(waves, count, options))
 
-        sweep(out, args.cache, report, waves, bind, deadline=report["start"] + args.scale_time)
+        def serialized(count):
+            return jax.jit(solve(waves, count, replace(options, scan_phases=True)))
+
+        sweep(
+            out,
+            args.cache,
+            report,
+            waves,
+            bind,
+            deadline=report["start"] + args.scale_time,
+            phase_scan=serialized if args.scan_large else None,
+        )
 
 
 if __name__ == "__main__":
@@ -165,6 +176,7 @@ if __name__ == "__main__":
     p.add_argument("--no-fd", action="store_true")
     p.add_argument("--check-motion", action="store_true")
     p.add_argument("--scale-time", type=float, default=0.0)
+    p.add_argument("--scan-large", action="store_true", help="Bound phase scratch at 8 dual rows")
     p.add_argument("--reverse", action="store_true")
     p.add_argument("--max-steps", type=int, default=2048)
     p.add_argument("--tighten", type=float, default=1.0)
