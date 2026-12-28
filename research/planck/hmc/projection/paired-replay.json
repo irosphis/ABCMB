@@ -1,0 +1,72 @@
+{
+  "rows": [
+    {
+      "label": "hmc",
+      "i": 0,
+      "taken": [
+        false,
+        true
+      ],
+      "lowE_delta": [
+        0.09390179251948894,
+        0.02003402668066201
+      ],
+      "different_without_lowE": 1,
+      "max_abs_probability_change": 0.06386517114779244
+    },
+    {
+      "label": "hmc",
+      "i": 1,
+      "taken": [
+        true,
+        true
+      ],
+      "lowE_delta": [
+        -0.44184423236202974,
+        -0.6701814208126393
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.3687589073846473
+    },
+    {
+      "label": "native",
+      "i": 0,
+      "taken": [
+        false,
+        true
+      ],
+      "lowE_delta": [
+        0.09390179251948894,
+        0.02003402668066201
+      ],
+      "different_without_lowE": 1,
+      "max_abs_probability_change": 0.06384819801872033
+    },
+    {
+      "label": "native",
+      "i": 1,
+      "taken": [
+        true,
+        true
+      ],
+      "lowE_delta": [
+        -0.44184423236202974,
+        -0.6701814208126393
+      ],
+      "different_without_lowE": 0,
+      "max_abs_probability_change": 0.36816634744075244
+    }
+  ],
+  "max_abs_deviation": {
+    "x": 8.526512829121202e-14,
+    "log_jacobian": 4.263256414560601e-14,
+    "scaled_force": 4.813927034774679e-13,
+    "likelihood": 5.002220859751105e-12,
+    "grad": 9.869882688917642e-14,
+    "logp": 5.002220859751105e-12,
+    "momentum": 8.72635297355373e-14,
+    "z": 5.3734794391857577e-14,
+    "log_acceptance": 7.358558207215538e-12,
+    "accept_prob": 3.47544215628659e-12
+  }
+}

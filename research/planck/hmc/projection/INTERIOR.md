@@ -61,3 +61,50 @@ JAX_PLATFORMS=cuda,cpu python hmc/run_forces.py --data data --out paired \
     --interior-table float32 --paired-interior
 JAX_PLATFORMS=cpu python hmc/replay.py --data data --out paired --report paired-replay.json
 ```
+
+## Paired T4 pilot
+
+[Stage timings](paired.json) · [CPU replay](paired-replay.json) · [Analysis](paired.py)
+
+On the [pilot revision](https://github.com/irosphis/ABCMB/commit/489f67496b920d4a1d5f590387aeada32fe8f377)
+we alternated native and cached proposals in the order native,
+cached, cached, native. The two variants share the initial metric
+and random draws while updating their own states. Each round advances
+two chains by two Verlet steps. Both variants use the shared implicit
+solver, CPU background and the full Planck likelihood.
+
+| Time per round (s) | Native projection | Cached interior |
+|---|---:|---:|
+| First round | 55.62 | 48.70 |
+| Second round | 53.87 | 50.64 |
+| Mean | 54.74 | 49.67 |
+| Mean background | 7.14 | 7.22 |
+| Mean perturbations | 33.76 | 33.47 |
+| Mean projection and lensing | 12.43 | 8.16 |
+| Mean scoring and pullback | 0.028 | 0.028 |
+
+Measured time per round decreased by 9.3%. Of the 5.08 s mean
+difference, 4.26 s came from projection. The duration of a round
+also includes uninstrumented HMC operations. None of the synchronized
+gradient stages recompiled. With two rounds the exact ratio is
+uncertain, and the first native timing can include extra initial
+BlackJAX operations. The FP32 cache required 2,470.6 MiB, 7.16 s to
+build and 45.93 s for its first differentiated call including
+compilation. These are additional costs incurred before the pilot.
+Two rounds save substantially less time than the startup overhead.
+The cumulative JAX peak was 5,064 MiB. Sampling the whole device
+once per second gave a high of 9,491 MiB.
+
+Both variants rejected the first proposal of chain one and took
+the other three. The maximum paired acceptance probability difference
+was 0.000621. Replaying all eight decisions on the CPU with the stored
+spectra gives a maximum probability discrepancy below 3.5e-12. At the
+first common interior position the two differences in Planck score
+were -7.71e-5 and -5.87e-5. Later positions depend on the different
+kicks. Each final density and the associated force come from the
+native projection. The results do not determine long-run ESS, bias
+or convergence. Run the analysis from the parent of the paired output.
+
+```sh
+python hmc/projection/paired.py . --output paired.json
+```
