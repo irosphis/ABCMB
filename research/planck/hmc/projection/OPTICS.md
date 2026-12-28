@@ -121,3 +121,53 @@ the same projection can be selected by adding --local-radial float32
 --angle-fraction .125 --angle-precision float32 to
 [run_tangent.py](../TANGENT.md). A checkpoint requires the same
 configuration as the initial session.
+
+## T4 comparison using the same physical histories
+
+[Raw measurements](optics-t4.json) |
+[Benchmark protocol](../forward/WORKLOAD.md) |
+[Source revision](https://github.com/irosphis/ABCMB/commit/f989e20309a22fead257225b44469606b1504ca4)
+
+The full-support mixed projector used **0.180 s** per pair in the
+forward pass and **0.798 s** when returning all six spectrum derivatives.
+The native projector used 0.881 and 1.983 s. The largest change of
+full Planck log likelihood was 0.000279 across the ten test positions.
+The calculation used full Plik TTTEEE, Commander TT and the discrete
+SimAll EE table, without lensing reconstruction.
+
+The measurements use a Tesla T4, 15,360 MiB, driver 580.82.07 and
+JAX 0.8.1. The solver prepared its model in 109.38 s. Every method
+uses the same descending-order Kvaerno5 histories within a pass.
+The differentiated pass propagates four history directions and two
+primordial directions. Medians below use four warm pairs after the
+first pair. The measured interval includes source formation, the radial
+integral, the angular and lensing calculation and synchronization.
+The peak JAX allocation for all of the alternatives was 4,529 MiB.
+
+| Projector | Forward first / warm (s) | With derivatives first / warm (s) | Max absolute log likelihood shift | Smooth force RMS change |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 3.689 / 0.881 | 7.634 / 1.983 | 0 | 0 |
+| Local FP64 | 9.965 / 0.435 | 27.578 / 1.543 | 1.24e-8 | <1e-6 |
+| Local FP32 | 6.348 / 0.249 | 18.486 / 1.367 | 2.30e-6 | 0.000001 |
+| Angular correction | 8.242 / 0.882 | 20.373 / 2.036 | 4.82e-6 | 0.000004 |
+| Angular correction, 1/8 | 6.471 / 0.820 | 18.610 / 1.481 | 0.000242 | 0.000003 |
+| Mixed, 1/8 | 7.063 / 0.180 | 18.153 / 0.798 | 0.000279 | 0.000005 |
+| Mixed, 1/16 | 5.618 / 0.177 | 16.916 / 0.791 | 0.00124 | 0.000034 |
+| Mixed, 1/8, extended support | 8.897 / 0.137 | 18.774 / 0.656 | 0.00648 | 0.009009 |
+| Mixed, 1/8, compact support | 7.659 / 0.124 | 17.483 / 0.614 | 0.11662 | 0.173507 |
+
+The force statistic is the RMS difference from the native smooth
+log posterior gradient over the six scaled coordinates and ten skies.
+It omits SimAll. The forward likelihood shifts include SimAll, which
+did not change bins here. The two passes use different compiled
+background paths. Their small primal differences are recorded separately
+in the JSON. Agreement of gradients across variants alone cannot
+establish their accuracy against independent finite differences.
+
+The shorter windows affect temperature most. The maximum change in
+temperature band power in microkelvin squared rose from 0.00103 at
+full support to 0.0128 and 0.424 for the two windows. Relative to
+the full-support mixed calculation the extended window saved 42 ms
+per forward pair and changed the force much more than lowering
+the precision of the angular sums. Full support is the conservative
+choice when comparing inference results.
