@@ -92,3 +92,42 @@ Only the latter measures the actual acceptance probabilities.
 These are conditional jumps from selected starts. The diagnostic
 for posterior efficiency remains effective samples per wall second
 over independent chains.
+
+## Matched direct proposals on a Tesla T4
+
+[Paired measurements](amplitude-t4.json) | [Analysis script](compare_amplitude.py) |
+[Direct solver revision](https://github.com/irosphis/ABCMB/commit/f989e20309a22fead257225b44469606b1504ca4)
+
+The change of coordinates increased the expected squared optical-depth
+jump in both selected tails. Its effect was less clear in the sample
+drawn without a restriction on optical depth. This test motivates a
+full-chain comparison. The numbers do not estimate the effective
+sample rate of either sampler.
+
+Every group has 64 independent draws with replacement from a fixed
+pilot archive. There were 256 starts, 512 proposals and 768 fresh
+direct forward solves. The two proposals used the same starting state
+and momentum. Each score includes the unmodified lowE likelihood and
+both acceptance ratios use their own Jacobian and kinetic terms.
+The probabilities in the table are means over the conditional MH
+probabilities. The jump columns include that probability as a weight.
+
+| Start | Unique pilot rows | P, logit | P, shear | Tau jump, logit | Tau jump, shear | Paired difference ± SE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low tau | 39 | 0.881 | 0.930 | 7.15 | 23.48 | +16.34 ± 4.30 |
+| Middle | 60 | 0.940 | 0.945 | 7.54 | 9.29 | +1.75 ± 0.87 |
+| High tau | 41 | 0.973 | 0.972 | 31.35 | 51.78 | +20.42 ± 5.85 |
+| Unrestricted | 64 | 0.927 | 0.936 | 11.20 | 13.15 | +1.94 ± 1.98 |
+
+The standard error is the sample standard deviation of the 64 matched
+differences divided by eight. It conditions on the original archive
+and excludes uncertainty from fitting the pilot and from the finite
+initial chains. The corresponding low and high tail changes for
+log amplitude were +10.81 ± 4.12 and +23.03 ± 5.88. Selection by tau
+and overlap between groups preclude combining the rows as one chain.
+
+The direct part used JAX 0.8.1 and 192 width-four batches. Initial
+model setup took 106.49 s. Median warm stage times were 0.455 s for
+the background, 1.657 s for perturbations and 1.696 s for projection.
+This test used the original FP64 evaluation path. The timing excludes
+generation of the paired trial positions on the CPU.

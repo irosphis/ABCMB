@@ -106,10 +106,24 @@ def report(source, results, scale):
             raise ValueError("Incomplete direct run")
         stats = dict(size=len(parts), unique=[len(np.unique(x)) for x in f["ids"].T],
                      groups=["tau < .039", ".048 < tau < .059", "tau > .070", "uniform rows"])
+        paired = []
+        if not np.isfinite(parts).all():
+            raise ValueError("Nonfinite endpoint evaluation")
         for i, method in enumerate(("logit", "amplitude"), 1):
             delta = (parts[:, i]-parts[:, 0]).sum(-1)+f[method+"_add"]
             stats[method] = {k: summarize(f[method], f["x"], d, scale)
                              for k, d in (("local", f[method+"_local"]), ("direct", delta))}
+            probability = np.exp(np.minimum(delta, 0.))
+            jump = probability[..., None]*((f[method]-f["x"])/scale)**2
+            paired.append(np.stack((probability, jump[..., 3], jump[..., 4])))
+        stats["paired"] = {}
+        for key, diff in zip(("probability", "tau", "log_amplitude"),
+                             paired[1]-paired[0], strict=True):
+            change = stats["paired"][key] = dict(
+                mean=diff.mean(0).tolist(), median=np.median(diff, axis=0).tolist(),
+                positive=(diff > 0.).sum(0).tolist())
+            if len(parts) > 1:
+                change["conditional_se"] = (diff.std(0, ddof=1)/np.sqrt(len(parts))).tolist()
         return stats
 
 
