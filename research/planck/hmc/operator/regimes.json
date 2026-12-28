@@ -1,0 +1,40 @@
+{
+  "attempts": 220379,
+  "rejected": 22139,
+  "accepted": 198240,
+  "stage_times": [
+    0.52,
+    1.230333209967908,
+    0.8957659843500759,
+    0.43639360985864756,
+    1.0,
+    1.0
+  ],
+  "implicit_stages": 1189440,
+  "regimes": {
+    "0": {
+      "rows": 100,
+      "stages": 623172
+    },
+    "1": {
+      "rows": 85,
+      "stages": 34752
+    },
+    "3": {
+      "rows": 34,
+      "stages": 340845
+    },
+    "7": {
+      "rows": 7,
+      "stages": 190671
+    }
+  },
+  "changed_within_step": 202,
+  "mean_active": 65.74064013317191,
+  "mean_inactive": 37.25935986682809,
+  "row_fraction": 0.6382586420696301,
+  "step_count_changes": 0,
+  "rejection_count_changes": 0,
+  "device": "cpu",
+  "jax": "0.8.1"
+}

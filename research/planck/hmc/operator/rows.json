@@ -1,0 +1,56 @@
+{
+  "times": [
+    -11.0,
+    -9.0,
+    -8.0,
+    -7.2,
+    -7.0,
+    -6.8,
+    -6.0,
+    -5.0,
+    -4.0,
+    -2.0,
+    -0.1
+  ],
+  "gamma_dt": 0.00026000000000000003,
+  "k_count": 200,
+  "cosmologies": 2,
+  "by_code": {
+    "0": {
+      "rows": 100,
+      "matrices": 2794,
+      "max_nonzero": 363,
+      "max_solution_error": 1.17920291725525e-13,
+      "max_backward_error": 3.1334483126150124e-16,
+      "max_omission_error": 30.838458086276447,
+      "jax_solution_error": 1.945845474976159e-14
+    },
+    "3": {
+      "rows": 34,
+      "matrices": 1012,
+      "max_nonzero": 192,
+      "max_solution_error": 6.470112157089453e-16,
+      "max_backward_error": 2.1174870740852105e-16,
+      "max_omission_error": 0.10164121722793036,
+      "jax_solution_error": 1.6982966082466028e-16
+    },
+    "1": {
+      "rows": 85,
+      "matrices": 18,
+      "max_nonzero": 327,
+      "max_solution_error": 3.9299426884162084e-16,
+      "max_backward_error": 1.4281188018651921e-16,
+      "max_omission_error": 6.672938490742598e-05,
+      "jax_solution_error": 1.8990978441494627e-16
+    },
+    "7": {
+      "rows": 7,
+      "matrices": 576,
+      "max_nonzero": 73,
+      "max_solution_error": 1.0185827482130324e-14,
+      "max_backward_error": 1.2029095952056084e-16,
+      "max_omission_error": 0.08449409344362539,
+      "jax_solution_error": 1.7208438962289094e-16
+    }
+  }
+}
