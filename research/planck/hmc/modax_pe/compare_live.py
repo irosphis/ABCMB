@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from reference.cost import telemetry
 
-from .compare import completion, live
+from .compare import completion, live, summary
 from .diffrax_control import UPSTREAM
 from .measure import SCALES, inputs
 
@@ -22,6 +22,47 @@ SHARED = (
     "scales",
     "wave_sha256",
 )
+
+
+def restart(root, samples, backend):
+    """Compare a second process with access to the first process's caches."""
+    folders = [root / (key + backend) for key in ("live", "reopen")]
+    cold, warm = [json.loads((f / "summary.json").read_text()) for f in folders]
+    for field in (*SHARED, "options", "backend", "kernel"):
+        if cold.get(field) != warm.get(field):
+            raise ValueError(f"Different {field} on restart")
+    name = folders[1].name
+    status = completion(root, name, warm)
+    if (
+        warm["name"] != name
+        or not status["completed"]
+        or status["exit_code"] != 0
+        or warm["start"] < cold["end"]
+        or warm["pid"] == cold["pid"]
+    ):
+        raise ValueError(f"Invalid restart {name}")
+    result = {}
+    for label, data in (("initial", cold), ("restart", warm)):
+        result[label] = {
+            "setup_s": data["setup_s"],
+            "prepare_background_s": data["prepare_background_s"],
+            "cache_start": data["cache_start"],
+            "cache_end": data["cache_end"],
+            "elapsed_s": data["end"] - data["start"],
+            "calls": {
+                key: summary(dict(call, evolution=call["total"]), samples)
+                for key, call in data["calls"].items()
+            },
+        }
+    delta = result["max_abs_change"] = {}
+    for key in ("native_value", "native_dual"):
+        path, other = (f / (key + ".npz") for f in folders)
+        with np.load(path, allow_pickle=False) as a, np.load(other, allow_pickle=False) as b:
+            if set(a.files) != set(b.files):
+                raise ValueError("Changed outputs on restart")
+            np.testing.assert_array_equal(a["rows"], b["rows"])
+            delta[key] = {k: float(np.max(abs(a[k] - b[k]))) for k in a.files}
+    return result
 
 
 def audit(root):
@@ -78,8 +119,12 @@ def audit(root):
     measured = live(root, samples, np.array(shared["scales"]), {})
     if len(measured["pairs"]) != 6:
         raise ValueError("Incomplete live comparison")
+    restarts = {}
+    if any(root.glob("reopen*/summary.json")):
+        restarts = {method: restart(root, samples, method) for method in ("cuda", "modax")}
     return dict(
         **shared,
+        restarts=restarts,
         batch=2,
         spectrum_order=["TT", "EE", "BB", "TE"],
         sky_units="D_l in microkelvin squared",

@@ -220,7 +220,8 @@ def test_probe_before_tracing(monkeypatch, fixed):
     assert ("probe_s" in report) == fixed
 
 
-def test_live_suite_matches_clocks_and_separates_caches(tmp_path):
+@pytest.mark.parametrize("mode", ["", "restart"])
+def test_live_suite_matches_clocks_and_separates_caches(tmp_path, mode):
     script = """
 set -eu
 root=$PWD
@@ -238,7 +239,9 @@ run() {
 source "$1"
 """
     suite = Path(__file__).with_name("live.sh").resolve()
-    subprocess.run(["bash", "-c", script, "test", str(suite)], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["bash", "-c", script, "test", str(suite), "", "", mode], cwd=tmp_path, check=True
+    )
     paths = set()
     for name in ("cuda", "modax", "upstream", "diffrax"):
         args = (tmp_path / f"live{name}.args").read_text().split()
@@ -248,3 +251,8 @@ source "$1"
         assert args[args.index("--warm") + 1] == "3"
         paths.add((tmp_path / f"live{name}.path").read_text())
     assert len(paths) == 4
+    for name in ("cuda", "modax", "upstream", "diffrax"):
+        again = tmp_path / f"reopen{name}.path"
+        assert again.is_file() == (mode == "restart" and name in ("cuda", "modax"))
+        if again.is_file():
+            assert again.read_text() == (tmp_path / f"live{name}.path").read_text()

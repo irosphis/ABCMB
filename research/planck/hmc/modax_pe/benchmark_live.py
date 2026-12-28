@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -66,12 +67,23 @@ def upstream_compute(solver, source, chunk, method, z, report):
     return compute
 
 
+def caches():
+    """Record sizes of the two designated disk caches, excluding model data."""
+    result = {}
+    for key in ("NUMBA_CACHE_DIR", "JAX_COMPILATION_CACHE_DIR"):
+        if path := os.getenv(key):
+            files = [p.stat().st_size for p in Path(path).rglob("*") if p.is_file()]
+            result[key] = dict(files=len(files), bytes=sum(files))
+    return result
+
+
 def benchmark(args):
     """Keep the original host/device boundaries for both implementations."""
     modax.set_precision("double")
     report = begin(
         args.out, args.name, ["modax-solvers", "numba-enzyme-cuda", "diffrax", "equinox"]
     )
+    report["cache_start"] = caches()
     rows = jax.device_put(next(inputs())[1])
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     order, _, scale, score, _ = build_target(args.data, spec)
@@ -187,6 +199,7 @@ def benchmark(args):
             )
             del values, result, parts, c, grad, gx, gc, jac
     report["end"] = time.time()
+    report["cache_end"] = caches()
     snapshot(args.out, report)
 
 

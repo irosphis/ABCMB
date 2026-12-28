@@ -405,7 +405,11 @@ skips the probe. All four processes prepare the same forward background
 once. The recorded setup, background preparation and probe times are
 separate from the first timed call. The output folder must also include
 the board trace `gpu_samples.csv`. Keep the sibling exit files for the
-audit.
+audit. Set a fourth argument `restart` to repeat the CUDA and modax
+runs in fresh processes with their respective disk caches available.
+The restart comparison reports the resident cache sizes, times and
+numerical changes. It does not assign the timing change to one cache.
+The protocol preserves normal OS caching and GPU driver state.
 
 ```bash
 bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" live
