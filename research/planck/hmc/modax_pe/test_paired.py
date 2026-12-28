@@ -5,7 +5,25 @@ import json
 import numpy as np
 import pytest
 
-from .paired import positions, read
+from .paired import check_control, positions, read
+
+
+def test_baseline_and_alternative_differ_in_one_setting():
+    opts = dict(compact=True, lu="fp64", max_steps=2048)
+    base = dict(variant="compact", options=opts, kernel=dict(max_step=0.03))
+    left = dict(name="modax", evolution=base, ode_precision="double")
+    single = dict(base, options=dict(opts, lu="fp32"))
+    full = dict(base, variant="full", options=dict(opts, compact=False))
+    check_control(left, dict(left, evolution=single, ode_precision="single"))
+    check_control(left, dict(left, evolution=full))
+    with pytest.raises(ValueError, match="either"):
+        check_control(left, dict(left, evolution=full, ode_precision="single"))
+    with pytest.raises(ValueError, match="Unmatched"):
+        check_control(left, dict(left, evolution=dict(full, kernel=dict(max_step=None))))
+    with pytest.raises(ValueError, match="Unmatched"):
+        check_control(left, dict(left, ode_precision="single"))
+    with pytest.raises(ValueError, match="baseline"):
+        check_control(dict(left, name="cuda"), dict(left, evolution=full))
 
 
 def test_distinct_input_order_and_validation(tmp_path):

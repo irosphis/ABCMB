@@ -29,7 +29,7 @@ def positions(path, dimension, batch):
     return rounds, x.reshape(-1, batch, dimension), recorded.reshape(-1, batch, 3)
 
 
-def run(path, data, folder, backend, batch, reader="compact"):
+def run(path, data, folder, backend, batch, reader="compact", precision="double"):
     import jax
     import jax.numpy as jnp
     import modax
@@ -41,7 +41,9 @@ def run(path, data, folder, backend, batch, reader="compact"):
     from .live import ModaxEndpoint, configuration
     from .measure import begin, measured, save, snapshot
 
-    modax.set_precision("double")
+    if backend == "cuda" and precision != "double":
+        raise ValueError("The cooperative comparison uses FP64 evolution")
+    modax.set_precision(precision)
     report = begin(folder, backend, ["modax-solvers", "numba-enzyme-cuda"])
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     names, center, scale, score, _ = build_target(data, spec)
@@ -49,10 +51,12 @@ def run(path, data, folder, backend, batch, reader="compact"):
     seed = jnp.asarray(center[:6] + np.array([[-0.5], [0.5]]) * scale[:6])
     projection = Projection("float32", 0.125, "float32", "full")
     if backend == "modax":
-        cfg = configuration(reader, 512)
+        cfg = configuration(reader, 512, precision=precision)
         if cfg["kernel"]["max_step"] != 0.03:
             raise ValueError("Use the matched modax ceiling of 0.03")
-        cls, arg = ModaxEndpoint, reader
+        from functools import partial
+
+        cls, arg = partial(ModaxEndpoint, precision=precision), reader
     elif backend == "cuda":
         if reader != "compact":
             raise ValueError("The full versus compact reader control only applies to modax")
@@ -67,6 +71,7 @@ def run(path, data, folder, backend, batch, reader="compact"):
     report.update(
         names=names,
         evolution=cfg,
+        ode_precision=precision,
         projection=projection.options(),
         atomic_rates=True,
         setup_s=setup,
@@ -155,7 +160,22 @@ def add_bands(data, names, indices, x, skies, terms, comparisons):
         stats["bands"] = result
 
 
-def report_pair(reference, cuda, modax, bands_data=None):
+def check_control(left, right):
+    """Only one reader or arithmetic setting may vary from compact double."""
+    a, b = left["evolution"], right["evolution"]
+    if left["name"] != "modax" or a["variant"] != "compact" or left["ode_precision"] != "double":
+        raise ValueError("Use compact FP64 modax for the baseline")
+    test = right["ode_precision"], b["variant"]
+    if test not in (("single", "compact"), ("double", "full")):
+        raise ValueError("Change either the ODE precision or the table width")
+    expected = dict(a["options"])
+    expected["compact"] = b["variant"] == "compact"
+    expected["lu"] = "fp32" if right["ode_precision"] == "single" else "fp64"
+    if b != dict(a, variant=b["variant"], options=expected):
+        raise ValueError("Unmatched modax controls")
+
+
+def report_pair(reference, cuda, modax, bands_data=None, *, modax_control=False):
     from .compare import spectra
 
     a, left = read(cuda)
@@ -172,7 +192,11 @@ def report_pair(reference, cuda, modax, bands_data=None):
     ):
         if a[attr] != b[attr]:
             raise ValueError(f"Mismatched {attr}")
-    if a["name"] != "cuda" or b["name"] != "modax" or config["names"] != a["names"]:
+    if modax_control:
+        check_control(a, b)
+    elif a["name"] != "cuda":
+        raise ValueError("Use CUDA as the first method or request the compact modax control")
+    if b["name"] != "modax" or config["names"] != a["names"]:
         raise ValueError("Check method and parameter order")
     for key in ("recorded", "x"):
         np.testing.assert_array_equal(left[key], right[key])
@@ -203,10 +227,11 @@ def report_pair(reference, cuda, modax, bands_data=None):
         skies = dict(replay=left["c"], modax=right["c"], CLASS=np.stack(ref_skies))
         add_bands(bands_data, a["names"], a["rounds"], x, skies, terms, comparisons)
     costs = {}
-    for source in (a, b):
+    baseline = "modax_control" if modax_control else "cuda"
+    for label, source in ((baseline, a), ("modax", b)):
         stats = source["series"][2:]
         duration = np.asarray([s["total_s"] for s in stats])
-        costs[source["name"]] = dict(
+        costs[label] = dict(
             batches=len(stats),
             median_s=float(np.median(duration)),
             mean_s=float(np.mean(duration)),
@@ -219,7 +244,9 @@ def report_pair(reference, cuda, modax, bands_data=None):
     delta = np.asarray(spectra(left["c"], right["c"])["max_abs_Dl"])
     return dict(
         device=a["device"],
+        replay_backend=baseline,
         reader=b["evolution"]["variant"],
+        ode_precision=b.get("ode_precision", "double"),
         batch=a["batch"],
         excluded_warmup_batches=2,
         points=int(np.prod(x.shape[:2])),
@@ -242,16 +269,36 @@ if __name__ == "__main__":
     play.add_argument("output", type=Path)
     play.add_argument("--batch", type=int, default=8)
     play.add_argument("--reader", choices=["compact", "full"], default="compact")
+    play.add_argument("--precision", choices=["double", "single"], default="double")
     analyze = tasks.add_parser("compare")
     analyze.add_argument("reference", type=Path)
-    analyze.add_argument("cuda", type=Path)
+    analyze.add_argument("baseline", type=Path)
     analyze.add_argument("modax", type=Path)
     analyze.add_argument("output", type=Path)
     analyze.add_argument("--bands-data", type=Path, help="Planck directory for Plik band shifts")
+    analyze.add_argument(
+        "--modax-control",
+        action="store_true",
+        help="Use the compact FP64 modax replay as the baseline",
+    )
     args = parser.parse_args()
     if args.action == "run":
-        run(args.positions, args.data, args.output, args.backend, args.batch, args.reader)
+        run(
+            args.positions,
+            args.data,
+            args.output,
+            args.backend,
+            args.batch,
+            args.reader,
+            args.precision,
+        )
     else:
-        study = report_pair(args.reference, args.cuda, args.modax, args.bands_data)
+        study = report_pair(
+            args.reference,
+            args.baseline,
+            args.modax,
+            args.bands_data,
+            modax_control=args.modax_control,
+        )
         args.output.write_text(json.dumps(study, indent=2, allow_nan=False) + "\n")
         print(study["timings"])

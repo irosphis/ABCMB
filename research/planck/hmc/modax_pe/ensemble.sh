@@ -28,6 +28,16 @@ test "$(cat pairedmodax.exit)" = 0 || exit 3
 
 run ensemble "$((15600-SECONDS))" python "$hmc/run_tangent.py" "${common[@]}" \
     --out out/ensemble --rounds "$rounds" --modax compact
+# Isolate ODE and LU precision at the same 384 posterior rows. This
+# runs in a separate process after sampling, with independent caches.
+if (( SECONDS < 14400 )) && test "$(cat ensemble.exit)" = 0; then
+    (
+        export NUMBA_CACHE_DIR="$root/cache-limited-single"
+        export JAX_COMPILATION_CACHE_DIR="$root/jit-limited-single"
+        run pairedsingle 1150 python -m modax_pe.paired run modax \
+            "$positions" "$PLANCK_DATA" out/pairedsingle --precision single
+    )
+fi
 # At two rows the full coefficient table was faster in the primal
 # control. Re-evaluate the same retained positions after sampling to
 # test this at eight rows without changing the sampled target.

@@ -10,30 +10,37 @@ from importlib.metadata import version
 import jax
 import modax
 import numpy as np
-from research.planck.hmc.operator.device.coefficients import Grid
-from research.planck.hmc.operator.device.stages import interfaces
-
 from endpoint import Endpoint
 from projection.radial import projector
+from research.planck.hmc.operator.device.coefficients import Grid
+from research.planck.hmc.operator.device.stages import interfaces
 
 from .evolution import Options, solve
 from .step_limit import describe
 
 
-def settings(variant, rate=512):
+def settings(variant, rate=512, *, precision="double"):
     if variant not in ("compact", "full", "loop"):
         raise ValueError("Unknown modax configuration")
-    if modax.target != "cuda" or modax.precision != "double":
-        raise ValueError("Use the CUDA target with double precision in the direct endpoint")
+    if precision not in ("double", "single") or modax.precision != precision:
+        raise ValueError("The requested precision must match this process's modax precision")
+    if modax.target != "cuda":
+        raise ValueError("Use the CUDA target in the direct endpoint")
     loop = variant == "loop"
-    return Options(rate=rate, compact=variant != "full", stage_loop=loop, fused=not loop)
+    return Options(
+        rate=rate,
+        compact=variant != "full",
+        stage_loop=loop,
+        fused=not loop,
+        lu="fp32" if precision == "single" else "fp64",
+    )
 
 
-def configuration(variant, rate):
+def configuration(variant, rate, *, precision="double"):
     return {
         "method": "modax.Rodas5P",
         "variant": variant,
-        "options": asdict(settings(variant, rate)),
+        "options": asdict(settings(variant, rate, precision=precision)),
         "versions": {
             name: version(name)
             for name in ("modax-solvers", "numba-enzyme-cuda", "numba-cuda-mlir")
@@ -71,9 +78,10 @@ class ModaxEndpoint(Endpoint):
         *,
         max_directions_per_thread=None,
         drop_frozen=False,
+        precision="double",
     ):
         self.options = replace(
-            settings(variant, rate),
+            settings(variant, rate, precision=precision),
             max_directions_per_thread=max_directions_per_thread,
             drop_frozen=drop_frozen,
         )

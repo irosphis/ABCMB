@@ -78,18 +78,31 @@ CLIPY_NOJAX=1 python "$HMC/reference/verify_saved.py" "$DATA" cobaya.json \
     out/paired*/batch_*.npz out/ensemble/seed.npz
 ```
 
-## Full background table control
+## Separate arithmetic and coefficient controls
 
-The 2048-round chain uses the compact coefficient reader throughout.
-When time permits after sampling, the script also evaluates the same
-384 coordinates with all 60 coefficient fields and the same step ceiling.
-This additional measurement tests the cost of reconstructing coefficients
-inside each RHS. It never changes an acceptance decision in the saved
-chain. Check pairedtable.exit for successful execution before running
+The 2048-round chain uses the compact FP64 reader throughout.
+When time permits after sampling, two independent processes replay
+the same 384 coordinates. The first changes the ODE and its sparse LU to
+single precision. JAX x64 stays on for the surrounding computation.
+The second keeps double precision but uses all 60 coefficient fields.
+This tests the cost of reconstructing coefficients inside each RHS.
+Neither changes a decision in the saved chain. Both compare to compact
+FP64 modax at the same step ceiling. Check pairedsingle.exit and
+pairedtable.exit for success before running
 
 ```bash
-python -m modax_pe.paired compare "$REFERENCE" out/pairedcuda out/pairedtable full.json
+python -m modax_pe.paired compare "$REFERENCE" out/pairedmodax out/pairedsingle \
+    single.json --modax-control --bands-data "$DATA"
+python -m modax_pe.paired compare "$REFERENCE" out/pairedmodax out/pairedtable \
+    full.json --modax-control --bands-data "$DATA"
 ```
+
+With `--modax-control` the `replay_to_modax` change is the alternative
+minus the compact FP64 reader. The code rejects differences in other
+integration options, generated kernel, versions, projection, physical
+positions or stored input scores. The earlier CUDA comparison labels
+its first method `cuda` in the timing table. These comparisons label
+the first method `modax_control`.
 
 ## Interpretation
 
