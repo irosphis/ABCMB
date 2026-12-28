@@ -1,0 +1,180 @@
+{
+  "full": {
+    "timings": {
+      "chains": 2,
+      "grid": "sparse",
+      "modes": 200,
+      "transfer_modes": 2496,
+      "batch_seconds": [
+        31.750292059999992,
+        31.469406387000163,
+        31.540133136999884,
+        32.29369261700003
+      ],
+      "stage_means": {
+        "bg": 4.789295799749993,
+        "pe": 21.022002549750027,
+        "cls": 5.939781408499982,
+        "score": 0.012023050750030961,
+        "pullback": 0.0002782414999842331
+      },
+      "batch_mean": 31.76338105025002,
+      "per_point": 15.88169052512501,
+      "warm_points_per_hour": 226.67612080116788,
+      "first_calls": {
+        "prepare": 117.28587919799998,
+        "init_g_bg": 191.188822339,
+        "init_g_pe": 313.73314692100007,
+        "init_g_cls": 54.845512996000025,
+        "init_g_score": 29.137709536999864,
+        "init_g_pullback": 0.1843299780000507,
+        "metric": 24.85188864199995
+      },
+      "timed_window_s": 923.9766628742218,
+      "xla_event_s": 498.28758335113525,
+      "peak_jax_MiB": 2597.963134765625,
+      "sampled_gpu_MiB": 6951,
+      "hmc_recompile_s": 0,
+      "hmc_round_s": [
+        65.34982736300003
+      ],
+      "accepted": 1,
+      "decisions": 2,
+      "pe_seconds": [
+        20.97863607499994,
+        20.91403949300002,
+        21.05847880300007,
+        21.13685582800008
+      ],
+      "peak_through_first_pe_MiB": 1408.619873046875,
+      "history_per_slab_MiB": 392.913818359375
+    },
+    "accepted": [
+      false,
+      true
+    ],
+    "probabilities": [
+      0.7145532077314003,
+      0.8337613992914105
+    ]
+  },
+  "compact": {
+    "timings": {
+      "chains": 2,
+      "grid": "sparse",
+      "modes": 200,
+      "transfer_modes": 2496,
+      "batch_seconds": [
+        32.50432003700007,
+        31.580750210999213,
+        32.1563709889997,
+        31.707931635000023
+      ],
+      "stage_means": {
+        "bg": 4.982969267749809,
+        "pe": 21.06898184224997,
+        "cls": 5.923041762750017,
+        "score": 0.012068026499946427,
+        "pullback": 0.00028231875000983564
+      },
+      "batch_mean": 31.98734321799975,
+      "per_point": 15.993671608999875,
+      "warm_points_per_hour": 225.08902821127245,
+      "first_calls": {
+        "prepare": 104.04300536699998,
+        "init_g_bg": 189.38760732899982,
+        "init_g_pe": 314.7017844039999,
+        "init_g_cls": 14.973406796999825,
+        "init_g_score": 3.5466560159998153,
+        "init_g_pullback": 0.19104922700034876,
+        "metric": 3.663438789999873
+      },
+      "timed_window_s": 823.5862584114075,
+      "xla_event_s": 397.88895559310913,
+      "peak_jax_MiB": 2597.82177734375,
+      "sampled_gpu_MiB": 5415,
+      "hmc_recompile_s": 0,
+      "hmc_round_s": [
+        64.77874929900008
+      ],
+      "accepted": 1,
+      "decisions": 2,
+      "pe_seconds": [
+        21.06210634600029,
+        20.967071331999705,
+        21.097856408000098,
+        21.14889328299978
+      ],
+      "peak_through_first_pe_MiB": 634.858154296875,
+      "history_per_slab_MiB": 95.367431640625
+    },
+    "accepted": [
+      false,
+      true
+    ],
+    "probabilities": [
+      0.7145532077314003,
+      0.8337613992914105
+    ]
+  },
+  "comparison": {
+    "delta_log_likelihood": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "max_abs_log_likelihood": 0.0,
+    "rms_log_likelihood": 0.0,
+    "mean_log_likelihood_difference": 0.0,
+    "std_log_likelihood_difference": 0.0,
+    "range_log_likelihood": 0.0,
+    "max_component_difference": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "max_abs_te": 0.0,
+    "max_rel_jacobian": 0.0,
+    "max_rel_jacobian_by_spectrum": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "max_rel_jacobian_by_parameter": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "max_rel_te_jacobian_from_30": 0.0,
+    "min_fraction_low_ell_omega_c_te_squared": null,
+    "max_rel_force": 0.0,
+    "rms_scaled_force": 0.0,
+    "unchanged": {
+      "x": true,
+      "c": true,
+      "jac": true,
+      "parts": true,
+      "force": true
+    },
+    "max_abs": {
+      "x": 0.0,
+      "c": 0.0,
+      "jac": 0.0,
+      "parts": 0.0,
+      "force": 0.0
+    },
+    "hmc_unequal_arrays": []
+  }
+}
