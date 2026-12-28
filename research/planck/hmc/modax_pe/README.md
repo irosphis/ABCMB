@@ -339,6 +339,19 @@ MODAX_TARGET=cpu JAX_PLATFORMS=cpu JAX_ENABLE_X64=true \
     python -m pytest -q "$HMC"/modax_pe/test_*.py
 ```
 
+## Precision at a matched ceiling
+
+The first sweep compares the stock modax reader in single and double
+precision for the primal. The width suite also tests `cap32` when time
+permits. It repeats `capped` at the same 0.03 ceiling with four physical
+directions per thread, 103 states and the same finite-difference inputs.
+The modax solver arithmetic and LU factors both use float32. The native
+producer, boundary translations, accumulation, spectral projection and
+Planck score keep the double-precision JAX configuration. A float64
+saved array does not imply float64 internal ODE operations. This control
+has its own compiler caches and is excluded from the width selection
+and from the actual sampling target.
+
 ## End-to-end and thread layout controls
 
 A second suite runs from a new working directory with the same

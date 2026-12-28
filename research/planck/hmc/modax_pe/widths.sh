@@ -23,8 +23,17 @@ best=$(python -m modax_pe.choose out capped pair solo)
 echo "Lowest successful two-row joint median uses $best directions per thread."
 # Compare against the very same grouping without eliminating late variables.
 width drop "$best" 2040 --scale-time 1960 --reverse
+# Match the ceiling, full state, column grouping and input cosmologies of
+# capped. Precision is process-wide. Keep the two compiler caches separate.
+if (( SECONDS < 9950 )); then
+    (
+        export NUMBA_CACHE_DIR="$root/cache-limited-single"
+        export JAX_COMPILATION_CACHE_DIR="$root/jit-limited-single"
+        width cap32 4 1200 --precision single
+    )
+fi
 run score 1450 python -m modax_pe.score_backends out/score scratch "$PLANCK_DATA" \
-    cuda capped pair solo drop
+    cuda capped pair solo drop cap32
 control=()
 if test -s out/drop/dual.npz && test "$(cat drop.exit)" = 0; then
     control=(--drop-frozen)
