@@ -29,6 +29,9 @@ def test_new_options_are_explicit():
     cfg = Evolution.parse(parser.parse_args(
         ["--cuda-evolution", "--warp-evolution", "--register-factors"]), parser)
     assert cfg.register_factors and cfg.method == "kvaerno5" and not cfg.align_events
+    args = ["--cuda-evolution", "--warp-evolution", "--pcr-precision", "mixed"]
+    cfg = Evolution.parse(parser.parse_args(args), parser)
+    assert cfg.register_factors and cfg.pcr_precision == "mixed"
 
 
 def event_library(tmp_path):

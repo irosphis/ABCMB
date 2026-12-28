@@ -80,7 +80,8 @@ __device__ __forceinline__ double sparse_derivative(
 // A given row reads only its own PCR multipliers and final correction.
 // The tridiagonal response used to form the central 4x4 system remains shared.
 struct WarpFactors {
-    double lower[5], upper[5], inv, correction[4];
+    PcrFactor lower[5], upper[5], inv;
+    double correction[4];
 };
 
 #if REGISTER_FACTORS
@@ -93,17 +94,17 @@ __device__ FACTOR_INLINE void warp_factor(
     double scale, double* a, double* work, int* invalid, WarpFactors* local=nullptr
 ) {
     const int t = threadIdx.x, i = physical_row(), lane = t & 31;
-    double lo = -scale*entry(a,0,i), mid = 1.-scale*entry(a,1,i), hi = -scale*entry(a,2,i);
-    double u[4];
+    PcrFactor lo = -scale*entry(a,0,i), mid = 1.-scale*entry(a,1,i), hi = -scale*entry(a,2,i);
+    PcrFactor u[4];
     #pragma unroll
     for (int j = 0; j < 4; ++j) u[j] = scale*entry(a,3+j,i);
     bool bad = mid <= 0. || !isfinite(mid);
     #pragma unroll
     for (int level = 0; level < 5; ++level) {
         const int d = 1 << level;
-        double inv = 1./mid;
-        double l = -lo*__shfl_up_sync(0xffffffff, inv, d);
-        double h = -hi*__shfl_down_sync(0xffffffff, inv, d);
+        PcrFactor inv = PcrFactor(1)/mid;
+        PcrFactor l = -lo*__shfl_up_sync(0xffffffff, inv, d);
+        PcrFactor h = -hi*__shfl_down_sync(0xffffffff, inv, d);
         if (REGISTER_FACTORS) {
             local->lower[level] = l;
             local->upper[level] = h;
@@ -122,7 +123,7 @@ __device__ FACTOR_INLINE void warp_factor(
                     + h*__shfl_down_sync(0xffffffff, u[j], d);
     }
     if (bad || lo != 0. || hi != 0.) atomicExch(invalid, 1);
-    double inv = 1./mid;
+    PcrFactor inv = PcrFactor(1)/mid;
     if (REGISTER_FACTORS) local->inv = i < N ? inv : 0.;
     if (i < N) {
         if (!REGISTER_FACTORS) a[21*N+i] = inv;
@@ -159,19 +160,23 @@ __device__ FACTOR_INLINE void warp_factor(
 }
 
 __device__ __forceinline__ double warp_solve(
-    const double* a, double x, double* state, const WarpFactors& local,
+    const double* a, double rhs, double* state, const WarpFactors& local,
     const double* lead=nullptr
 ) {
     const int i = physical_row();
+    PcrRhs x = rhs;
     #pragma unroll
     for (int level = 0; level < 5; ++level) {
         const int d = 1 << level;
-        double l = __shfl_up_sync(0xffffffff, x, d);
-        double h = __shfl_down_sync(0xffffffff, x, d);
-        x += (REGISTER_FACTORS ? local.lower[level] : entry(a,11+2*level,i))*l;
-        x += (REGISTER_FACTORS ? local.upper[level] : entry(a,12+2*level,i))*h;
+        PcrRhs l = __shfl_up_sync(0xffffffff, x, d);
+        PcrRhs h = __shfl_down_sync(0xffffffff, x, d);
+        PcrRhs lower = REGISTER_FACTORS ? local.lower[level] : entry(a,11+2*level,i);
+        PcrRhs upper = REGISTER_FACTORS ? local.upper[level] : entry(a,12+2*level,i);
+        x += lower*l;
+        x += upper*h;
     }
-    x *= REGISTER_FACTORS ? local.inv : entry(a,21,i);
+    PcrRhs inv = REGISTER_FACTORS ? local.inv : entry(a,21,i);
+    x *= inv;
     state[i] = x;
     __syncthreads();
     return x+sparse_coupled(a,22,state,lead,REGISTER_FACTORS ? local.correction : nullptr);

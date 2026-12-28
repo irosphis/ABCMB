@@ -9,13 +9,15 @@ class Evolution:
     align_events: bool = False
     descending: bool = False
     register_factors: bool = False
+    pcr_precision: str = "fp64"
 
     def options(self):
         return asdict(self)
 
     @classmethod
     def parse(cls, args, parser):
-        setting = cls(args.ode_method, args.align_events, args.descending, args.register_factors)
+        setting = cls(args.ode_method, args.align_events, args.descending,
+                      args.register_factors or args.pcr_precision != "fp64", args.pcr_precision)
         if setting != cls() and not getattr(args, "cuda_evolution", True):
             parser.error("These integration options require --cuda-evolution")
         if setting.method == "rodas5p" and not getattr(args, "warp_evolution", True):
@@ -30,6 +32,8 @@ class Evolution:
                             help="CUDA scalar integration tableau")
         parser.add_argument("--align-events", action="store_true",
                             help="End steps at UFA, massive fluid and RSA transitions")
+        parser.add_argument("--pcr-precision", choices=("fp64", "mixed", "fp32"), default="fp64",
+                            help="Precision of the warp tridiagonal factorization and substitutions")
         parser.add_argument("--register-factors", action="store_true",
                             help="Keep per-row PCR factors and low-rank corrections in lane-local storage")
         parser.add_argument("--descending", action="store_true",

@@ -120,6 +120,8 @@ def run(args, before, reference=None):
     if args.projection != Projection():
         cfg.update(solver=f"ABCMB {args.evolution.method} warp FP64 evolution, moving radial",
                    projection=args.projection.options())
+    if args.evolution.pcr_precision != "fp64":
+        cfg["solver"] += f", {args.evolution.pcr_precision} PCR"
     anchor_path = folder/"anchor.npz"
     checkpoint = folder/"checkpoint.npz"
     if args.resume:

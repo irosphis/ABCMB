@@ -25,6 +25,10 @@ METHODS = {
     "rodas": Evolution("rodas5p", descending=True),
     "combined": Evolution("rodas5p", align_events=True, descending=True),
     "combined_local": Evolution("rodas5p", align_events=True, descending=True, register_factors=True),
+    "combined_mixed": Evolution("rodas5p", align_events=True, descending=True,
+                                register_factors=True, pcr_precision="mixed"),
+    "combined_fp32": Evolution("rodas5p", align_events=True, descending=True,
+                               register_factors=True, pcr_precision="fp32"),
 }
 
 

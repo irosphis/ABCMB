@@ -48,7 +48,8 @@ def hierarchy_source():
 
 
 def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
-                  align_events=False, descending=False, method="kvaerno5", register_factors=False):
+                  align_events=False, descending=False, method="kvaerno5", register_factors=False,
+                  pcr_precision="fp64"):
     import diffrax
     from ..trajectory_cuda import COMMON, tableau
     validate(pe)
@@ -60,6 +61,9 @@ def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
         raise ValueError("Rodas5P requires adaptive steps with the warp-local solver")
     if align_events and (fixed or pe.specs.get("rsa_ktau_trigger", 0.) < 31.):
         raise ValueError("Aligned events require adaptive steps and ordered switching times")
+    if pcr_precision not in ("fp64", "mixed", "fp32"):
+        raise ValueError("Unknown tridiagonal precision")
+    register_factors = register_factors or pcr_precision != "fp64"
     if register_factors and not warp:
         raise ValueError("Register factors require the warp solver")
     tab = diffrax.Kvaerno5.tableau
@@ -85,6 +89,9 @@ def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
     ros = method == "rodas5p"
     header += f"\n#define RODAS {int(ros)}"
     header += f"\n#define REGISTER_FACTORS {int(register_factors)}"
+    factor = "double" if pcr_precision == "fp64" else "float"
+    rhs = "float" if pcr_precision == "fp32" else "double"
+    header += f"\nusing PcrFactor = {factor};\nusing PcrRhs = {rhs};"
     if ros:
         data = json.loads((HERE / "rodas5p.json").read_text())
         floats["GAMMA"] = data["gamma"]
