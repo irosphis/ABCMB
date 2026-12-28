@@ -81,6 +81,7 @@ def run(args):
         interior_table=args.interior_table,
         paired_interior=args.paired_interior,
         endpoint_projection="native",
+        angular_cache=args.angular_cache,
         row_major=args.row_major,
         indexed_saves=indexed_saves,
         implicit_jvp=args.implicit_mode or args.paired_implicit or indexed_saves,
@@ -178,6 +179,12 @@ def run(args):
                       endpoint_solver="cuda_scalar", solver_stats=[])
         evolve = clock("cuda_binding", cuda_evolution, model.PE, Grid(args.background_rate))
 
+    angular = None
+    if args.angular_cache:
+        from projection.angular import geometry
+        angular = clock("angular_build", geometry, model.SS)
+        report["angular_table_MiB"] = sum(a.nbytes for a in angular) / 2**20
+
     grid = None
     if args.interior_table:
         from projection.lensed import projector, table_bytes
@@ -204,15 +211,15 @@ def run(args):
             # approximate force on the same perturbations as the native seed.
             grid = clock("radial_build", build_grid, z, pt, getattr(jnp, args.interior_table))
             report["radial_table_MiB"] = table_bytes(grid) / 2**20
-            warm = clock("radial_first", cached, grid, z, dz, dp, pt, dpt)
+            warm = clock("radial_first", cached, grid, z, dz, dp, pt, dpt, angular)
             if not all(bool(jnp.isfinite(a).all()) for a in warm):
                 raise FloatingPointError("Non-finite cached projection at the seeds")
             del warm
         if interior:
             if grid is None:
                 raise RuntimeError("Missing fixed table for an interior force")
-            return clock(tag + "_cls", cached, grid, z, dz, dp, pt, dpt)
-        return clock(tag + "_cls", project, z, dz, dp, pt, dpt)
+            return clock(tag + "_cls", cached, grid, z, dz, dp, pt, dpt, angular)
+        return clock(tag + "_cls", project, z, dz, dp, pt, dpt, angular)
 
     def gradients(x, tag, *, interior=False):
         c, jac = compute(x[:, :6], True, tag, interior=interior)
@@ -389,6 +396,8 @@ def parse_args(argv=None):
                    help="Schur linear solves only. Mixed uses FP32 tails with an FP64 core.")
     p.add_argument("--host-background", action="store_true",
                    help="Run the background and its JVPs on CPU, including transfers in the timing")
+    p.add_argument("--angular-cache", action="store_true",
+                   help="Cache FP64 Wigner functions while retaining all lensing angles and multipoles")
     p.add_argument("--cuda-evolution", action="store_true",
                    help="Experimental FP64 ABCMB scalar CUDA integrator for both forces and endpoints")
     p.add_argument("--background-rate", type=int, default=512,

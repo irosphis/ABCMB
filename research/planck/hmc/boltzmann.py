@@ -112,7 +112,7 @@ def stages(m, chunk=101, skip=True):
         return out
 
     @eqx.filter_jit
-    def project(z, dz, dp, pt, dpt):
+    def project(z, dz, dp, pt, dpt, angular=None):
         tangent = (
             None if dz is None else (pad_directions(dpt, active), pad_directions(dz[0], active), dp)
         )
@@ -123,7 +123,15 @@ def stages(m, chunk=101, skip=True):
         points = max((m.specs["n_lna_PE"] - 1) * m.SS.k_axis_transfer.shape[0],
                      m.SS.n_lna_lensing * (m.SS.l_top - 1))
         limit = xla_safe_chunk(32 if tangent is None else 4, directions * points)
-        cl, dc = jvp_stage_chunked(m._cls_vmapped, (pt, *z), tangent, equal_chunk(n, limit))
+        if angular is None:
+            aggregate = m._cls_vmapped
+        else:
+            from research.planck.hmc.projection.angular import from_native
+
+            def one(table, bg, params):
+                return from_native(m.SS, angular, table, bg, params)
+            aggregate = jax.vmap(one)
+        cl, dc = jvp_stage_chunked(aggregate, (pt, *z), tangent, equal_chunk(n, limit))
 
         def pack(cls):
             x = jnp.stack([cls[i] for i in (0, 2, 4, 1)], axis=-2)

@@ -59,7 +59,11 @@ def projector(ss, block=32, stream=False, split=False, low=0, taper=False, parts
             table = build_cache(ss.lensing_ells_indices, wave_blocks, ref, dtype, parts)
         return jax.tree.map(jax.lax.stop_gradient, (ref, measure, table))
 
-    def lens(raw, table, bg, p):
+    def lens(raw, table, bg, p, angular):
+        if angular is not None:
+            from research.planck.hmc.projection.angular import from_nodes
+            tt, te, ee, _, bb = from_nodes(ss, angular, raw, table, bg, p)
+            return jnp.pad(jnp.stack((tt, ee, bb, te)), ((0, 0), (2, 0))) * (2.7255e6)**2
         nodes = bessel.table_ells(ss.lensing_ells_indices)
         smooth = jax.vmap(lambda c: CubicSpline(nodes, c, check=False)(ss.lensing_ells))(raw)
         tt, te, ee, _, bb = ss.lensed_Cls(ss.lensing_ells, *smooth, table, bg, p)
@@ -99,18 +103,18 @@ def projector(ss, block=32, stream=False, split=False, low=0, taper=False, parts
         integrand = jnp.stack((t*t, t*e, e*e), axis=1) * power[:, None, None, :]
         return jnp.trapezoid(integrand, k[:, None, None, :], axis=-1)
 
-    def lensed(raw, pt, bg, p):
-        return jax.vmap(lens)(raw, pt, bg, p)
+    def lensed(raw, pt, bg, p, angular=None):
+        return jax.vmap(lens, in_axes=(0, 0, 0, 0, None))(raw, pt, bg, p, angular)
 
     @eqx.filter_jit
-    def project(grid, z, dz, dp, pt, dpt):
+    def project(grid, z, dz, dp, pt, dpt, angular=None):
         active = np.array([True] * 4 + [False] * 2)
         tangent = None if dz is None else (pad_directions(dpt, active), pad_directions(dz[0], active), dp)
         # Do not differentiate the fiducial grid or allocate even a zero
         # tangent for its table. The moving source grid is differentiated.
         def evaluate(table, bg, params):
             raw = unlensed(grid, table, bg, params)
-            return lensed(raw, table, bg, params)
+            return lensed(raw, table, bg, params, angular)
         return jvp_stage(evaluate, (pt, *z), tangent)
 
     if split:
