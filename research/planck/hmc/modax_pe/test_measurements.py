@@ -88,3 +88,28 @@ def test_match_clocks_and_staged_runs(tmp_path):
     for key, v in a["pairs"].items():
         np.testing.assert_allclose(v["delta_loglike"], 0.1 if "native_to_shared" in key else 0.05)
     assert len(a["pairs"]) == 4
+
+
+def test_warp_padding_and_empty_intervals():
+    from .lanes import summarize
+
+    # Two cosmologies with nine modes, each repeated twice. Descending k
+    # places the single nonzero short interval in the partial second warp.
+    work = np.zeros((2, 9, 4, 3), dtype=np.int32)
+    work[:, :, 0, :] = (2, 1, 3)
+    work[0, 0, 2, :] = (1, 0, 1)
+    stats = np.zeros((2, 9, 4), dtype=np.int32)
+    stats[..., 1] = work[..., :2].sum((-2, -1))
+    stats[..., 2] = 1
+    stats[..., 3] = 500
+    launch = dict(
+        block=(32, 1, 1), grid=(2, 1, 1), multiprocessors=40, threads_per_sm=1024, copies_per_mode=2
+    )
+    report = summarize(work, stats, launch)
+    assert report["loop_lane_fill"] == [36 / 64, None, 2 / 32, None]
+    assert report["iterations_including_copies"] == [108, 0, 2, 0]
+    assert report["padding"] == 28
+    assert report["nonempty_warps"] == [2, 0, 1, 0]
+    assert report["max_fraction_sms_with_block"] == 0.05
+    with pytest.raises(ValueError, match="geometry"):
+        summarize(work, stats, dict(launch, copies_per_mode=1))

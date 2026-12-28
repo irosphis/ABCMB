@@ -337,8 +337,11 @@ cosmology constructs the conformal-time table with the four active
 directions, then sends it to ABCMB for CPU HyRex and visibility assembly.
 The original clock remains the baseline in all three controls. The second
 path on the two Rodas5P implementations varies only the clock producer.
-The time today follows ABCMB's clipped Hermite endpoint convention. The
-consumer reads the assembled fields through the same table adapter as in
+The [pre-recombination adapter](tabulated.py) overrides just the clock
+tabulation method in a local subclass. The ABCMB constructor computes
+the slopes, temperature, expansion rate and today's time using its own
+clipped Hermite interpolation. The original adaptive integration does
+not enter the trace. The consumer reads the assembled fields through the same table adapter as in
 the staged measurement. The returned step counts check the number of clock
 integrations. This sequence includes a synchronization at each transfer.
 It does not overlap independent CPU and GPU work. The original sampler

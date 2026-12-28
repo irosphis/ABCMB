@@ -76,18 +76,10 @@ def today(table, slopes):
 
 
 def replace_pre(model, params, table):
-    """Substitute the new clock before HyRex and visibility assembly.
+    """Inject the clock before HyRex without tracing the native clock solve."""
+    from .tabulated import supplied
 
-    The original pre-recombination stage is pure. Its previous clock
-    outputs are unused and can be eliminated by the enclosing compiler.
-    Its independent H, T, nH and d tau / d ln a are preserved.
-    """
-    import equinox as eqx
-
-    pre = model._get_BG_pre_recomb_vmapped(params)
-    if pre.tau_tab.shape != table.shape or table.shape[-1] != 10000:
-        raise ValueError("Unexpected pre-recombination time grid")
-    return eqx.tree_at(lambda x: (x.tau_tab, x.tau0), pre, (table, today(table, pre.dtau_tab)))
+    return supplied(model, params, table)
 
 
 def post(model, params, tangent, table):

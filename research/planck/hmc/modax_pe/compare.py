@@ -175,6 +175,15 @@ def audit(root):
             "output_labels": sorted(files),
             "options": d.get("options", d.get("evolution", d.get("settings"))),
         }
+        from .lanes import summarize
+
+        for label, info in series.items():
+            if "grid" not in info.get("launch", {}):
+                continue
+            with np.load(file.parent / (label + ".npz"), allow_pickle=False) as samples_at_modes:
+                info["loop_layout"] = summarize(
+                    samples_at_modes["work"], samples_at_modes["stats"], info["launch"]
+                )
         for key in ("reverse", "move_boundaries", "move_saves"):
             if key in d:
                 record[key] = d[key]
