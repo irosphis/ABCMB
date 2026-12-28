@@ -1,0 +1,378 @@
+{
+  "device": "Tesla T4",
+  "implementations": {
+    "disco_reference": {
+      "seconds": 0.05071387449999065,
+      "work": {
+        "all": {
+          "waves": 164,
+          "trials": 41340,
+          "rejected": 1969,
+          "per_trajectory": 126.03658536585365,
+          "percentiles": [
+            37.0,
+            115.0,
+            129.0,
+            158.0,
+            170.0,
+            176.0,
+            197.0
+          ]
+        },
+        "small": {
+          "waves": 82,
+          "trials": 19177,
+          "rejected": 977,
+          "per_trajectory": 116.9329268292683,
+          "percentiles": [
+            37.0,
+            68.0,
+            128.0,
+            166.0,
+            170.70000000000002,
+            174.0,
+            178.0
+          ]
+        },
+        "acoustic": {
+          "waves": 75,
+          "trials": 19558,
+          "rejected": 976,
+          "per_trajectory": 130.38666666666666,
+          "percentiles": [
+            111.0,
+            121.0,
+            127.5,
+            137.0,
+            148.0,
+            152.0,
+            165.0
+          ]
+        },
+        "tail": {
+          "waves": 7,
+          "trials": 2605,
+          "rejected": 16,
+          "per_trajectory": 186.07142857142858,
+          "percentiles": [
+            175.0,
+            179.25,
+            187.0,
+            192.75,
+            196.4,
+            197.0,
+            197.0
+          ]
+        }
+      },
+      "loop_sum": 41340,
+      "loop_minus_trials": 0,
+      "output_times": 600,
+      "batch_seconds_per_million_attempts": 1.2267507135943554
+    },
+    "disco_unweighted": {
+      "seconds": 0.06801839799999243,
+      "work": {
+        "all": {
+          "waves": 164,
+          "trials": 30903,
+          "rejected": 1286,
+          "per_trajectory": 94.21646341463415,
+          "percentiles": [
+            21.0,
+            64.25,
+            101.0,
+            113.0,
+            136.3,
+            155.0,
+            272.0
+          ]
+        },
+        "small": {
+          "waves": 82,
+          "trials": 10432,
+          "rejected": 373,
+          "per_trajectory": 63.609756097560975,
+          "percentiles": [
+            21.0,
+            31.0,
+            63.5,
+            96.0,
+            100.70000000000002,
+            103.0,
+            107.0
+          ]
+        },
+        "acoustic": {
+          "waves": 75,
+          "trials": 17425,
+          "rejected": 859,
+          "per_trajectory": 116.16666666666667,
+          "percentiles": [
+            99.0,
+            104.0,
+            111.0,
+            126.0,
+            139.0,
+            147.0,
+            163.0
+          ]
+        },
+        "tail": {
+          "waves": 7,
+          "trials": 3046,
+          "rejected": 54,
+          "per_trajectory": 217.57142857142858,
+          "percentiles": [
+            171.0,
+            189.0,
+            215.5,
+            243.0,
+            260.6,
+            268.1,
+            272.0
+          ]
+        }
+      },
+      "loop_sum": 30903,
+      "loop_minus_trials": 0,
+      "output_times": 600,
+      "batch_seconds_per_million_attempts": 2.2010289615892447
+    },
+    "disco_abcmb_waves": {
+      "seconds": 0.07437504649999482,
+      "work": {
+        "all": {
+          "waves": 200,
+          "trials": 59300,
+          "rejected": 3060,
+          "per_trajectory": 148.25,
+          "percentiles": [
+            34.0,
+            134.0,
+            149.0,
+            167.0,
+            173.0,
+            179.0,
+            271.0
+          ]
+        },
+        "small": {
+          "waves": 69,
+          "trials": 19869,
+          "rejected": 1172,
+          "per_trajectory": 143.97826086956522,
+          "percentiles": [
+            34.0,
+            128.75,
+            162.0,
+            170.0,
+            173.0,
+            175.15,
+            179.0
+          ]
+        },
+        "acoustic": {
+          "waves": 119,
+          "trials": 34411,
+          "rejected": 1863,
+          "per_trajectory": 144.58403361344537,
+          "percentiles": [
+            113.0,
+            133.25,
+            143.0,
+            156.0,
+            167.0,
+            170.0,
+            175.0
+          ]
+        },
+        "tail": {
+          "waves": 12,
+          "trials": 5020,
+          "rejected": 25,
+          "per_trajectory": 209.16666666666666,
+          "percentiles": [
+            176.0,
+            183.0,
+            200.0,
+            228.5,
+            253.7,
+            267.59999999999997,
+            271.0
+          ]
+        }
+      },
+      "loop_sum": 59300,
+      "loop_minus_trials": 0,
+      "output_times": 600,
+      "batch_seconds_per_million_attempts": 1.2542166357503342
+    },
+    "abcmb_control": {
+      "seconds": 0.4555994940000119,
+      "work": {
+        "all": {
+          "waves": 200,
+          "trials": 208999,
+          "rejected": 11903,
+          "per_trajectory": 522.4975,
+          "percentiles": [
+            335.0,
+            404.0,
+            472.0,
+            591.75,
+            813.1,
+            979.1999999999998,
+            1066.0
+          ]
+        },
+        "small": {
+          "waves": 69,
+          "trials": 53951,
+          "rejected": 1803,
+          "per_trajectory": 390.9492753623188,
+          "percentiles": [
+            335.0,
+            353.0,
+            388.5,
+            414.75,
+            460.3,
+            480.6,
+            504.0
+          ]
+        },
+        "acoustic": {
+          "waves": 119,
+          "trials": 136724,
+          "rejected": 8450,
+          "per_trajectory": 574.4705882352941,
+          "percentiles": [
+            392.0,
+            445.75,
+            499.0,
+            637.0,
+            917.1000000000001,
+            1010.4999999999998,
+            1055.0
+          ]
+        },
+        "tail": {
+          "waves": 12,
+          "trials": 18324,
+          "rejected": 1650,
+          "per_trajectory": 763.5,
+          "percentiles": [
+            626.0,
+            679.0,
+            753.0,
+            813.25,
+            849.7,
+            1024.6999999999996,
+            1066.0
+          ]
+        }
+      },
+      "output_times": 500,
+      "batch_seconds_per_million_attempts": 2.179912315369987
+    },
+    "abcmb_fast-base": {
+      "seconds": 0.37956142400000203,
+      "work": {
+        "all": {
+          "waves": 200,
+          "trials": 175550,
+          "rejected": 13342,
+          "per_trajectory": 438.875,
+          "percentiles": [
+            269.0,
+            329.0,
+            382.0,
+            476.5,
+            695.2,
+            868.0999999999999,
+            955.0
+          ]
+        },
+        "small": {
+          "waves": 69,
+          "trials": 48392,
+          "rejected": 3133,
+          "per_trajectory": 350.6666666666667,
+          "percentiles": [
+            269.0,
+            316.0,
+            355.5,
+            375.75,
+            420.79999999999995,
+            441.6,
+            458.0
+          ]
+        },
+        "acoustic": {
+          "waves": 119,
+          "trials": 111604,
+          "rejected": 8572,
+          "per_trajectory": 468.92436974789916,
+          "percentiles": [
+            303.0,
+            349.25,
+            392.0,
+            524.5,
+            809.4000000000002,
+            900.5999999999999,
+            942.0
+          ]
+        },
+        "tail": {
+          "waves": 12,
+          "trials": 15554,
+          "rejected": 1637,
+          "per_trajectory": 648.0833333333334,
+          "percentiles": [
+            509.0,
+            565.5,
+            630.0,
+            704.75,
+            738.3,
+            916.9499999999996,
+            955.0
+          ]
+        }
+      },
+      "output_times": 500,
+      "batch_seconds_per_million_attempts": 2.16212716604957
+    }
+  },
+  "comparisons": {
+    "control": {
+      "total_ratio": 6.125703652501832,
+      "trials_ratio": 3.5244350758853287,
+      "residual_ratio": 1.7380668165558621,
+      "time_over_reference": 8.98372483845808,
+      "wave_ratio_percentiles": [
+        2.016759776536313,
+        2.597888516623099,
+        3.3793103448275863,
+        4.616438356164384,
+        5.4710080645161305,
+        5.915238095238094,
+        9.852941176470589
+      ]
+    },
+    "fast-base": {
+      "total_ratio": 5.103343686649372,
+      "trials_ratio": 2.960370994940978,
+      "residual_ratio": 1.7238865315768028,
+      "time_over_reference": 7.484370455664396,
+      "wave_ratio_percentiles": [
+        1.8035714285714286,
+        2.2230709908708155,
+        2.69686741136474,
+        3.677350427350427,
+        4.73062024809924,
+        5.229961464354527,
+        7.911764705882353
+      ]
+    }
+  }
+}
