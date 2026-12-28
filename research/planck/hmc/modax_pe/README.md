@@ -396,6 +396,22 @@ separate process. The same machine can also have warmed compiler caches.
 A first-call time is neither a pure compile time nor necessarily a cold
 installation time.
 
+Use the [live suite](live.sh) for four full endpoints on the native
+clock, starting in a fresh directory. It separates the JAX and Numba
+cache directories by process. The pinned ABCMB fixed iteration solver
+first discovers its Jacobian structure on a concrete background batch.
+This step precedes tracing, and the original Diffrax Kvaerno5 control
+skips the probe. All four processes prepare the same forward background
+once. The recorded setup, background preparation and probe times are
+separate from the first timed call. The output folder must also include
+the board trace `gpu_samples.csv`. Keep the sibling exit files for the
+audit.
+
+```bash
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" live
+JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m modax_pe.compare_live out comparison.json
+```
+
 [The shared-clock path](clock_pipeline.py) builds the parameter dictionary
 and the six physical directions once on CPU. One modax Tsit5 producer per
 cosmology constructs the conformal-time table with the four active

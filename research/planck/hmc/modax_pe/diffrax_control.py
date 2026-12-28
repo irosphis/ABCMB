@@ -15,6 +15,7 @@ import jax
 import jax.numpy as jnp
 
 from .hierarchy import KEEP
+from .measure import measured
 
 UPSTREAM = "8e9ce1faacdfb49ebbf21ad42496f6d90547746b"
 SHA = {
@@ -59,6 +60,14 @@ def native_evolver(root, pe, method="fixediter_kvaerno5"):
         k_axis_perturbations=pe.k_axis_perturbations,
         specs={**pe.specs, "PE_solver": method},
     )
+
+
+def prepare_native(root, pe, method, z, report):
+    """Finish static setup on a real background batch, before tracing either driver."""
+    original = native_evolver(root, pe, method)
+    if method == "fixediter_kvaerno5":
+        original, report["probe_s"] = measured(original.probe_structure, z, True)
+    return original
 
 
 def native_stage(pe, chunk=100):

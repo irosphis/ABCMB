@@ -7,15 +7,14 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
+from endpoint import Endpoint
 from research.planck.hmc.operator.device.binding import make_call
 from research.planck.hmc.operator.device.coefficients import Grid
 from research.planck.hmc.operator.device.options import Evolution
 from research.planck.hmc.operator.device.stages import interfaces
 
-from endpoint import Endpoint
-
 from .background import encode as clock_inputs
-from .diffrax_control import UPSTREAM, native_evolver, native_stage
+from .diffrax_control import UPSTREAM, native_stage, prepare_native
 from .measure import (
     FIELDS,
     begin,
@@ -84,7 +83,6 @@ def run(args):
     if not custom:
         method = "fixediter_kvaerno5" if args.backend == "upstream" else "kvaerno5"
         report.update(upstream=UPSTREAM, method=method, chunk=args.chunk)
-        native = native_evolver(args.upstream, pe, method)
     else:
         report.update(evolution=config.__dict__)
     snapshot(out, report)
@@ -115,8 +113,7 @@ def run(args):
             del physical
         else:
             if label == "value":
-                if method == "fixediter_kvaerno5":
-                    native, report["probe_s"] = measured(native.probe_structure, z, True)
+                native = prepare_native(args.upstream, pe, method, z, report)
                 solve = native_stage(native, args.chunk)
             h, row["evolution"] = timed(solve, (z, dz), n)
             status = None

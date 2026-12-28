@@ -286,6 +286,8 @@ def live(root, samples, scales, stages):
             "options": d["options"],
             "device": d["device"],
             "setup_s": d["setup_s"],
+            "prepare_background_s": d.get("prepare_background_s"),
+            "probe_s": d.get("probe_s"),
             "complete": "end" in d,
             "calls": {},
         }

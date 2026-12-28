@@ -189,3 +189,62 @@ source "$1"
         reduced = name in ("late", "late32", "factors")
         assert ("--drop-frozen" in argv) == reduced
         assert int(argv[argv.index("--max-directions-per-thread") + 1]) == (1 if reduced else 4)
+
+
+@pytest.mark.parametrize("fixed", [True, False])
+def test_probe_before_tracing(monkeypatch, fixed):
+    from . import diffrax_control as native
+
+    batch = (np.arange(2), {"physical": np.ones((2, 6))})
+    ready = object()
+    probes = []
+
+    class Unprepared:
+        def probe_structure(self, z, batched):
+            assert z is batch and batched is True
+            probes.append(1)
+            return ready
+
+    original = Unprepared()
+    method = "fixediter_kvaerno5" if fixed else "kvaerno5"
+
+    def build(root, pe, name):
+        assert name == method
+        return original
+
+    monkeypatch.setattr(native, "native_evolver", build)
+    report = {}
+    selected = native.prepare_native("source", None, method, batch, report)
+    assert selected is (ready if fixed else original)
+    assert len(probes) == int(fixed)
+    assert ("probe_s" in report) == fixed
+
+
+def test_live_suite_matches_clocks_and_separates_caches(tmp_path):
+    script = """
+set -eu
+root=$PWD
+upstream=test
+PLANCK_DATA=test
+python() { test "$2" = modax_pe.step_limit; }
+run() {
+    mkdir -p out/"$1"
+    echo 0 >"$1.exit"
+    echo "$@" >"$1.args"
+    echo "$JAX_COMPILATION_CACHE_DIR" >"$1.path"
+    printf data >out/"$1"/native_value.npz
+    printf data >out/"$1"/native_dual.npz
+}
+source "$1"
+"""
+    suite = Path(__file__).with_name("live.sh").resolve()
+    subprocess.run(["bash", "-c", script, "test", str(suite)], cwd=tmp_path, check=True)
+    paths = set()
+    for name in ("cuda", "modax", "upstream", "diffrax"):
+        args = (tmp_path / f"live{name}.args").read_text().split()
+        assert args[args.index("--backend") + 1] == name and "--native-only" in args
+        assert ("--upstream" in args) == (name in ("upstream", "diffrax"))
+        assert ("--drop-frozen" in args) == (name == "modax")
+        assert args[args.index("--warm") + 1] == "3"
+        paths.add((tmp_path / f"live{name}.path").read_text())
+    assert len(paths) == 4

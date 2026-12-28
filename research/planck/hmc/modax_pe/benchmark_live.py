@@ -10,34 +10,31 @@ import jax
 import jax.numpy as jnp
 import modax
 import numpy as np
-from research.planck.hmc.operator.device.options import Evolution
-from target import build_target
-
 from endpoint import Endpoint
 from endpoint import timed as stage_time
 from projection.options import Projection
 from projection.radial import projector
+from research.planck.hmc.operator.device.options import Evolution
 from score import make_force, pullback
+from target import build_target
 
 from .clock_pipeline import stages
 from .live import ModaxEndpoint
-from .measure import begin, inputs, measured, save, snapshot, timed
+from .measure import begin, digest, inputs, measured, save, snapshot, timed
 from .step_limit import describe
 
 
-def upstream_compute(solver, source, chunk):
+def upstream_evolution(pe, source, chunk, method, z, report):
     """Use the same pinned evolution_one_k and saved fields as the stage benchmark."""
     from abcmb.utils.batching import jvp_stage
     from research.planck.hmc.operator.device.coefficients import Grid
     from research.planck.hmc.operator.device.stages import interfaces
 
-    from .diffrax_control import native_evolver, native_stage
+    from .diffrax_control import native_stage, prepare_native
 
-    pe = solver.model.PE
-    original = native_evolver(source, pe)
+    original = prepare_native(source, pe, method, z, report)
     run = native_stage(original, chunk)
     _, decode = interfaces(pe, Grid())
-    projections = {}
 
     @jax.jit
     def times(z, dz):
@@ -47,6 +44,13 @@ def upstream_compute(solver, source, chunk):
     def evolve(z, dz):
         h = run(z, dz)
         return decode(h, times(z, dz), z, dz)
+
+    return evolve
+
+
+def upstream_compute(solver, source, chunk, method, z, report):
+    evolve = upstream_evolution(solver.model.PE, source, chunk, method, z, report)
+    projections = {}
 
     def compute(x, diff):
         if diff not in projections:
@@ -65,7 +69,9 @@ def upstream_compute(solver, source, chunk):
 def benchmark(args):
     """Keep the original host/device boundaries for both implementations."""
     modax.set_precision("double")
-    report = begin(args.out, args.name, ["modax-solvers", "numba-enzyme-cuda"])
+    report = begin(
+        args.out, args.name, ["modax-solvers", "numba-enzyme-cuda", "diffrax", "equinox"]
+    )
     rows = jax.device_put(next(inputs())[1])
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     order, _, scale, score, _ = build_target(args.data, spec)
@@ -76,11 +82,12 @@ def benchmark(args):
         backend=args.backend,
     )
     force = make_force(score)
-    if args.backend == "upstream":
+    if args.backend in ("upstream", "diffrax"):
         from .diffrax_control import UPSTREAM
 
         solver, duration = measured(Endpoint, rows[:, :6])
-        options = dict(source=UPSTREAM, chunk=args.chunk, method="fixediter_kvaerno5")
+        method = "fixediter_kvaerno5" if args.backend == "upstream" else "kvaerno5"
+        options = dict(source=UPSTREAM, chunk=args.chunk, method=method)
     elif args.backend == "cuda":
         opt = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
         solver, duration = measured(Endpoint, rows[:, :6], 512, opt)
@@ -102,12 +109,20 @@ def benchmark(args):
 
         solver, duration = measured(make, rows[:, :6])
         options = asdict(solver.options)
-    compute = (
-        upstream_compute(solver, args.upstream, args.chunk)
-        if args.backend == "upstream"
-        else solver.compute
-    )
     report.update(setup_s=duration, options=options, projection=solver.projection.options())
+    waves = np.asarray(solver.model.PE.k_axis_perturbations)
+    if waves.shape != (200,):
+        raise ValueError("Expected the common 200-mode grid")
+    report["wave_sha256"] = digest(waves)
+    snapshot(args.out, report)
+    # Prepare the same background batch in all four processes. The pinned fixed
+    # iteration solver requires a sparsity probe before tracing evolution_one_k.
+    (z, _, _), report["prepare_background_s"] = measured(solver.background, rows[:, :6], False)
+    if args.backend in ("upstream", "diffrax"):
+        compute = upstream_compute(solver, args.upstream, args.chunk, method, z, report)
+    else:
+        compute = solver.compute
+    del z
     snapshot(args.out, report)
     baseline = solver.background
     shared = stages(solver.model, solver.gpu)
@@ -180,7 +195,9 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("data", type=Path)
     parser.add_argument("--name", required=True)
-    parser.add_argument("--backend", choices=["cuda", "modax", "upstream"], required=True)
+    parser.add_argument(
+        "--backend", choices=["cuda", "modax", "upstream", "diffrax"], required=True
+    )
     parser.add_argument("--upstream", type=Path)
     parser.add_argument("--chunk", type=int, default=100)
     parser.add_argument("--native-only", action="store_true")
@@ -188,7 +205,7 @@ if __name__ == "__main__":
     parser.add_argument("--drop-frozen", action="store_true")
     parser.add_argument("--warm", type=int, default=3)
     settings = parser.parse_args()
-    if settings.backend == "upstream" and not settings.upstream:
+    if settings.backend in ("upstream", "diffrax") and not settings.upstream:
         parser.error("Pass the pinned upstream source directory")
     if settings.backend != "modax" and (settings.width or settings.drop_frozen):
         parser.error("Only modax has a direction limit or a reduced hierarchy")
