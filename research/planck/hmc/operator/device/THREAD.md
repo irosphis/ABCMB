@@ -128,3 +128,61 @@ the field to each basis vector, measures the residual in double precision
 and also checks recovery with a condition-aware bound. The FP64
 recovery test keeps the original tolerance. A small residual alone
 cannot guarantee accurate state recovery.
+
+## T4 measurements at four widths
+
+[Timings and Planck scores](thread-t4.json) | [CPU rescoring](../../reference/score_independent.py)
+
+The fastest layout depends on batch width. A block of four warps
+wins for 2, 4 and 8 skies. A single thread per mode wins at 16.
+Even the serial sparse FP64 solver overtakes the cooperative solver
+at that width. The second comparison isolates an important part of
+the crossover from arithmetic precision.
+
+These are median seconds for the perturbation kernel alone. Four
+synchronized warm calls alternate launch order after one first call
+per method and width. They use a Tesla T4 with 15,360 MiB, driver
+580.82.07, CuPy 13.6.0 and JAX 0.8.1. Each sky has 200 independent
+wave modes. Widths above two tile the first pair. The code checks
+equality across repeats. Only the original two skies enter projection
+and Planck scoring.
+
+| Method | 2 | 4 | 8 | 16 | Largest absolute log likelihood difference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four warps, FP64 | 0.45667 | 0.86554 | 1.69952 | 3.35397 | 0 |
+| Serial PCR, full | 8.13977 | 7.79158 | 8.76212 | 10.97128 | 1.70e-9 |
+| Serial PCR, active | 3.22437 | 3.04858 | 3.47655 | 4.39815 | 1.79e-9 |
+| Serial sparse, FP64 | 2.29883 | 2.11341 | 2.25212 | 2.66484 | 1.20e-9 |
+| Serial sparse, mixed | 2.03496 | 1.88237 | 2.08280 | 2.39190 | 5.85e-4 |
+| Serial sparse, FP32 | 2.02005 | 1.84907 | 2.05603 | 2.34870 | 1.24e-2 |
+
+With 400 modes and 32 threads per block the serial kernel launches
+only 13 blocks on 40 streaming multiprocessors. At width 16 the
+same kernel launches 100 blocks. For the cooperative solver the
+number of blocks grows from 400 to 3,200. Its throughput changes
+from 876 to 954 modes per second. The mixed sparse solver goes
+from 197 to 1,338. These counts limit the hardware available at
+small widths. They do not determine achieved occupancy.
+
+Reusing time coefficients and truncating the active linear system
+still leaves substantial work per thread. The sparse FP64 kernel
+uses 255 registers and 14,800 local bytes per thread. Both reduced
+precision versions use 255 registers and 7,328 local bytes. At
+width 16 the extra 1.8% time for mixed precision over FP32 buys
+a factor of 21 smaller worst likelihood change on this pair.
+The Plik covariance distances stay below 0.002 for mixed precision.
+The original SimAll values agree on both inputs for every solver.
+Two inputs cannot establish a bound on posterior bias.
+
+All trajectories used the same aligned Rodas5P controller with the
+original 0.03 ceiling. Source revision
+[f989e20](https://github.com/irosphis/ABCMB/commit/f989e20309a22fead257225b44469606b1504ca4)
+also includes a separate phase limiter. Its timings should be compared
+with the matching control. No sampler selected the independent
+kernels. To rescore in the isolated CPU environment, run the following
+from research/planck after collecting the independent output.
+
+```bash
+python hmc/reference/score_independent.py results/thread \
+  --data "$PLANCK_DATA" --out results/thread-t4.json
+```
