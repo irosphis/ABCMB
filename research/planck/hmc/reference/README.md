@@ -4,6 +4,10 @@
 
 [Four-chain mixed-precision run](MIXED.md) · [384 matched CUDA and CLASS replays](REPLAY.md)
 
+The [independent four-chain Cobaya comparison](METROPOLIS.md) uses
+the same physical priors as the [mixed CUDA run](MIXED.md). Its low
+effective sample size limits what the posterior comparison can resolve.
+
 ## Specify the same inference problem
 
 The CPU process uses Cobaya 3.6.2, CLASS 3.4.4.0 and the NumPy backend
