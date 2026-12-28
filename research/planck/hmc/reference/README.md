@@ -128,3 +128,30 @@ components and the table indices, executes independent position and
 momentum updates and checks the reverse path. Removing SimAll in the
 replay changes only a local decision at a fixed start and proposal.
 This counterfactual is not a new chain.
+
+## Draw paired marginal contours
+
+After running diagnose.py with both chain directories, use the pinned
+reference environment with NumPy, SciPy and Matplotlib.
+
+~~~sh
+python hmc/reference/contours.py results/gpu --second results/cpu \
+  --out results/planck --draft
+~~~
+
+Pass the two filename prefixes produced by diagnose.py. Use --draft
+for incomplete runs. The PNG and PDF show the six shared cosmological
+coordinates. The CSV includes means, standard deviations, five quantiles,
+rank diagnostics, mean MCSE and lag-one autocorrelation for all 27
+parameters in physical units. The figure scales the baryon density
+by 1000 for readability. The CSV leaves it unchanged.
+
+The one-dimensional display uses a Gaussian kernel of width 0.18
+sample standard deviations. Each two-dimensional histogram is smoothed
+by a Gaussian with covariance 0.24 squared times the sample covariance.
+Contour thresholds accumulate density in decreasing order to enclose
+68% and 95%. The range for integration covers every sample plus a
+kernel margin. Only the display window is cropped. All estimates,
+diagnostics and CSV values use the retained draws without smoothing.
+The plot's diagnostic extrema are over the six cosmological coordinates.
+Inspect the joint diagnostics before interpreting a comparison.
