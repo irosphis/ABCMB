@@ -17,15 +17,22 @@ from .source import kernel_source
 LOCK = RLock()
 
 
+def cuda_unit(name, kernel, handler):
+    """Generate one translation unit with an independent NVRTC cache per context."""
+    runtime = Path(__file__).with_name("runtime.cc").read_text()
+    return (runtime.replace("@NAME@", name).replace("@KERNEL@", kernel)
+            .replace("@BINDING@", handler.strip()))
+
+
 def translation_unit(pe, grid, directions, *, warp=False):
     if not jax.config.x64_enabled:
         raise ValueError("Use JAX_ENABLE_X64=true for the physical CUDA solver")
     kernel = kernel_source(pe, grid, directions, warp=warp)
     cols, _ = pe._table_layout()
     header = Path(__file__).with_name("binding.cc").read_text()
-    return (header.replace("@KERNEL@", kernel)
-            .replace("@COLUMNS@", str(directions+1)).replace("@ROWS@", str(grid.size))
-            .replace("@KEEP@", str(103 if cols is None else len(cols))))
+    handler = (header.replace("@COLUMNS@", str(directions+1)).replace("@ROWS@", str(grid.size))
+               .replace("@KEEP@", str(103 if cols is None else len(cols))))
+    return cuda_unit("evolve", kernel, handler)
 
 
 def compile_binding(source, dest):
@@ -40,21 +47,26 @@ def compile_binding(source, dest):
 
 @lru_cache(maxsize=None)
 def _register(source):
-    name = "abcmb_scalar_" + sha256(source.encode()).hexdigest()[:24]
+    name = "abcmb_cuda_" + sha256(source.encode()).hexdigest()[:24]
     # Driver libraries are supplied by the machine, not by the CUDA Python wheel.
     driver = ctypes.CDLL("libcuda.so.1", mode=ctypes.RTLD_GLOBAL)
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp)/"evolve.so"
+        path = Path(tmp)/"kernel.so"
         compile_binding(source, path)
         lib = ctypes.CDLL(str(path))
-    jax.ffi.register_ffi_target(name, jax.ffi.pycapsule(lib.abcmb_evolve), platform="CUDA")
+    jax.ffi.register_ffi_target(name, jax.ffi.pycapsule(lib.abcmb_call), platform="CUDA")
     return name, lib, driver
+
+
+def register(source):
+    with LOCK:
+        target, _, _ = _register(source)
+    return target
 
 
 def make_call(pe, grid, directions, *, warp=False):
     """Bind a pure JIT-compatible launch for a statically known direction count."""
-    with LOCK:
-        target, _, _ = _register(translation_unit(pe, grid, directions, warp=warp))
+    target = register(translation_unit(pe, grid, directions, warp=warp))
     cols, _ = pe._table_layout()
     count = 103 if cols is None else len(cols)
 

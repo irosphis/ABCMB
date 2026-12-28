@@ -81,7 +81,7 @@ def run(args):
         linear_precision=args.linear_precision,
         interior_table=args.interior_table,
         paired_interior=args.paired_interior,
-        endpoint_projection="native",
+        endpoint_projection="cuda_native" if args.cuda_projection else "native",
         angular_cache=args.angular_cache,
         row_major=args.row_major,
         indexed_saves=indexed_saves,
@@ -188,6 +188,12 @@ def run(args):
         angular = clock("angular_build", geometry, model.SS)
         report["angular_table_MiB"] = sum(a.nbytes for a in angular) / 2**20
 
+    if args.cuda_projection:
+        from projection.radial import projector as moving_projector, radial_data
+        moving_grid = clock("moving_grid", radial_data, model.SS)
+        fused = clock("moving_binding", moving_projector, model.SS, True)
+        report["moving_table_MiB"] = sum(a.nbytes for a in moving_grid)/2**20
+
     grid = None
     if args.interior_table:
         from projection.lensed import projector, table_bytes
@@ -222,6 +228,8 @@ def run(args):
             if grid is None:
                 raise RuntimeError("Missing fixed table for an interior force")
             return clock(tag + "_cls", cached, grid, z, dz, dp, pt, dpt, angular)
+        if args.cuda_projection:
+            return clock(tag + "_cls", fused, moving_grid, z, dz, dp, pt, dpt, angular)
         return clock(tag + "_cls", project, z, dz, dp, pt, dpt, angular)
 
     def gradients(x, tag, *, interior=False):
@@ -403,6 +411,8 @@ def parse_args(argv=None):
                    help="Keep HyRex adaptive control flow scalar across independent histories")
     p.add_argument("--warp-evolution", action="store_true",
                    help="Solve each tridiagonal hierarchy inside one warp with sparse feedback")
+    p.add_argument("--cuda-projection", action="store_true",
+                   help="Fuse the moving native transfer integral and its JVP in CUDA")
     p.add_argument("--angular-cache", action="store_true",
                    help="Cache FP64 Wigner functions while retaining all lensing angles and multipoles")
     p.add_argument("--cuda-evolution", action="store_true",
@@ -456,6 +466,9 @@ def parse_args(argv=None):
     a = p.parse_args(argv)
     if a.node_design is not None and a.grid != "sparse":
         p.error("--node-design requires --grid sparse")
+    if a.cuda_projection and (not a.angular_cache or not a.implicit_mode or a.paired_saves
+                              or a.paired_implicit):
+        p.error("--cuda-projection requires --angular-cache and an unpaired --implicit-mode")
     if a.warp_evolution and not a.cuda_evolution:
         p.error("--warp-evolution requires --cuda-evolution")
     if a.cuda_evolution and (a.implicit_mode != "shared" or a.paired_saves or a.paired_implicit

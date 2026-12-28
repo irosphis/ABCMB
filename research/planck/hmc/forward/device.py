@@ -15,7 +15,7 @@ from research.planck.hmc.operator.device.coefficients import Grid
 from research.planck.hmc.operator.device.stages import cuda_evolution
 
 
-def run(out, rate=512, warp=False, mapped=False):
+def run(out, rate=512, warp=False, mapped=False, cuda_projection=False, differences=False):
     dev = jax.devices()[0]
     assert dev.platform == "gpu" and jax.config.x64_enabled
     if (out / "summary.json").exists():
@@ -36,6 +36,13 @@ def run(out, rate=512, warp=False, mapped=False):
                   times=model.PE.specs["n_lna_PE"], rate=rate, angular_build_s=angular,
                   angular_MiB=sum(a.nbytes for a in geom)/2**20, radial_precision="float32",
                   batches=[])
+    variants = ("native", "angular", "radial", "both")
+    if cuda_projection:
+        from projection.radial import projector as moving_projector, radial_data
+        data, report["moving_grid_s"] = measured(radial_data, model.SS)
+        fused, report["moving_binding_s"] = measured(moving_projector, model.SS, False)
+        report["moving_table_MiB"] = sum(a.nbytes for a in data)/2**20
+        variants += ("fused",)
     print("Initialized", report, flush=True)
     snapshot(out, report)
     radial = None
@@ -53,10 +60,11 @@ def run(out, rate=512, warp=False, mapped=False):
             radial, report["radial_build_s"] = measured(build, z, pt, jnp.float32)
             report["radial_MiB"] = table_bytes(radial)/2**20
         print("Batch", i, row, flush=True)
-        variants = ("native", "angular", "radial", "both")
         for name in variants if i in (0, 1, 4) else variants[::-1]:
-            angles = geom if name in ("angular", "both") else None
+            angles = geom if name in ("angular", "both", "fused") else None
             fn, prefix = (reuse, (radial,)) if name in ("radial", "both") else (native, ())
+            if name == "fused":
+                fn, prefix = fused, (data,)
             (cube, _), elapsed = measured(fn, *prefix, z, None, None, pt, None, angles)
             assert cube.devices() == {dev} and cube.shape == (2, 4, 2509)
             save(out, f"{name}_{i}", c=cube)
@@ -66,6 +74,18 @@ def run(out, rate=512, warp=False, mapped=False):
         report["peak_MiB"] = dev.memory_stats()["peak_bytes_in_use"]/2**20
         snapshot(out, report)
     save(out, "inputs", rows=rows, z_reion=np.asarray(redshifts))
+    if differences:
+        from difference import generate
+
+        def compute(x):
+            z, _, _ = on_host(jax.device_put(x, dev), False)
+            current, _, status = evolve(z, None)
+            info = np.asarray(status)
+            if np.any(info[..., 0]) or np.any(info[..., 3] != report["times"]):
+                raise RuntimeError("Failed finite-difference trajectory")
+            c, _ = fused(data, z, None, None, current, None, geom)
+            return c, status
+        generate(out, compute)
 
 
 if __name__ == "__main__":
@@ -74,5 +94,10 @@ if __name__ == "__main__":
     parser.add_argument("--rate", type=int, default=512)
     parser.add_argument("--warp-evolution", action="store_true")
     parser.add_argument("--map-recombination", action="store_true")
+    parser.add_argument("--cuda-projection", action="store_true")
+    parser.add_argument("--differences", action="store_true")
     args = parser.parse_args()
-    run(args.out, args.rate, args.warp_evolution, args.map_recombination)
+    if args.differences and not args.cuda_projection:
+        parser.error("--differences requires --cuda-projection")
+    run(args.out, args.rate, args.warp_evolution, args.map_recombination,
+        args.cuda_projection, args.differences)
