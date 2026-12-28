@@ -32,7 +32,7 @@ METHODS = {
 }
 
 
-def integrate(out, rate, differences):
+def integrate(out, rate, differences, meter=False):
     if (out/"summary.json").exists():
         raise FileExistsError(out)
     points = fixture()
@@ -91,6 +91,18 @@ def integrate(out, rate, differences):
                             changed_modes=int(np.any(prev_status != stats, axis=-1).sum()))
                     else:
                         paired[pair] = history, stats
+                if meter and tag == f"{label}_{len(points)-1}" and key in ("combined", "combined_local"):
+                    from meter import study
+                    info = current.setdefault("meter", {})
+                    try:
+                        info[key], counts = study(pe, grid, METHODS[key], args,
+                                                  pe.k_axis_perturbations, stats, history)
+                        save(out, f"cycles_{key}_{label}", counts=counts, waves=pe.k_axis_perturbations)
+                        print(label, key, info[key]["relative_cost"], flush=True)
+                    except Exception as error:
+                        # Profiling uses optional CuPy and is separate from the XLA evaluations.
+                        info[key] = dict(failure=type(error).__name__, message=str(error)[:240])
+                        print(label, key, info[key], flush=True)
                 (pt, dpt), decode_s = measured(decode, history, args[-1], z, dz)
                 (c, jac), projection_s = measured(project, solver.table, z, dz, dp, pt, dpt,
                                                   solver.angular)
@@ -128,5 +140,7 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("--rate", type=int, default=512)
     p.add_argument("--differences", action="store_true")
+    p.add_argument("--meter", action="store_true",
+                   help="Use separate clock64-instrumented Rodas5P replicas after warm-up")
     opts = p.parse_args()
-    integrate(opts.out, opts.rate, opts.differences)
+    integrate(opts.out, opts.rate, opts.differences, opts.meter)
