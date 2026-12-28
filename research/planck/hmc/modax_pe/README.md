@@ -185,7 +185,9 @@ The native ABCMB Kvaerno5 clock uses absolute and relative tolerances of
 $10^{-8}$. Different integrators and tolerances can change the table.
 Do not interpret this check as a solver speed comparison.
 
-The diagnostic in [rsa.py](rsa.py) isolates the jump from the discrete RSA
+The [switch timing study](SWITCHES.md) compares the first-hit rule with
+continuous roots for the native and shared clocks. The diagnostic in
+[rsa.py](rsa.py) isolates the jump from the discrete RSA
 lookup. For a displaced pair we preserve both physical background rows.
 Only the first-hit index of each mode is reset to the reference cosmology
 for a second pass. Both the ODE and the output-table substitution read the
