@@ -25,6 +25,8 @@ METHODS = {
     "rodas": Evolution("rodas5p", descending=True),
     "combined": Evolution("rodas5p", align_events=True, descending=True),
     "combined_local": Evolution("rodas5p", align_events=True, descending=True, register_factors=True),
+    "combined_phase": Evolution("rodas5p", align_events=True, descending=True,
+                                register_factors=True, phase_limit=True),
     "combined_mixed": Evolution("rodas5p", align_events=True, descending=True,
                                 register_factors=True, pcr_precision="mixed"),
     "combined_fp32": Evolution("rodas5p", align_events=True, descending=True,
@@ -132,7 +134,7 @@ def integrate(out, rate, differences, meter=False):
                 for j, step in enumerate(STEPS):
                     x = np.repeat(points[0, :1], 2, axis=0)
                     x[:, i] += np.array([1., -1.])*step*scale[i]
-                    evaluate(x, f"fd_{i}_{j}", ("baseline", "events", "combined"))
+                    evaluate(x, f"fd_{i}_{j}", ("baseline", "events", "combined", "combined_phase"))
 
 
 if __name__ == "__main__":

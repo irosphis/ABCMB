@@ -32,6 +32,9 @@ def test_new_options_are_explicit():
     args = ["--cuda-evolution", "--warp-evolution", "--pcr-precision", "mixed"]
     cfg = Evolution.parse(parser.parse_args(args), parser)
     assert cfg.register_factors and cfg.pcr_precision == "mixed"
+    with pytest.raises(SystemExit):
+        Evolution.parse(parser.parse_args(args+["--phase-limit"]), parser)
+    assert Evolution.parse(parser.parse_args(args+cmd+["--phase-limit"]), parser).phase_limit
 
 
 def event_library(tmp_path):

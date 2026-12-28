@@ -22,6 +22,9 @@ struct Work {
     double leading[4*19];
     double left_node[NC>1?11*N:1],left_coeff[NC>1?NC*STRIDE:1];
 #endif
+#if PHASE_LIMIT
+    double first_save, frequency;
+#endif
     int invalid;
     Events events;
     int region;
@@ -41,6 +44,9 @@ __device__ __noinline__ void assemble(
         double f = u-index;
         const double* knots = bg.knots+(index+1)*STRIDE;
         w.coeff[i] = interpolate(knots, i, f);
+#if PHASE_LIMIT
+        if (i==G && scale!=0.) w.frequency = bg.k*w.coeff[i];
+#endif
 #if RODAS
         if (scale!=0.) w.coeff[NC*STRIDE+i]=RATE*slope(knots,i,f);
 #endif
@@ -191,7 +197,16 @@ __device__ __noinline__ bool adjust(
         factor = keep ? fmax(1., fmin(10., factor)) : fmax(0.2, fmin(0.9, factor));
         double dt = (control.end-control.t)*factor;
         double dw = (control.wend-control.wt)*factor;
-        if (dt >= 0.03) { dt = 0.03; dw = 0.; }
+        double cap = 0.03;
+#if PHASE_LIMIT
+        // Extra headroom vanishes at the first dense-output time.
+        const double gap = w.first_save-(keep ? control.end : control.t);
+        if (gap > 0.) {
+            double x = fmin(1., 2.*gap);
+            cap += (x*x*(3.-2.*x))*(.1/sqrt(1.+w.frequency*w.frequency));
+        }
+#endif
+        if (dt >= cap) { dt = cap; dw = 0.; }
         ++control.trials;
         if (keep) {
             ++control.accepted;
@@ -285,6 +300,9 @@ extern "C" __global__ void evolve(
     }
     if (i == 0) {
         double t0 = starts[b];
+#if PHASE_LIMIT
+        w.first_save = save[cosmo*samples];
+#endif
         ctrl = {t0, t0+0.01, 1., 1., 1., 0, 0};
         w.invalid = (t0 >= -20. && t0 < 0. && cut > t0+0.01 && k > 0. &&
                     (FIXED || save[cosmo*samples] >= t0)) ? 0 : 6;
