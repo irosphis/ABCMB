@@ -1,0 +1,134 @@
+{
+  "times": [
+    -11.0,
+    -9.0,
+    -8.0,
+    -7.2,
+    -7.0,
+    -6.8,
+    -6.0,
+    -5.0,
+    -4.0,
+    -2.0,
+    -0.1
+  ],
+  "gamma": 0.26,
+  "k_count": 200,
+  "cosmologies": 2,
+  "by_step": {
+    "0.001": {
+      "0": {
+        "matrices": 2794,
+        "max_entry_error": 9.053888849102396e-13,
+        "max_entry_error_log_a": -11.0,
+        "max_solution_error": 3.5132792720111695e-13,
+        "max_solution_error_log_a": -11.0,
+        "max_backward_error": 3.434161025206183e-14,
+        "max_backward_error_log_a": -11.0
+      },
+      "3": {
+        "matrices": 1012,
+        "max_entry_error": 5.568829986620789e-14,
+        "max_entry_error_log_a": -11.0,
+        "max_solution_error": 2.2060267918297037e-14,
+        "max_solution_error_log_a": -11.0,
+        "max_backward_error": 9.928517169683732e-15,
+        "max_backward_error_log_a": -11.0
+      },
+      "1": {
+        "matrices": 18,
+        "max_entry_error": 9.455599488048145e-16,
+        "max_entry_error_log_a": -8.0,
+        "max_solution_error": 4.3735508484850687e-16,
+        "max_solution_error_log_a": -2.0,
+        "max_backward_error": 1.6373991057623675e-16,
+        "max_backward_error_log_a": -7.2
+      },
+      "7": {
+        "matrices": 576,
+        "max_entry_error": 4.598835986887888e-16,
+        "max_entry_error_log_a": -6.0,
+        "max_solution_error": 3.1693723182558187e-15,
+        "max_solution_error_log_a": -4.0,
+        "max_backward_error": 9.649960685967863e-17,
+        "max_backward_error_log_a": -0.1
+      }
+    },
+    "0.01": {
+      "0": {
+        "matrices": 2794,
+        "max_entry_error": 9.053888849102396e-13,
+        "max_entry_error_log_a": -11.0,
+        "max_solution_error": 3.0191050382256866e-11,
+        "max_solution_error_log_a": -11.0,
+        "max_backward_error": 3.373392460969312e-13,
+        "max_backward_error_log_a": -11.0
+      },
+      "3": {
+        "matrices": 1012,
+        "max_entry_error": 5.568829986620789e-14,
+        "max_entry_error_log_a": -11.0,
+        "max_solution_error": 1.841210969793893e-13,
+        "max_solution_error_log_a": -11.0,
+        "max_backward_error": 7.242593277643457e-14,
+        "max_backward_error_log_a": -11.0
+      },
+      "1": {
+        "matrices": 18,
+        "max_entry_error": 9.455599488048145e-16,
+        "max_entry_error_log_a": -8.0,
+        "max_solution_error": 5.877999059364011e-16,
+        "max_solution_error_log_a": -7.2,
+        "max_backward_error": 1.2380819189394002e-16,
+        "max_backward_error_log_a": -8.0
+      },
+      "7": {
+        "matrices": 576,
+        "max_entry_error": 4.598835986887888e-16,
+        "max_entry_error_log_a": -6.0,
+        "max_solution_error": 1.6600405790984468e-14,
+        "max_solution_error_log_a": -0.1,
+        "max_backward_error": 1.62755838183427e-17,
+        "max_backward_error_log_a": -0.1
+      }
+    },
+    "0.0001": {
+      "0": {
+        "matrices": 2794,
+        "max_entry_error": 9.053888849102396e-13,
+        "max_entry_error_log_a": -11.0,
+        "max_solution_error": 8.074128376808564e-14,
+        "max_solution_error_log_a": -11.0,
+        "max_backward_error": 3.6183071132384846e-15,
+        "max_backward_error_log_a": -11.0
+      },
+      "3": {
+        "matrices": 1012,
+        "max_entry_error": 5.568829986620789e-14,
+        "max_entry_error_log_a": -11.0,
+        "max_solution_error": 1.2201427184466002e-15,
+        "max_solution_error_log_a": -11.0,
+        "max_backward_error": 4.2731431680902924e-16,
+        "max_backward_error_log_a": -11.0
+      },
+      "1": {
+        "matrices": 18,
+        "max_entry_error": 9.455599488048145e-16,
+        "max_entry_error_log_a": -8.0,
+        "max_solution_error": 3.813907909245817e-16,
+        "max_solution_error_log_a": -8.0,
+        "max_backward_error": 1.817152683910781e-16,
+        "max_backward_error_log_a": -8.0
+      },
+      "7": {
+        "matrices": 576,
+        "max_entry_error": 4.598835986887888e-16,
+        "max_entry_error_log_a": -6.0,
+        "max_solution_error": 5.954108653761733e-14,
+        "max_solution_error_log_a": -0.1,
+        "max_backward_error": 1.6615856744259445e-16,
+        "max_backward_error_log_a": -0.1
+      }
+    }
+  }
+}
