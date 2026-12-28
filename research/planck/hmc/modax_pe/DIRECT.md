@@ -8,6 +8,10 @@ expansion only for the proposal and a direct solution for each
 Metropolis endpoint. Timings of these two experiments measure different
 quantities.
 
+An [optional comparison](INTERIOR.md) tests a SimAll proposal force,
+a modax interior with FP64 CUDA endpoints and numerical reversibility.
+It runs fresh direct solutions in the backward direction.
+
 A [separate batch experiment](WIDE.md) can follow both trajectories
 to measure the effect of simultaneous physical inputs at larger
 batch sizes. The two-chain transition kernel stays unchanged.

@@ -139,3 +139,160 @@ def test_rejects_inconsistent_shapes():
         jax.jvp(wrong, (z,), (z,))
     with pytest.raises(ValueError):
         block(lambda x: x, steps=0, count=3)
+
+
+def test_two_force_scan_uses_only_endpoint_values():
+    # Give the internal nodes a deliberately wrong energy and a position-only
+    # force with a nonzero curl. Check both proposal directions independently.
+    from .replay_direct import trace
+
+    z, root, matrix = fixture()
+    joint, score, decode = model(z)
+    fn = value_force(joint, score, decode, independent=False)
+
+    def internal(q, r, m):
+        v, g, c, j, x, s = fn(q, r, m)
+        delta = 0.11 * q[:, 1]
+        return v + 700.0, g.at[:, 0].add(delta), c.at[:, 0].add(700.0), j, x, s
+
+    v, g, c, ld, *_ = fn(z, root, matrix)
+    key = jax.random.PRNGKey(73)
+    state = (key, z, v, g, c)
+    dt, steps, count = 0.23, 3, 8
+    run = jax.jit(block(fn, steps=steps, count=count, interior=internal))
+    end, log = run(state, dt, root, matrix)
+    assert np.all(np.asarray(log["parts"][:, :-1, :, 0]) > 600.0)
+    assert np.all(np.asarray(log["parts"][:, -1, :, 0]) < 1.0)
+
+    def physical(q):
+        return tuple(map(np.asarray, decode(q @ root.T)[:2]))
+
+    info = trace(
+        dict(
+            z=np.asarray(z),
+            force=np.asarray(g),
+            parts=np.asarray(c),
+            ld=np.asarray(ld),
+            value=np.asarray(v),
+        ),
+        [dict(jax.device_get(log), x=physical(log["z"])[0])],
+        dt,
+        73,
+        physical,
+    )
+    assert info["decisions"] == count * len(z)
+    # Reverse the raw Verlet orbit, even for rejected candidates.
+    pos = z
+    for i in range(count):
+        t = log["position"][i, -1]
+        p = -log["p1"][i]
+        back_force = fn(t, root, matrix)[1]
+        for j in range(steps):
+            p = p + 0.5 * dt * back_force
+            t = t + dt * p
+            back_force = (fn if j == steps - 1 else internal)(t, root, matrix)[1]
+            p = p + 0.5 * dt * back_force
+        np.testing.assert_allclose(t, pos, rtol=1.0e-11, atol=1.0e-11)
+        np.testing.assert_allclose(-p, log["p0"][i], rtol=1.0e-11, atol=1.0e-11)
+        pos = log["z"][i]
+    value, force, parts, *_ = fn(end[1], root, matrix)
+    for got, wanted in zip(end[2:], (value, force, parts), strict=True):
+        np.testing.assert_allclose(got, wanted, rtol=1.0e-11, atol=1.0e-11)
+    with pytest.raises(ValueError):
+        block(fn, steps=1, count=1, interior=internal)
+
+
+@pytest.mark.parametrize("independent", [False, True])
+def test_secant_only_changes_the_kick(independent):
+    """The score still uses the bin value. Both EE and calibration respond."""
+    from lowe_force import LowEForce
+
+    if independent:
+        pytest.importorskip("modax")
+
+    z, root, _ = fixture()
+    guide = LowEForce(np.arange(10, dtype=float)[None, :] ** 2, np.ones(1), 2, 6)
+
+    def decode(q):
+        return q.at[:, 6].add(1.1), jnp.zeros(len(q)), None, None
+
+    def joint(x):
+        c = jnp.zeros((len(x), 4, 5)).at[:, 1, 2].set(4.0 + x[:, 0])
+        j = jnp.zeros((6, *c.shape)).at[0, :, 1, 2].set(1)
+        return c, j
+
+    def score(x, c):
+        v = c[:, 1, 2] / x[:, 6] ** 2
+        terms = jnp.zeros((len(x), 4)).at[:, 2].set(jnp.floor(v) ** 2)
+        return terms.at[:, 0].set(-0.5 * jnp.sum(x * x, axis=-1))
+
+    expected = value_force(joint, score, decode, independent=independent)
+    guided = value_force(joint, score, decode, independent=independent, lowe=guide)
+    a = jax.jit(expected)(z, root)
+    b = jax.jit(guided)(z, root)
+    for k in (0, 2, 3, 4, 5):
+        np.testing.assert_allclose(a[k], b[k], rtol=1e-13, atol=1e-13)
+    x = b[4]
+    v = (4 + x[:, 0]) / x[:, 6] ** 2
+    s = 2 * jnp.floor(v)
+    assert (v > 1).all() and (v < 8).all()
+    delta = jnp.zeros_like(x).at[:, 0].set(s / x[:, 6] ** 2).at[:, 6].set(-2 * s * v / x[:, 6])
+    np.testing.assert_allclose(b[1] - a[1], delta @ root, rtol=1e-13, atol=1e-13)
+
+
+def test_fp64_replay_checks_rejected_endpoints_and_internal_sentinels(tmp_path):
+    from .interior import verify
+
+    q = np.arange(4 * 3 * 2 * 2, dtype=float).reshape(4, 3, 2, 2) / 7
+    r = jnp.eye(2)
+    mask = np.array([[True, True], [False, True], [True, False], [False, False]])
+    scores = np.zeros((4, 3, 2, 4))
+    scores[:, :2, :, 2] = 8
+    np.savez(
+        tmp_path / "block_0000.npz", trial=q, position=q, force=-q, accepted=mask, parts=scores
+    )
+    report = dict(blocks=1, block=4, steps=3)
+
+    def physical(x):
+        return x, 0, jnp.ones_like(x), jnp.zeros_like(x)
+
+    def staged(x):
+        return None, None, None, None, jnp.zeros((2, 4)), -x
+
+    samples = verify(tmp_path, report, staged, physical, r)["entries"]
+    assert len(samples) == 6
+    assert [s["accepted"] for s in samples if s["endpoint"]] == mask.tolist()
+    for s in samples:
+        assert s["force_rel"] == [0.0, 0.0]
+        assert s["delta_parts"][0][2] == (0 if s["endpoint"] else 8.0)
+
+
+@pytest.mark.parametrize("steps", [1, 3])
+def test_same_executable_reverse_includes_rejected_and_internal_states(steps, tmp_path):
+    from .roundtrip import audit, instrument
+
+    z, root, matrix = fixture()
+    joint, score, decode = model(z)
+    fn = value_force(joint, score, decode, independent=False)
+
+    def internal(q, r, m):
+        v, g, c, j, x, s = fn(q, r, m)
+        return v + 700.0, g.at[:, 0].add(0.37), c.at[:, 0].add(700.0), j, x, s
+
+    v, g, c, *_ = fn(z, root, matrix)
+    start = (jax.random.PRNGKey(41), z, v, g, c)
+    dt, count = 1.13, 7
+    scan = block(fn, steps=steps, count=count, interior=internal if steps > 1 else None)
+    raw = jax.jit(scan)(start, dt, root, matrix)
+    checked, disabled = instrument(scan, start, count)
+    run = jax.jit(checked).lower(start, dt, root, matrix, disabled).compile()
+    end, log = run(start, dt, root, matrix, disabled)
+    for a, b in zip(jax.tree.leaves(raw), jax.tree.leaves((end, log)), strict=True):
+        np.testing.assert_allclose(a, b, rtol=1.0e-11, atol=1.0e-11)
+    result = audit(tmp_path, run, start, dt, (root, matrix, disabled), log)
+    assert result["paths"] == len(z) * count
+    assert result["rejected"] > 0
+    for name in ("max_position", "max_momentum", "max_orbit", "max_log_ratio", "max_component"):
+        assert result[name] < 1.0e-10
+    with np.load(tmp_path / "reverse.npz", allow_pickle=False) as f:
+        np.testing.assert_array_equal(f["p0"], -log["p1"])

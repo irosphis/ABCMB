@@ -48,12 +48,19 @@ def compile_call(fn, args):
 
 def run(args):
     out = args.out
-    modax.set_precision("double")
+    modax.set_precision("single" if args.interior == "single" else "double")
     report = begin(out, args.backend, ["blackjax", "modax-solvers", "numba-enzyme-cuda"])
     row_host = next(inputs())[1]
     target = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     names, center, scale, score, _ = build_target(args.data, target)
-    force = make_force(score)
+    lowe = None
+    if args.lowe_secant:
+        from lowe_force import LowEForce
+
+        lowe = LowEForce.read(args.data, names)
+    report["lowE_force"] = "one-bin secant" if args.lowe_secant else "omitted"
+    report["endpoint_lowE"] = "SimAll table"
+    force = make_force(score, lowe)
     encode, decode = coordinates(names, center, scale, target)
     # Per-chain translations are fixed, hence have unit Jacobian. At z=0
     # the two distinct starts reproduce the control rows without a matrix inverse.
@@ -118,8 +125,9 @@ def run(args):
             np.testing.assert_array_equal(f["ridge"], args.ridge)
             root, eigen = f["root"], f["eigen"]
     else:
+        metric_force = force if lowe is None else make_force(score)
         (root, eigen), elapsed = measured(
-            lambda: precondition(shift, c, jac, decode, force, pullback, ridge=args.ridge)
+            lambda: precondition(shift, c, jac, decode, metric_force, pullback, ridge=args.ridge)
         )
         report["metric_s"] = elapsed
     save(out, "metric", root=root, x=rows, scale=scale, ridge=args.ridge, eigen=eigen, shift=shift)
@@ -135,7 +143,7 @@ def run(args):
     # hardware bus utilization. The callback moves all leaves on each drift.
     report["background_bytes_per_round"] = info["bytes"] * args.steps
     context = (root, solver.table, solver.angular)
-    fn = value_force(joint, score, physical, independent=not args.no_wrapper)
+    fn = value_force(joint, score, physical, independent=not args.no_wrapper, lowe=lowe)
     start, build = compile_call(fn, (z, *context))
     (value, grad, actual, logdet, initial_x, initial_c), cost = timed(
         start, (z, *context), args.warm
@@ -172,7 +180,7 @@ def run(args):
     print("Joint", args.backend, cost["median_s"], report["stage_to_force_relative"], flush=True)
 
     if args.compare_wrapper:
-        other = value_force(joint, score, physical, independent=args.no_wrapper)
+        other = value_force(joint, score, physical, independent=args.no_wrapper, lowe=lowe)
         alternate, preparation = compile_call(other, (z, *context))
         result, alternative = timed(alternate, (z, *context), args.warm)
         diff = [
@@ -193,10 +201,35 @@ def run(args):
     del start
     state = (jax.random.PRNGKey(args.seed), z, value, grad, actual)
     dt = jnp.asarray(args.dt, dtype=z.dtype)
-    scan = block(fn, steps=args.steps, count=args.block)
+    interior = None
+    if args.interior:
+        from .interior import configure
+
+        fn, interior, context = configure(
+            solver,
+            rows,
+            physical,
+            score,
+            args,
+            report,
+            fn,
+            context,
+            z,
+            (value, grad, actual, logdet, initial_x, initial_c),
+            compile_call,
+            lowe,
+        )
+        snapshot(out, report)
+    scan = block(fn, steps=args.steps, count=args.block, interior=interior)
+    if args.round_trip:
+        from .roundtrip import instrument
+
+        scan, disabled = instrument(scan, state, args.block)
+        context = (*context, disabled)
     runner, report["scan_build"] = compile_call(scan, (state, dt, *context))
     snapshot(out, report)
     for i in range(args.blocks):
+        before = state
         (state, trace), series = timed(runner, (state, dt, *context), 0)
         if any(a.devices() != {solver.gpu} for a in jax.tree.leaves(trace)):
             raise RuntimeError("The trajectory must return on GPU")
@@ -229,6 +262,17 @@ def run(args):
         snapshot(out, report)
     report["end"] = time.time()
     snapshot(out, report)
+    if args.round_trip:
+        from .roundtrip import audit
+
+        report["reverse"] = audit(out, runner, before, dt, context, trace)
+        snapshot(out, report)
+    if args.interior:
+        from .interior import verify
+
+        del runner
+        report["fp64_replay"] = verify(out, report, staged, physical, root)
+        snapshot(out, report)
 
 
 if __name__ == "__main__":
@@ -243,6 +287,17 @@ if __name__ == "__main__":
     p.add_argument("--width", type=int, choices=[1, 2, 4], default=4)
     p.add_argument("--drop-frozen", action="store_true")
     p.add_argument("--no-wrapper", action="store_true")
+    p.add_argument(
+        "--lowe-secant",
+        action="store_true",
+        help="Add the one-bin SimAll secant to proposal forces only",
+    )
+    p.add_argument("--interior", choices=("single", "factors", "double"))
+    p.add_argument(
+        "--round-trip",
+        action="store_true",
+        help="Reverse the final block's raw endpoints with fresh direct solutions after sampling",
+    )
     p.add_argument("--compare-wrapper", action="store_true")
     p.add_argument("--warm", type=int, default=2)
     p.add_argument("--steps", type=int, default=2)
@@ -253,4 +308,6 @@ if __name__ == "__main__":
         p.error("Use positive scales and counts")
     if cfg.backend == "cuda" and (cfg.width != 4 or cfg.drop_frozen):
         p.error("Width and compression are specific to the modax comparison")
+    if cfg.interior and (cfg.backend != "cuda" or cfg.steps < 2):
+        p.error("Use CUDA endpoints and two or more drifts with an interior control")
     run(cfg)

@@ -8,11 +8,32 @@ from dynamics import decide, refresh
 from .bridge import spectrum
 
 
-def value_force(joint, score, decode, *, independent=True):
-    """Return per-chain target values, smooth gradients, components and log Jacobians."""
+def value_force(joint, score, decode, *, independent=True, lowe=None):
+    """Return true target values, proposal forces, components and log Jacobians.
+
+    An optional SimAll secant only changes the force. Its pullback includes
+    the response of the calibration parameter as well as the EE spectrum.
+    """
+    if lowe is not None:
+        from score import make_force
+
+        proposal = make_force(score, lowe)
 
     def evaluate(z, root, *context):
         sky = spectrum(lambda x: joint(x, *context), independent)
+
+        if lowe is not None:
+
+            def forward(u):
+                x, ld, _, _ = decode(u @ root.T)
+                return x, ld, sky(x[:, :6])
+
+            (x, ld, c), reverse = jax.vjp(forward, z)
+            parts, gx, gc = proposal(x, c)
+            if parts.shape != (len(z), 4):
+                raise ValueError("Expected Plik, Commander, raw SimAll and the prior")
+            (force,) = reverse((gx, jnp.ones_like(ld), gc))
+            return parts.sum(-1) + ld, force, parts, ld, x, c
 
         def objective(u):
             x, ld, _, _ = decode(u @ root.T)
@@ -50,18 +71,44 @@ def verlet(evaluate):
     )
 
 
-def block(evaluate, *, steps, count):
-    """Scan time sequentially, advancing the leading chain axis together."""
+def block(evaluate, *, steps, count, interior=None):
+    """Batch chains along the leading axis and advance time sequentially.
+
+    Optionally use a second deterministic force only on internal points.
+    The endpoint forces and target values are always from evaluate. The
+    same sequence of force policies applies on the reversed orbit.
+    """
     if min(steps, count) < 1:
         raise ValueError("Use a positive number of steps and transitions")
 
-    def run(state, dt, root, *context):
-        step = verlet(lambda y: evaluate(y, root, *context))
+    if interior is not None and steps < 2:
+        raise ValueError("A separate interior force needs at least two drifts")
 
-        def move(carry, _):
+    def run(state, dt, root, *context, launches=None):
+        step = verlet(lambda y: evaluate(y, root, *context))
+        if interior is not None:
+            inner = verlet(lambda y: interior(y, root, *context))
+
+        def move(carry, launch):
             key, z, value, force, parts = carry
             key, keys, start = refresh(key, z, value, force)
-            end, history = jax.lax.scan(lambda s, _: step(s, dt), start, None, length=steps)
+            if launch is not None:
+                # Diagnostic launches are supplied after the final checkpoint.
+                # A false flag leaves every fresh draw and retained state intact.
+                enabled, initial, components = launch
+                start, parts = jax.tree.map(
+                    lambda a, b: jnp.where(enabled, b, a),
+                    (start, parts),
+                    (initial, components),
+                )
+            if interior is None:
+                end, history = jax.lax.scan(lambda s, _: step(s, dt), start, None, length=steps)
+            else:
+                mid, prefix = jax.lax.scan(lambda s, _: inner(s, dt), start, None, length=steps - 1)
+                end, last = step(mid, dt)
+                history = jax.tree.map(
+                    lambda a, b: jnp.concatenate((a, b[None]), axis=0), prefix, last
+                )
             result, accepted, prob, delta = decide(keys, start, end)
             kept = jnp.where(accepted[:, None], history["parts"][-1], parts)
             new = (key, result.position, result.logdensity, result.logdensity_grad, kept)
@@ -79,6 +126,6 @@ def block(evaluate, *, steps, count):
             )
             return new, trace
 
-        return jax.lax.scan(move, state, None, length=count)
+        return jax.lax.scan(move, state, launches, length=count)
 
     return run

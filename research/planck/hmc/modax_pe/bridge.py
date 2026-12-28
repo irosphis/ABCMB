@@ -102,15 +102,17 @@ def spectrum(joint, independent=True):
     return sky
 
 
-def evaluator(solver, example):
+def evaluator(solver, example, *, operators=None):
     """Prepare a native CPU HyRex callback and the selected GPU evolution."""
     from boltzmann import stages
 
     _, (native, _, _) = stages(solver.model, map_recombination=True)
     background, metadata = host_tree(lambda x: native(x, True), example)
-    if True not in solver.stages:
-        solver.bind(True)
-    evolve, project = solver.stages[True]
+    if operators is None:
+        if True not in solver.stages:
+            solver.bind(True)
+        operators = solver.stages[True]
+    evolve, project = operators
     samples = solver.samples
 
     def joint(x, table, angular):
