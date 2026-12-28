@@ -2,6 +2,8 @@
 
 [Model and score](control.py) · [CPU chains](chains.py) · [Numerical comparison](matched.json) · [Diagnostics](diagnose.py) · [Replay](replay_tangent.py)
 
+[Four-chain mixed-precision run](MIXED.md) · [384 matched CUDA and CLASS replays](REPLAY.md)
+
 ## Specify the same inference problem
 
 The CPU process uses Cobaya 3.6.2, CLASS 3.4.4.0 and the NumPy backend

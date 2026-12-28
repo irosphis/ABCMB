@@ -1,6 +1,6 @@
 # Where does the CLASS change enter the posterior?
 
-[Driver](paired_posterior.py) | [All matched positions](paired-384.json) | [Spectral audit](paired-bands.json) | [Original run](DIRECT.md) | [Target](README.md)
+[Full paired replays and coordinate audit](REPLAY.md) | [Driver](paired_posterior.py) | [All matched positions](paired-384.json) | [Spectral audit](paired-bands.json) | [Original run](DIRECT.md) | [Target](README.md)
 
 We ran CLASS through an independent Cobaya process at 384 distinct
 positions of the direct ABCMB chain. The largest measured shift was
@@ -104,5 +104,5 @@ to measure the shift from the alternate endpoint to CLASS.
 ```sh
 python hmc/forward/recompute.py run positions.npz "$REPLAY" --data "$DATA"
 JAX_ENABLE_X64=1 JAX_PLATFORMS=cpu python hmc/reference/spectral_shift.py \
-    --paired "$PAIRS" --data "$DATA" --replay "$REPLAY" --out full.json
+    --paired "$PAIRS" --data "$DATA" --replay "$REPLAY" --origin "$RUN" --out full.json
 ```
