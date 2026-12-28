@@ -1,0 +1,70 @@
+# Simultaneous mode batches with the physical Planck score
+
+The [driver](wide.py) evaluates 8, 16 and 32 distinct cosmologies for
+the forward problem and 8 and 16 with four perturbation sensitivities.
+There are 200 modes per cosmology. The first eight positions are common
+to every launch. All positions come from the [historical replay](ENSEMBLE.md).
+Use a separate output directory from the two-chain experiment if the
+latter was already completed.
+
+## Boundaries
+
+1. The driver constructs the native ABCMB background and HyRex histories
+   on CPU in pairs. It encodes them on the GPU. Each pair keeps its own
+   time grid, physical parameters, thermal history and derivatives.
+2. The packed arrays are concatenated on the cosmology axis. A single
+   call advances the full batch, with all modes present. CUDA gives
+   a mode to a cooperative warp group. The modax reader uses a separate
+   compiled solver per regime and recycles the scratch histories with
+   a scan over the regimes. A scan step covers every physical row in
+   the batch. The returned tensor has shape
+   `(1 or 5, batch, 200, 500, 25)`. Its FP64 size alone reaches
+   1,600,000,000 bytes at 16 cosmologies with sensitivities.
+3. Each pair reads its own slice of that tensor to construct the
+   source table, lensed spectra and, where requested, six spectral
+   derivatives. The final score has four components and its smooth
+   gradient has 27 entries. Both the projection and evolution use
+   FP64. LowE is included in the score and excluded from the derivative.
+4. The measurements include synchronization, host transfers and
+   checking all mode counters. They exclude writing results. The first
+   call for each shape includes new compilations and any reusable
+   code or assets from preceding shapes. The board sampler and JAX
+   record different quantities. These processes use the platform
+   allocator to release large unused buffers to the device. It may
+   introduce extra allocation overhead and omit allocator statistics.
+   Compare the implementations within this experiment.
+
+## Running
+
+Follow [DIRECT.md](DIRECT.md) to set up the checkout and GPU monitor.
+Supply positions.npz from [ENSEMBLE.md](ENSEMBLE.md) as the sixth
+argument to the suite to enable these measurements after the direct
+HMC controls. Keep the time to prepare the inputs separate from
+perturbation-only timing. The optional seventh and eighth arguments
+select the number of directions per thread and full or reduced
+late equations for the wide modax experiment. The preceding two
+arguments configure the two-chain experiment separately.
+
+```bash
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" direct \
+    "$WIDTH" "$HIERARCHY" "$WORK/positions.npz" "$WIDE_WIDTH" "$WIDE_HIERARCHY"
+cp gpu_samples.csv out/
+JAX_PLATFORMS=cpu python -m modax_pe.compare_wide out wide.json
+```
+
+The [comparison](compare_wide.py) restores the four-row files that
+were written after timing. It checks the input row order across methods,
+compares full scores and also checks the common rows after changing
+batch size. Check widecuda.exit, widemodax.exit and the recorded
+completeness fields before interpreting the results. In the separate
+CPU reference environment run
+
+```bash
+CLIPY_NOJAX=1 python "$HMC/reference/verify_saved.py" "$DATA" wide-cobaya.json \
+    out/wide*/*.npz
+```
+
+A score batch measures actual theory and likelihood work. There is
+no Markov chain, random proposal or effective sample count in this
+experiment. Success at a particular batch size does not determine the
+largest number of chains the board can support.
