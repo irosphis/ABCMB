@@ -222,7 +222,10 @@ extern "C" __global__ void evolve(
     const int cosmo = b/width;
     const int batch = blocks/width;
     const double k = waves[b%width];
-    const double cut = cuts[b];
+    // The RSA predicate is strictly t > cut. If the first sampled
+    // crossing is today there is no RSA interval in the solve. Stepping
+    // to nextafter(0, -infinity) would leave the final save unwritten.
+    const double cut = cuts[b] == 0. ? 1. : cuts[b];
     const double atol = k > LIMBER ? ATOL2 : k > SPLIT ? ATOL1 : ATOL0;
     const double rtol = k > LIMBER ? RTOL2 : k > SPLIT ? RTOL1 : RTOL0;
     const int slot = i < N ? SLOT[i] : -1;

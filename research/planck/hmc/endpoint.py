@@ -55,7 +55,9 @@ class Endpoint:
         stats = np.asarray(status)
         if np.any(stats[..., 0]) or np.any(stats[..., 3] != self.samples):
             failures = (stats[..., 0] != 0) | (stats[..., 3] != self.samples)
-            raise ArithmeticError(f"Invalid perturbation history {stats[failures][:10]}")
+            where = np.argwhere(failures)[:10]
+            indices = np.column_stack((where, stats[failures][:10]))
+            raise ArithmeticError(f"Invalid [chain, mode, code, trials, rejects, saves] {indices}")
         (c, jac), cl = timed(project, self.table, z, dz, dp, pt, dpt, self.angular)
         if c.shape != (len(x), 4, 2509) or c.devices() != {self.gpu}:
             raise RuntimeError("Invalid lensed TT EE BB TE output")

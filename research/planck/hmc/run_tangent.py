@@ -67,6 +67,18 @@ def recover(path):
         return local, jnp.asarray(archive["root"])
 
 
+def read_anchor(folder, cfg):
+    """Reuse only a fixed proposal expansion. Always solve each initial state again."""
+    original = json.loads((folder/"summary.json").read_text())
+    for k in ("version", "names", "center", "scale", "order", "radius", "ridge"):
+        if original["config"][k] != cfg[k]:
+            raise ValueError(f"Inconsistent reference coefficient option {k}")
+    payload = (folder/"anchor.npz").read_bytes()
+    if hashlib.sha256(payload).hexdigest() != original["anchor_sha256"]:
+        raise ValueError("Reference coefficients failed their digest check")
+    return payload
+
+
 def main(args):
     before = time.perf_counter()
     folder = args.out
@@ -111,6 +123,13 @@ def main(args):
     print("Model setup", session["setup_s"], flush=True)
     if args.resume:
         local, root = recover(anchor_path)
+    elif args.anchor_from:
+        previous = read_anchor(args.anchor_from, cfg)
+        anchor_path.write_bytes(previous)
+        local, root = recover(anchor_path)
+        report["anchor_sha256"] = hashlib.sha256(previous).hexdigest()
+        session["reused_anchor"] = True
+        write()
     else:
         (local, root), session["anchor_s"] = timed(
             coefficients, solver, center, scale, encode, decode, lowe, score, cfg, anchor_path)
@@ -157,7 +176,11 @@ def main(args):
         t = time.perf_counter()
         proposal, path_s = timed(propose, key, *state, root, local, args.dt)
         key, keys, initial, trial, y, ld, fallbacks = proposal
-        c, _, trials, times = solver.compute(y[:, :6], False)
+        try:
+            c, _, trials, times = solver.compute(y[:, :6], False)
+        except ArithmeticError:
+            save(folder/"failed_proposal.npz", round=i, y=y, z=trial.position, keys=keys)
+            raise
         exact, score_s = timed(score, y, c)
         (state, accept, prob, delta), test_s = timed(correct, keys, initial, trial, exact, ld)
         parts = jnp.where(accept[:, None], exact, parts)
@@ -173,7 +196,7 @@ def main(args):
         block.append(row)
         if i < args.audit or (args.audit_every and (i+1)%args.audit_every == 0):
             save(folder/f"spectra_{i:06}.npz", c=c, x=y, raw=exact)
-        if len(block) == args.block or i+1 == args.rounds:
+        if len(block) == args.block or i+1 in (1, 2, 4, 8, 16, args.rounds):
             data = {k: np.stack([m[k] for m in block]) for k in row}
             save(folder/f"block_{i+1-len(block):06}_{i+1:06}.npz", **data)
             save(checkpoint, completed=i+1, key=key, z=state[0], logp=state[1],
@@ -206,7 +229,9 @@ if __name__ == "__main__":
     p.add_argument("--rate", type=int, default=512)
     p.add_argument("--audit", type=int, default=5)
     p.add_argument("--audit-every", type=int, default=100)
-    p.add_argument("--resume", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true")
+    mode.add_argument("--anchor-from", type=Path, help="Use a verified fixed pilot expansion")
     a = p.parse_args()
     if min(a.steps, a.chains, a.rounds, a.block, a.rate) < 1 or min(a.audit, a.audit_every) < 0:
         p.error("Invalid counts")
