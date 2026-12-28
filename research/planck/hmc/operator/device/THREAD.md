@@ -93,3 +93,38 @@ add `--independent results/thread` to the evolution command in
 alternating warm passes and saves the two lensed spectra per method
 for common-input scoring. The clock and trajectory probes require
 CuPy. Neither replaces a production solver by default.
+
+## Arithmetic of the scalar trajectory
+
+The standalone experiment also compares two single-precision variants
+of the generated sparse solver. Pass the same independent-output option
+as above. No sampler or derivative implementation uses these kernels.
+Only the field, including the hierarchy constants and the values read
+from the interpolated table, the sparse system, the state, and the
+stored stage increments are lowered in both variants. In sparse_mixed,
+the Rodas combinations involving the A, C and D coefficients accumulate
+in FP64. In sparse_fp32 these combinations also use FP32. The time
+variable, table interpolation before casting, event search, dense
+polynomial evaluation and error accumulation stay in FP64. The norm
+uses rounded states and increments. The two precisions can therefore
+choose different time meshes.
+
+| Sparse solve on host | Trials over 400 modes | Relative history norm | Largest relative mode norm | Registers | Stack bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FP64 | 209053 | 2.84e-8 | 1.48e-7 | 255 | 14800 |
+| Mixed | 209035 | 4.16e-6 | 1.93e-5 | 255 | 7344 |
+| FP32 | 209176 | 1.23e-5 | 3.00e-5 | 255 | 7344 |
+
+All 500 output times were present for every trajectory. The comparator
+was the independent host solver above. NVRTC compilation for sm_75
+gave the resource counts. GPU runtime and likelihood effects must be
+measured separately.
+
+The synthetic radiation-streaming case with k = 0.05 contains inverse
+fourth powers of k. At the fixed test seed its infinity condition number
+is about 812,000. In FP32 it has an absolute recovery error of 7.51e-5
+and a scaled residual of 1.48e-9. The test builds the matrix by applying
+the field to each basis vector, measures the residual in double precision
+and also checks recovery with a condition-aware bound. The FP64
+recovery test keeps the original tolerance. A small residual alone
+cannot guarantee accurate state recovery.

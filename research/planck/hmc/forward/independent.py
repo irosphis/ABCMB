@@ -17,13 +17,14 @@ def kernels(pe, grid):
     import cupy as cp
 
     results = {}
-    for key in ("warp", "complete", "pcr", "sparse"):
+    for key in ("warp", "complete", "pcr", "sparse", "sparse_mixed", "sparse_fp32"):
         t = time.perf_counter()
         if key == "warp":
             code = kernel_source(pe, grid, 0, warp=True, align_events=True,
                                  descending=True, method="rodas5p", register_factors=True)
         else:
-            code = source(pe, grid, key)
+            algorithm, _, precision = key.partition("_")
+            code = source(pe, grid, algorithm, precision or "fp64")
         mode = "evolve" if key == "warp" else "independent"
         fn = cp.RawKernel(code, mode, options=("--std=c++17",))
         fn.compile()
@@ -83,8 +84,18 @@ def compare(out, solver, grid, batch, original, widths=(2, 4, 8, 16)):
             cases[key] = record = dict(cold_s=launch(key), warm_s=[])
             status = stats.get()
             if np.any(status[..., 0]) or not np.all(status[..., 3] == n):
-                raise ArithmeticError((key, status[status[..., 0] != 0][:5]))
+                failures = status[(status[..., 0] != 0) | (status[..., 3] != n)]
+                record["failed_count"] = len(failures)
+                record["first_errors"] = failures[:5].tolist()
+                snapshot(out, store)
+                if key.startswith("sparse_"):
+                    continue
+                raise ArithmeticError((key, failures[:5]))
             if not bool(cp.isfinite(dest).all()):
+                record["nonfinite"] = True
+                snapshot(out, store)
+                if key.startswith("sparse_"):
+                    continue
                 raise ArithmeticError(f"Nonfinite {key} history")
             if ref is None:
                 ref = dest[:, :2].copy()
@@ -104,13 +115,15 @@ def compare(out, solver, grid, batch, original, widths=(2, 4, 8, 16)):
                     if not bool(cp.array_equal(dest[:, i:i+2], dest[:, :2])):
                         raise ArithmeticError("Repeated inputs produced different trajectories")
 
+        valid = [k for k, v in cases.items() if "trials" in v]
         for repeat in range(4):
-            for key in (bench if repeat%2 else reversed(bench)):
+            for key in (valid if repeat%2 else reversed(valid)):
                 cases[key]["warm_s"].append(launch(key))
-        for key, item in cases.items():
+        for key in valid:
+            item = cases[key]
             item["trajectories_per_s"] = float(blocks/np.median(item["warm_s"]))
         del core, dest, tiled, stats, ref
-        print("Batch", width, {k: round(np.median(v["warm_s"]), 6) for k, v in cases.items()},
+        print("Batch", width, {k: round(np.median(cases[k]["warm_s"]), 6) for k in valid},
               flush=True)
         snapshot(out, store)
     return store

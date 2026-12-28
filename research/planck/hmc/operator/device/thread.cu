@@ -1,27 +1,26 @@
 // One lane owns an adaptive trajectory. Each phase evolves only rows
 // with nonzero slopes. Frozen moments still enter the physical field.
 template<int R>
-__device__ __forceinline__ Row<double> row(
-    const double* p, double k, int phase, int i, bool slope, const double* ref=nullptr
+__device__ __forceinline__ Row<Scalar> row(
+    const Scalar* p, Scalar k, int phase, int i, bool slope, const Scalar* ref=nullptr
 ) {
     auto r=hierarchy(p,k,i,R==3,phase!=0,R>=2,slope);
     if (R==3) {
         if (slope) {
-            double vh=hierarchy(ref,k,i,true,true,true,false).vh;
+            Scalar vh=hierarchy(ref,k,i,true,true,true,false).vh;
             radiation_tangent(r,ref,p,vh,k*k,i);
         } else substitute_radiation(r,p,k*k,i);
     }
     return r;
 }
 
-
-
 struct Trace {
     const double* knots;
     const double* save;
     double* output;
-    double k, atol, rtol, t, end, previous, limits[5];
-    double y[103];
+    Scalar k, atol, rtol;
+    double t, end, previous, limits[5];
+    Scalar y[103];
     int count, accepted, index, samples, fail;
 };
 
@@ -66,22 +65,22 @@ template<int R> struct System;
 @SYSTEMS@
 
 template<int R>
-__device__ __forceinline__ double read_component(int i,const double* state,const double* base) {
+__device__ __forceinline__ Scalar read_component(int i,const Scalar* state,const Scalar* base) {
     const int j=compact_index<R>(i);
     return j<0 ? state[i]:base[j];
 }
 
 template<int R,bool T>
 __device__ __noinline__ void evaluate_rows(
-    const double* p,const double* ref,double k,int phase,const double* state,
-    const double* base,double* field
+    const Scalar* p,const Scalar* ref,Scalar k,int phase,const Scalar* state,
+    const Scalar* base,Scalar* field
 ) {
     constexpr int count=dimension<R>();
-    double sum[4]={},dot[4]={};
+    Scalar sum[4]={},dot[4]={};
     #pragma unroll
     for(int j=0;j<19;++j) {
         int i=feedback_row(j);
-        double x=read_component<R>(i,state,base);
+        Scalar x=read_component<R>(i,state,base);
         auto a=row<R>(p,k,phase,i,false);
         sum[0]+=a.vh*x; sum[1]+=a.veta*x; sum[2]+=a.vdrag*x; sum[3]+=a.vpol*x;
         if(T) {
@@ -92,9 +91,9 @@ __device__ __noinline__ void evaluate_rows(
     #pragma unroll
     for(int j=0;j<count;++j) {
         int i=full_index<R>(j);
-        const double* coeff=T?ref:p;
+        const Scalar* coeff=T?ref:p;
         auto r=row<R>(coeff,k,phase,i,T,p);
-        double v=r.diag*base[j];
+        Scalar v=r.diag*base[j];
         if(j) v+=r.lower*base[j-1];
         if(j+1<count) v+=r.upper*base[j+1];
         if(R>=2 && i>=FLUID) v+=corrections(coeff,state,i,k*k);
@@ -108,7 +107,7 @@ __device__ __noinline__ void evaluate_rows(
 }
 
 __device__ __noinline__ void sample_background(
-    const double* knots,double t,double* p,double* d
+    const double* knots,double t,Scalar* p,Scalar* d
 ) {
     double u=(t+20.)*RATE;
     int index=int(u);
@@ -125,11 +124,13 @@ template<int R>
 __device__ __noinline__ void interval(Trace& s,int phase) {
     constexpr int count=dimension<R>();
     const double limit=s.limits[phase+1];
-    double p[STRIDE],dp[STRIDE],m[System<R>::SIZE];
-    double f[8][count],base[count],tendency[count];
+    Scalar p[STRIDE],dp[STRIDE],m[System<R>::SIZE];
+    Scalar f[8][count],base[count],tendency[count];
     while(s.t<limit && s.count<MAX_STEPS) {
         double end=fmin(s.end,limit);
-        const double h=end-s.t, scale=GAMMA*h;
+        const double h=end-s.t;
+        const Accumulator step=h;
+        const Scalar scale=Accumulator(GAMMA)*step;
         if (!(h>0.)) { s.fail=4; return; }
         ++s.count;
         sample_background(s.knots,s.t,p,dp);
@@ -143,9 +144,9 @@ __device__ __noinline__ void interval(Trace& s,int phase) {
                 sample_background(s.knots,s.t+R_TIME[stage]*h,p,nullptr);
                 #pragma unroll 4
                 for(int j=0;j<count;++j) {
-                    double v=s.y[full_index<R>(j)];
+                    Accumulator v=s.y[full_index<R>(j)];
                     #pragma unroll
-                    for(int z=0;z<5;++z) if(z<stage) v+=R_A[8*stage+z]*f[z][j];
+                    for(int z=0;z<5;++z) if(z<stage) v+=Accumulator(R_A[8*stage+z])*f[z][j];
                     base[j]=v;
                 }
             } else if(stage>=6) {
@@ -155,10 +156,11 @@ __device__ __noinline__ void interval(Trace& s,int phase) {
             evaluate_rows<R,false>(p,nullptr,s.k,phase,s.y,base,f[stage]);
             #pragma unroll 4
             for(int j=0;j<count;++j) {
-                double a=0.;
+                Accumulator a=0.;
                 #pragma unroll
-                for(int z=0;z<7;++z) if(z<stage) a+=R_C[8*stage+z]*f[z][j];
-                f[stage][j]=scale*(f[stage][j]+h*R_D[stage]*tendency[j])+GAMMA*a;
+                for(int z=0;z<7;++z) if(z<stage) a+=Accumulator(R_C[8*stage+z])*f[z][j];
+                f[stage][j]=scale*(f[stage][j]+step*Accumulator(R_D[stage])*tendency[j])
+                              +Accumulator(GAMMA)*a;
             }
             System<R>::solve(m,f[stage]);
         }
@@ -168,7 +170,7 @@ __device__ __noinline__ void interval(Trace& s,int phase) {
         for(int j=0;j<count;++j) {
             double v=base[j]+f[7][j];
             finite &= isfinite(v);
-            double u=f[7][j]/(s.atol+s.rtol*fmax(fabs(s.y[full_index<R>(j)]),fabs(v)));
+            double u=f[7][j]/(s.atol+s.rtol*fmax(fabs(double(s.y[full_index<R>(j)])),fabs(v)));
             error+=u*u;
         }
         error=sqrt(error/N);
