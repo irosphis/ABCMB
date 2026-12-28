@@ -75,6 +75,9 @@ and a fresh directory.
 bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" wide "$WORK/positions.npz"
 ```
 
+The [wave tile option](TILES.md) reuses temporary storage across
+disjoint groups of physical modes, while retaining every time sample.
+
 The default uses a phase scan, one column per thread and reduced late
 systems. Both drivers use the BFC allocator. The optional final
 argument `probe` runs a separate JAX platform allocator query outside

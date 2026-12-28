@@ -31,9 +31,12 @@ class Options:
     # Negative controls for the event derivative tests.
     move_boundaries: bool = True
     move_saves: bool = True
+    wave_tiles: int = 1
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
+        if type(self.wave_tiles) is not int or self.wave_tiles < 1:
+            raise ValueError("Use a positive integer for the number of wave tiles")
         if self.drop_frozen and not self.aligned:
             raise ValueError("A reduced state requires phase-aligned integration")
         if self.stage_loop and self.fused:
@@ -72,7 +75,6 @@ def solve(waves, batch, options=Options()):
     k_limber_start. Sort by descending k and interleave independent
     cosmologies within each warp. The output returns to ABCMB mode order.
     """
-    opts = options
     k_host = np.array(waves, dtype=np.float64)
     if (
         k_host.ndim != 1
@@ -83,9 +85,20 @@ def solve(waves, batch, options=Options()):
         or batch < 1
     ):
         raise ValueError("Expected a positive increasing grid and a nonempty batch")
+    if options.wave_tiles > 1:
+        from .tiles import schedule, tiled
+
+        grid = schedule(k_host, options.wave_tiles, scales)
+        template = _reader(k_host[grid[0][0]], batch, options)
+        return tiled(template, k_host, batch, len(KEEP), options.aligned, grid)
+
+    return _reader(k_host, batch, options)
+
+
+def _reader(k_host, batch, opts):
     fac, weights = scales(k_host[::-1], batch)
 
-    def evaluate(table, start, cut, initial, saves):
+    def evaluate(table, start, cut, initial, saves, *, tile_k=None):
         cols = initial.shape[0]
         if initial.shape[1:] != (batch, len(k_host), 103) or start.shape != initial.shape[:-1]:
             raise ValueError("ABCMB modes do not match the static configuration")
@@ -102,7 +115,7 @@ def solve(waves, batch, options=Options()):
 
             reduced, constants = pack(table, opts.rate)
             upstream = events.hermite_nodes(reduced, opts.rate)
-        k = jnp.asarray(k_host[::-1])
+        k = jnp.asarray(k_host[::-1]) if tile_k is None else tile_k[::-1]
         scale = jnp.asarray(fac)[None, None, :, None]
         y = initial[:, :, ::-1] * scale
         start, cut = start[:, :, ::-1], cut[:, :, ::-1]

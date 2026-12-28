@@ -116,7 +116,7 @@ def block(rows, dual, prepare, evolve, project, *, progress=None):
     return dict(**result, rows=rows, stats=counters), timing
 
 
-def kernel(pe, grid, backend, count, dual, width, drop):
+def kernel(pe, grid, backend, count, dual, width, drop, wave_tiles=1):
     from research.planck.hmc.operator.device.binding import make_call
     from research.planck.hmc.operator.device.options import Evolution
 
@@ -130,7 +130,11 @@ def kernel(pe, grid, backend, count, dual, width, drop):
         from .evolution import Options, solve
 
         settings = Options(
-            compact=True, scan_phases=True, drop_frozen=drop, max_directions_per_thread=width
+            compact=True,
+            scan_phases=True,
+            drop_frozen=drop,
+            max_directions_per_thread=width,
+            wave_tiles=wave_tiles if dual else 1,
         )
         run = solve(np.asarray(pe.k_axis_perturbations), count, settings)
     return jax.jit(run), asdict(settings)
@@ -198,7 +202,9 @@ def pipeline(data, args):
         for count in counts:
             tag = ("dual" if dual else "value") + "_" + str(count)
             started = time.time()
-            fn, settings = kernel(pe, grid, args.backend, count, dual, args.width, args.drop_frozen)
+            fn, settings = kernel(
+                pe, grid, args.backend, count, dual, args.width, args.drop_frozen, args.wave_tiles
+            )
             layout = {}
             fn = instrument(fn, layout)
             values = []
@@ -250,8 +256,18 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--width", type=int, choices=(1, 2, 4), default=4)
     parser.add_argument("--drop-frozen", action="store_true")
+    parser.add_argument(
+        "--wave-tiles",
+        type=int,
+        default=1,
+        help="Number of sequential wavenumber tiles for joint modax calls only",
+    )
     parser.add_argument("--warm", type=int, default=3)
     opt = parser.parse_args()
-    if opt.warm < 1 or (opt.backend == "cuda" and (opt.width != 4 or opt.drop_frozen)):
+    if (
+        opt.warm < 1
+        or not 1 <= opt.wave_tiles <= 200
+        or (opt.backend == "cuda" and (opt.width != 4 or opt.drop_frozen or opt.wave_tiles != 1))
+    ):
         parser.error("Need warm measurements and backend-specific options")
     pipeline(opt.data, opt)
