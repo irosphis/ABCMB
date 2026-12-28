@@ -1,9 +1,25 @@
 # What separates ABCMB from DISCO on a Tesla T4?
 
-[Best combined forward result](forward/CHORD.md) · [Independent CLASS comparison](forward/COMBINED.md) · [Solver profile](forward/README.md) · [Four-source prototype](operator/FEEDBACK.md) · [Local CUDA factorization](operator/LOCAL.md) · [HMC comparison](projection/INTERIOR.md)
+[Forward timing](projection/MOVING.md) · [Corrected HMC](TANGENT.md) · [CPU validation](reference/README.md) · [Chord solve](forward/CHORD.md) · [Independent CLASS comparison](forward/COMBINED.md) · [Solver profile](forward/README.md) · [Four-source prototype](operator/FEEDBACK.md) · [Local CUDA factorization](operator/LOCAL.md) · [HMC comparison](projection/INTERIOR.md)
 
-**The [adaptive CUDA path](forward/DEVICE.md) with both caches took
-1.871 s for two cosmologies on a T4.** The corresponding historical
+**The [moving-grid FP64 projection](projection/MOVING.md) and warp
+evolution took 1.984 s per forward pair on a T4.** Reusing a fixed FP32
+radial table reduced the time to 1.306 s. These costs are 25.1 and
+16.6 times the historical DISCO measurement, respectively. Changing
+the radial table changes the numerical operator. The full HMC pilot
+uses the moving grid at both endpoints and took 10.480 seconds per
+warm two-chain round with derivatives.
+
+[Fixed proposal forces](TANGENT.md) let a trajectory contain several
+leapfrog steps but just one fresh physical solve per chain. A true
+log likelihood and prior at the candidate determine the acceptance
+test. The [CPU control](reference/README.md) independently solves for
+the reionization midpoint from optical depth in CLASS.
+
+## Previous CUDA results
+
+The [adaptive CUDA path](forward/DEVICE.md) with both caches took
+1.871 s for two cosmologies on a T4. The corresponding historical
 DISCO time is 0.07888 s, a factor of 23.7. The [first CUDA HMC pilot](operator/device/README.md)
 averaged 25.08 s over its last two rounds with the native radial projection
 at both endpoints. The [warp-local benchmark](operator/device/LANES.md)
@@ -148,20 +164,18 @@ times the fused DISCO budget. Replacing a dense inverse, increasing
 chain count, or changing sampler alone cannot account for the measured
 same-batch gap.
 
-## Remaining work in ABCMB
+## Engineering priorities from the previous JAX baseline
 
 [CUDA block-local factorization](operator/LOCAL.md) eliminated global
 factor storage. For the same early segment it reduced time, including
 field generation, to 64.54 ms against 170.61 ms for the shared ABCMB
 solver in the same session. All 12 pairs improved. This is a fixed
 schedule, and the embedded estimate differed by up to 8.36% relative.
-Generating 11 physical fields in JAX still takes 42.19 ms. The next
-step is to generate those fields on demand from the physical background
-inside the block, without storing a time grid of operators.
-A useful full solver must also handle adaptive trials, switch crossings
-and saved times. Measure memory traffic and actual kernel count, then
-check the implicit JVP, controller, spectra and full Planck score before
-using the new path in HMC.
+Generating 11 physical fields in JAX still takes 42.19 ms. The [adaptive solver](operator/device/README.md) subsequently
+implemented on-demand row generation, adaptive trials, switch handling
+and saved times. The [angular cache](projection/MOVING.md) addressed
+the second item below. The following costs describe the earlier
+baseline and motivated those changes.
 
 1. **Reduce repeated work in early perturbations.** The cached HMC
    round still spends 33.47 s on perturbations. The [accepted-stage
