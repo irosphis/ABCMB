@@ -11,7 +11,7 @@ export XLA_PYTHON_CLIENT_PREALLOCATE=false
 python hmc/forward/evolution.py results/evolution --differences --meter
 python hmc/forward/optics.py results/projection --descending
 python hmc/forward/workload.py results/workload --data "$PLANCK_DATA" \
-  --ode-method rodas5p --align-events --descending --register-factors --derivatives
+  --ode-method rodas5p --align-events --descending --register-factors --derivatives --pipeline
 export JAX_PLATFORMS=cpu
 for k in evolution projection
 do
@@ -56,3 +56,23 @@ time. Cross-check the measured slowdown, register counts, shared memory
 and spill storage against the plain copy. Warm XLA timings for each
 method come from the uninstrumented path. A failed optional profile is
 recorded separately.
+
+## Concurrent CPU background and GPU evolution
+
+The optional pipeline experiment reuses the warmed extended projector,
+the specialized HyRex implementation and the original sequence of
+four physical positions. It tests groups of one and two positions
+within a batch. Once one background is ready, a single host worker
+prepares the next one while the calling thread submits the current
+perturbation and projection kernels. The last stage concatenates
+the four spectra in the original order and evaluates the complete
+Planck target once. No sampler step depends on a future position.
+
+For each group size, compare overlap to serial execution of the same
+groups, and then compare both to the unsplit four-position timing.
+Smaller groups can cost more than the overlap saves. The first pass
+includes compilation for slicing and joining. The method order alternates.
+Intervals are synchronized wall times from a shared host clock, including
+transfers and dispatch. They do not measure kernel residency. Bitwise
+agreement with the grouped serial run is required on each input. The
+maximum differences to the unsplit run are recorded separately.

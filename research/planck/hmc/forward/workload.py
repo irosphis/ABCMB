@@ -45,7 +45,7 @@ def candidates(original, evolution):
     return result
 
 
-def run(out, data, rate, evolution, widths, trials, derivatives):
+def run(out, data, rate, evolution, widths, trials, derivatives, pipeline=False):
     if (out/"summary.json").exists():
         raise FileExistsError(out)
     spec = json.loads((Path(__file__).parents[2]/"nuisance.json").read_text())
@@ -106,6 +106,11 @@ def run(out, data, rate, evolution, widths, trials, derivatives):
                 print(label, width, i, {k: round(a["seconds"], 5)
                                        for k, a in measured_one["methods"].items()}, flush=True)
 
+    if pipeline:
+        from pipeline import benchmark
+        report["pipeline"] = benchmark(out, methods["extended"], x, score, trials)
+        snapshot(out, report)
+
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
@@ -115,11 +120,15 @@ if __name__ == "__main__":
     p.add_argument("--trials", type=int, default=4)
     p.add_argument("--widths", nargs="+", type=int, default=[1, 2, 4])
     p.add_argument("--derivatives", action="store_true")
+    p.add_argument("--pipeline", action="store_true",
+                   help="Overlap CPU and CUDA across groups within the same four positions")
     Evolution.arguments(p)
     args = p.parse_args()
     if args.trials < 1 or not all(0 < n <= 10 for n in args.widths):
         p.error("Use one or more warm trials with widths between 1 and 10")
     if args.derivatives and 2 not in args.widths:
         p.error("The derivative pass requires a width of two")
+    if args.pipeline and not {1, 2, 4}.issubset(args.widths):
+        p.error("Use widths 1, 2 and 4 to measure the pipeline")
     run(args.out, args.data, args.rate, Evolution.parse(args, p),
-        args.widths, args.trials, args.derivatives)
+        args.widths, args.trials, args.derivatives, args.pipeline)
