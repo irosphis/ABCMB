@@ -138,7 +138,7 @@ def run(args, before, reference=None):
             raise ValueError("The fixed coefficients have changed")
     else:
         report = dict(config=cfg, sessions=[], completed=0)
-    session = dict(unix_start=time.time())
+    session = dict(unix_start=time.time() - (time.perf_counter() - before))
     report["sessions"].append(session)
 
     def write():

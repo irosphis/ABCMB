@@ -44,7 +44,13 @@ def check(model, tables):
         with np.load(path, allow_pickle=False) as a:
             x = a["trial" if "trial" in a else "rows" if "rows" in a else "x"]
             cube = a["c"]
-            parts = a["parts"]
+            # The saved endpoint is the proposed state, including on rejection.
+            if path.name.startswith("spectra_") and "raw" in a:
+                if "parts" in a or "trial" in a or "rows" in a:
+                    raise ValueError(f"Ambiguous proposal fields in {path.name}")
+                parts = a["raw"]
+            else:
+                parts = a["parts"]
         leading = x.shape[:-1]
         if (
             x.shape[-1] != len(NAMES)

@@ -1,4 +1,4 @@
-"""Combine one-second GPU telemetry and synchronized endpoint diagnostics."""
+"""Match a sampler to its own interval in a potentially multi-process GPU trace."""
 
 import argparse
 import csv
@@ -44,9 +44,15 @@ def report(path, sample, diagnostics, pilot):
     t = telemetry(path)
     elapsed = session["wall_s"]
     init = session["initialization_s"]
-    bounds = session["unix_start"]
-    mask = ((t[:, 0] >= bounds+init+sum(run["first_rounds_s"])) & (t[:, 0] <= bounds+elapsed))
-    warm = t[mask]
+    # Earlier runs recorded unix_start *after* the likelihood was loaded.
+    # wall_s begins before setup. Use the matching end and duration so that
+    # a preceding benchmark cannot supply this run's memory high-water mark.
+    finish = session["unix_end"]
+    start = finish - elapsed
+    t = t[(t[:, 0] >= start) & (t[:, 0] <= finish)]
+    if len(t) < 2:
+        raise ValueError("Need at least two samples during this session")
+    warm = t[t[:, 0] >= start + init + sum(run["first_rounds_s"])]
     if not len(warm):
         raise ValueError("No steady-state telemetry overlaps the sampling process")
     quantiles = [5., 50., 95.]
