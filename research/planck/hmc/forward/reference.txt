@@ -1,0 +1,7 @@
+disco-eb==2.7.0
+disco-cmb==1.1.0
+modax-solvers==0.9.0
+numba-enzyme-cuda==0.5.0
+numba==0.61.2
+numpy==2.2.6
+jax[cuda12]==0.10.2
