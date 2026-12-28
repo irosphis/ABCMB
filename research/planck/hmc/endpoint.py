@@ -14,10 +14,10 @@ from research.planck.hmc.operator.device.options import Evolution
 from research.planck.hmc.operator.device.stages import cuda_evolution
 
 
-def timed(fn, *args):
-    jax.block_until_ready(args)
+def timed(fn, *args, **kwargs):
+    jax.block_until_ready((args, kwargs))
     start = time.perf_counter()
-    result = jax.block_until_ready(fn(*args))
+    result = jax.block_until_ready(fn(*args, **kwargs))
     return result, time.perf_counter()-start
 
 
