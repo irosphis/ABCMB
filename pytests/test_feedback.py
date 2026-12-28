@@ -6,17 +6,19 @@ import numpy as np
 import pytest
 
 from research.planck.hmc.operator.feedback import Feedback, apply, solve
+from research.planck.hmc.operator.feedback_step import factor, substitute
 
 
-@pytest.mark.parametrize("parallel", [False, True])
+@pytest.mark.parametrize("method", ["direct", "parallel", "factored"])
 @pytest.mark.parametrize("fluid", [False, True])
-def test_four_channels_with_arbitrary_incoming_columns(fluid, parallel):
+def test_four_channels_with_arbitrary_incoming_columns(fluid, method):
     n = 29
     rng = np.random.default_rng(42)
     src = np.array([6, 7, 8, 10, 11, 12, 14, 15, 16])
     dest = np.array([26, 27, 28])
     indices = src, dest
     frozen_rows = src if fluid else dest
+
     def draw(*shape):
         return jnp.asarray(rng.normal(size=shape))
 
@@ -31,7 +33,11 @@ def test_four_channels_with_arbitrary_incoming_columns(fluid, parallel):
         )
         full = (jnp.diag(a.lower[1:], -1) + jnp.diag(a.diagonal) + jnp.diag(a.upper[:-1], 1)
                 + a.response @ a.channels).at[dest[:, None], src].add(a.frozen)
-        return (solve(a, scale, rhs, indices, parallel=parallel), jnp.linalg.solve(jnp.eye(n) - scale*full, rhs),
+        if method == "factored":
+            result = substitute(factor(a, scale, indices), rhs, indices)
+        else:
+            result = solve(a, scale, rhs, indices, parallel=method == "parallel")
+        return (result, jnp.linalg.solve(jnp.eye(n) - scale*full, rhs),
                 apply(a, rhs, indices), full @ rhs)
 
     def generate():

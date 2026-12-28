@@ -115,12 +115,13 @@ def apply(a, rhs, indices):
     return local + a.response @ (a.channels @ rhs)
 
 
-def parallel_tridiagonal(lower, diag, upper, rhs):
+def elimination(lower, diag, upper):
     """Eliminate both neighbours at each stride, across all RHS columns.
 
     All local LCDM chains are shorter than 32. Reject an unsupported
     longer chain or unsafe pivot with a nonfinite result.
     """
+    sweeps = []
     invalid = jnp.any((diag <= 0) | ~jnp.isfinite(diag))
     for distance in (1, 2, 4, 8, 16):
         left = -lower / jnp.roll(diag, distance)
@@ -128,11 +129,24 @@ def parallel_tridiagonal(lower, diag, upper, rhs):
         diag = diag + left*jnp.roll(upper, distance) + right*jnp.roll(lower, -distance)
         lower = left * jnp.roll(lower, distance)
         upper = right * jnp.roll(upper, -distance)
-        rhs = (rhs + left[:, None]*jnp.roll(rhs, distance, axis=0)
-               + right[:, None]*jnp.roll(rhs, -distance, axis=0))
+        sweeps.append((left, right))
         invalid |= jnp.any((diag <= 0) | ~jnp.isfinite(diag))
     invalid |= jnp.any((lower != 0.) | (upper != 0.))
-    return jnp.where(invalid, jnp.nan, rhs / diag[:, None])
+    return tuple(sweeps), jnp.where(invalid, jnp.nan, diag)
+
+
+def reduce_columns(sweeps, rhs):
+    """Apply a parallel elimination to one or more columns."""
+    for level, (left, right) in enumerate(sweeps):
+        offset = 1 << level
+        rhs = (rhs + left[:, None]*jnp.roll(rhs, offset, axis=0)
+               + right[:, None]*jnp.roll(rhs, -offset, axis=0))
+    return rhs
+
+
+def parallel_tridiagonal(lower, diag, upper, rhs):
+    sweeps, diagonal = elimination(lower, diag, upper)
+    return reduce_columns(sweeps, rhs) / diagonal[:, None]
 
 
 def solve(a, scale, rhs, indices, *, parallel=False):
