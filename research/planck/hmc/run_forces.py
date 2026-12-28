@@ -10,7 +10,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from boltzmann import prepare, stages
+from boltzmann import host_background, prepare, stages
 from dynamics import (
     coordinates,
     integrator,
@@ -76,6 +76,7 @@ def run(args):
         grid=args.grid,
         node_design=args.node_design,
         compact_history=args.compact_history,
+        host_background=args.host_background,
         linear_precision=args.linear_precision,
         row_major=args.row_major,
         indexed_saves=indexed_saves,
@@ -163,6 +164,9 @@ def run(args):
     print("Grid", args.grid, report["modes"], "modes, row major", args.row_major)
     print("Perturbation implicit_jvp", model.PE.specs.get("implicit_jvp", False), flush=True)
     _, (background, evolve, project) = stages(model)
+    if args.host_background:
+        print("Computing background and its tangents on CPU", flush=True)
+        background = host_background(background, dev)
 
     def compute(rows, diff, tag):
         z, dz, dp = clock(tag + "_bg", background, rows, diff)
@@ -324,6 +328,8 @@ def parse_args(argv=None):
     p.add_argument("--grid", choices=("dense", "sparse"), default="dense")
     p.add_argument("--linear-precision", choices=("fp64", "mixed", "fp32"), default="fp64",
                    help="Schur linear solves only. Mixed uses FP32 tails with an FP64 core.")
+    p.add_argument("--host-background", action="store_true",
+                   help="Run the background and its JVPs on CPU, including transfers in the timing")
     p.add_argument("--compact-history", action="store_true",
                    help="Save only the scalar moments needed by the perturbation table")
     p.add_argument("--node-design", help="Named design or ksets JSON for --grid sparse")

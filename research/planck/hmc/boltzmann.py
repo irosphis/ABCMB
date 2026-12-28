@@ -64,6 +64,24 @@ def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False,
     return m
 
 
+def host_background(background, destination):
+    """Wrap a compiled background stage across explicit device boundaries.
+
+    The stage propagates its own forward directions on CPU. Call this
+    wrapper from Python between compiled stages, outside an enclosing jit.
+    """
+    cpu = jax.devices("cpu")[0]
+
+    def on_host(rows, diff):
+        with jax.default_device(cpu):
+            result = background(jax.device_put(rows, cpu), diff)
+        if any(t.devices() != {cpu} for t in jax.tree.leaves(result) if eqx.is_array(t)):
+            raise RuntimeError("The background stage did not complete on CPU")
+        return jax.device_put(result, destination)
+
+    return on_host
+
+
 def stages(m, chunk=101, skip=True):
     active = np.array([True] * 4 + [False] * 2) if skip else np.ones(6, dtype=bool)
 

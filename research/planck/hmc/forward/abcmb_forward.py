@@ -7,7 +7,7 @@ import equinox as eqx
 import jax
 import numpy as np
 
-from boltzmann import prepare, stages
+from boltzmann import host_background, prepare, stages
 from common import fixture, measured, save, snapshot
 
 
@@ -50,16 +50,9 @@ def run(out, profile, host):
             data[mode].append(dict(pe_s=pe, cls_s=cls))
             snapshot(out, data)
     if host:
-        # Time both transfers. The same FP64 perturbation and spectra
-        # executables consume the background from either device.
-        gpu, cpu = jax.devices("gpu")[0], jax.devices("cpu")[0]
-
-        def on_host(x):
-            with jax.default_device(cpu):
-                state = background(jax.device_put(x, cpu), False)
-            assert all(t.devices() == {cpu} for t in jax.tree.leaves(state) if eqx.is_array(t))
-            return jax.device_put(state, gpu)
-
+        # Time both transfers. The first call can recompile when
+        # the input placement changes between GPU and CPU backgrounds.
+        on_host = host_background(background, jax.devices("gpu")[0])
         data["host"] = []
         for i, x in enumerate(batches):
             (z, dz, dp), bg = measured(on_host, x)

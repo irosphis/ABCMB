@@ -13,7 +13,7 @@ for label in cyclic shared; do
     status=0
     timeout 26m python -u hmc/run_forces.py --data "${PLANCK_DATA:-data}" \
         --out "$out/$label" --grid sparse --implicit-mode "$label" --indexed-saves --row-major \
-        --positions-from "$out/points" --rounds 1 --compact-history || status=$?
+        --positions-from "$out/points" --rounds 1 --compact-history --host-background || status=$?
     echo "$status" > "$out/$label.status"
     echo "End $label $status"
     if (( status != 0 )); then
