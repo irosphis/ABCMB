@@ -1,6 +1,6 @@
 # Where ABCMB spends time compared with DISCO
 
-[Single-factor forward result](CHORD.md) · [New combined test against CLASS](COMBINED.md) · [Matched timings and scores](measurements.json) · [Plik contributions](response.json) · [T4 device trace](profile.json) · [Reproduce](#reproduction)
+[Two integration families at three accuracies](GRID.md) · [Matched posterior replays](../reference/REPLAY.md) · [Single-factor forward result](CHORD.md) · [New combined test against CLASS](COMBINED.md) · [Matched timings and scores](measurements.json) · [Plik contributions](response.json) · [T4 device trace](profile.json) · [Reproduce](#reproduction)
 
 **On one Tesla T4, ABCMB took 14.57 s per pair of cosmologies and
 DISCO took 0.0797 s.** The ratio was 183 at batch size two. Both

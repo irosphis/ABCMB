@@ -43,7 +43,10 @@ def pair(base, alt, scales):
     if "grad" in base and "grad" in alt:
         from forward.force_shift import split
 
+        from .bands import high_ell
+
         pieces = split(base, alt, scales)
+        stats["plik"] = high_ell(base, alt, scales)
         stats["scaled_smooth_force"] = {k: v.tolist() for k, v in pieces.items()}
         stats["sky_JVP"] = spectra(base["jac"], alt["jac"])
     return stats
