@@ -34,7 +34,18 @@ METHODS = {
 }
 
 
-def integrate(out, rate, differences, meter=False, independent=None):
+def refined_methods():
+    methods = {k: METHODS[k] for k in ("baseline", "events", "combined", "combined_phase",
+                                       "events_local", "combined_local")}
+    for level in (1, 2):
+        for method in ("kvaerno5", "rodas5p"):
+            methods[f"{method}_x{1 << level}"] = Evolution(
+                method, align_events=True, descending=True, register_factors=True, refinement=level)
+    return methods
+
+
+def integrate(out, rate, differences, meter=False, independent=None, refine=False):
+    methods = refined_methods() if refine else METHODS
     if (out/"summary.json").exists():
         raise FileExistsError(out)
     points = fixture()
@@ -45,10 +56,10 @@ def integrate(out, rate, differences, meter=False, independent=None):
     pe = model.PE
     grid = Grid(rate)
     encode, decode = interfaces(pe, grid)
-    variants = tuple(METHODS)
+    variants = tuple(methods)
     report = dict(
         device=dev.device_kind, jax=jax.__version__, setup_s=setup,
-        methods={k: v.options() for k, v in METHODS.items()},
+        methods={k: v.options() for k, v in methods.items()},
         times=solver.samples, modes=len(pe.k_axis_perturbations), rate=rate, passes={})
     snapshot(out, report)
     for diff in (False, True):
@@ -57,7 +68,7 @@ def integrate(out, rate, differences, meter=False, independent=None):
         kernels = {}
         current = dict(radial_binding_s=binding, bindings={}, batches=[])
         report["passes"][label] = current
-        for key, method in METHODS.items():
+        for key, method in methods.items():
             def build():
                 return jax.jit(make_call(pe, grid, 4 if diff else 0, warp=True, evolution=method))
             kernels[key], current["bindings"][key] = measured(build)
@@ -154,5 +165,7 @@ if __name__ == "__main__":
                    help="Separate output directory for forward-only trajectory layout controls")
     p.add_argument("--meter", action="store_true",
                    help="Use separate clock64-instrumented Rodas5P replicas after warm-up")
+    p.add_argument("--refine", action="store_true",
+                   help="Compare aligned methods with two tighter integration grids")
     opts = p.parse_args()
-    integrate(opts.out, opts.rate, opts.differences, opts.meter, opts.independent)
+    integrate(opts.out, opts.rate, opts.differences, opts.meter, opts.independent, opts.refine)

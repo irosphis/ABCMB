@@ -197,7 +197,7 @@ __device__ __noinline__ bool adjust(
         factor = keep ? fmax(1., fmin(10., factor)) : fmax(0.2, fmin(0.9, factor));
         double dt = (control.end-control.t)*factor;
         double dw = (control.wend-control.wt)*factor;
-        double cap = 0.03;
+        double cap = STEP_CEILING;
 #if PHASE_LIMIT
         // Extra headroom vanishes at the first dense-output time.
         const double gap = w.first_save-(keep ? control.end : control.t);
@@ -303,7 +303,7 @@ extern "C" __global__ void evolve(
 #if PHASE_LIMIT
         w.first_save = save[cosmo*samples];
 #endif
-        ctrl = {t0, t0+0.01, 1., 1., 1., 0, 0};
+        ctrl = {t0, t0+fmin(0.01, STEP_CEILING), 1., 1., 1., 0, 0};
         w.invalid = (t0 >= -20. && t0 < 0. && cut > t0+0.01 && k > 0. &&
                     (FIXED || save[cosmo*samples] >= t0)) ? 0 : 6;
     }

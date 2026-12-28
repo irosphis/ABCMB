@@ -49,7 +49,7 @@ def hierarchy_source():
 
 def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
                   align_events=False, descending=False, method="kvaerno5", register_factors=False,
-                  pcr_precision="fp64", phase_limit=False):
+                  pcr_precision="fp64", phase_limit=False, refinement=0):
     import diffrax
     from ..trajectory_cuda import COMMON, tableau
     validate(pe)
@@ -61,6 +61,10 @@ def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
         raise ValueError("Rodas5P requires adaptive steps with the warp-local solver")
     if align_events and (fixed or pe.specs.get("rsa_ktau_trigger", 0.) < 31.):
         raise ValueError("Aligned events require adaptive steps and ordered switching times")
+    if type(refinement) is not int or refinement not in (0, 1, 2):
+        raise ValueError("Expected a refinement level of 0, 1 or 2")
+    if refinement and (fixed or phase_limit):
+        raise ValueError("Refinement requires the ordinary adaptive step ceiling")
     if phase_limit and not (align_events and method == "rodas5p"):
         raise ValueError("The early phase limiter requires aligned Rodas5P")
     if pcr_precision not in ("fp64", "mixed", "fp32"):
@@ -79,13 +83,13 @@ def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
     slots[list(cols)] = np.arange(len(cols))
     cfg = dict(RATE=grid.rate, NC=directions+1, FIXED=int(fixed), WARP=int(warp), KEEP=len(cols),
                ALIGN_EVENTS=int(align_events), DESCENDING=int(descending),
-               MAX_STEPS=pe.specs["max_steps_PE"])
+               MAX_STEPS=pe.specs["max_steps_PE"] * (1 << refinement))
     header = "\n".join(f"constexpr int {name} = {value};" for name, value in cfg.items())
     floats = {"GAMMA": tab.a_diagonal[1], "LIMBER": pe.specs["k_limber_start"],
-              "SPLIT": pe.specs["k_split_PE"]}
+              "SPLIT": pe.specs["k_split_PE"], "STEP_CEILING": 0.03 / (1 << refinement)}
     for i, tier in enumerate(("small", "large", "limber")):
         for err in ("atol", "rtol"):
-            floats[err.upper()+str(i)] = pe.specs[f"{err}_{tier}_k_PE"]
+            floats[err.upper()+str(i)] = pe.specs[f"{err}_{tier}_k_PE"] * (1., .2, .04)[refinement]
     if np.isposinf(floats["LIMBER"]):
         floats["LIMBER"] = np.finfo(float).max
     ros = method == "rodas5p"

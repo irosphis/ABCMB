@@ -37,6 +37,19 @@ def test_new_options_are_explicit():
     assert Evolution.parse(parser.parse_args(args+cmd+["--phase-limit"]), parser).phase_limit
 
 
+def test_refinement_is_opt_in_and_incompatible_with_phase_limit():
+    parser = argparse.ArgumentParser()
+    Evolution.arguments(parser)
+    default = Evolution.parse(parser.parse_args([]), parser)
+    assert "refinement" not in default.options()
+    flags = ["--ode-method", "rodas5p", "--align-events", "--ode-refinement", "2"]
+    assert Evolution.parse(parser.parse_args(flags), parser).options()["refinement"] == 2
+    with pytest.raises(SystemExit):
+        Evolution.parse(parser.parse_args(flags+["--phase-limit"]), parser)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--ode-refinement", "3"])
+
+
 def event_library(tmp_path):
     structs = (HERE/"evolve.cu").read_text().split("@EVENTS@")[0]
     source = """
