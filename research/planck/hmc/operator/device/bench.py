@@ -11,13 +11,13 @@ HERE = Path(__file__).resolve().parent
 NAMES = ("table", "start", "cut", "initial", "saves")
 
 
-def specialize(pe, grid, root):
+def specialize(pe, grid, root, warp=False):
     from research.planck.hmc.operator.device.source import kernel_source
     for kind, directions, fixed in (("early", 0, True), ("forward", 0, False), ("dual", 4, False)):
-        (root/f"{kind}.cu").write_text(kernel_source(pe, grid, directions, fixed=fixed))
+        (root/f"{kind}.cu").write_text(kernel_source(pe, grid, directions, fixed=fixed, warp=warp))
 
 
-def prepare(root, rate):
+def prepare(root, rate, warp=False):
     import jax
     import jax.numpy as jnp
     from abcmb.utils.batching import jvp_stage
@@ -28,7 +28,7 @@ def prepare(root, rate):
               compact_history=True, row_major=True)
     grid = Grid(rate)
     root.mkdir(parents=True, exist_ok=True)
-    specialize(m.PE, grid, root)
+    specialize(m.PE, grid, root, warp)
     _, (background, _, _) = stages(m)
     z, dz, _ = background(rows, True)
 
@@ -41,7 +41,7 @@ def prepare(root, rate):
     np.savez_compressed(root/"tangents.npz", k=np.asarray(m.PE.k_axis_perturbations), **out)
 
 
-def job(root, out, repeats):
+def job(root, out, repeats, compare=False):
     import cupy as cp
 
     out.mkdir(parents=True, exist_ok=True)
@@ -63,11 +63,17 @@ def job(root, out, repeats):
     results = {}
 
     def run(kind):
-        fixed = kind == "early"
-        cols = nc if kind == "dual" else 1
+        name = kind.removeprefix("control_")
+        fixed = name == "early"
+        cols = nc if name == "dual" else 1
         samples = 12 if fixed else saves
         shape = (cols, batch, width, samples, 103 if fixed else 25)
-        kernel = cp.RawKernel((root/f"{kind}.cu").read_text(), "evolve", options=("--std=c++17",))
+        src = (root/f"{name}.cu").read_text()
+        if name != kind:
+            if "constexpr int WARP = 1;" not in src:
+                raise ValueError("Prepare the inputs with --warp before using --compare")
+            src = src.replace("constexpr int WARP = 1;", "constexpr int WARP = 0;")
+        kernel = cp.RawKernel(src, "evolve", options=("--std=c++17",))
         dest = cp.empty(shape, dtype=cp.float64)
         stats = cp.empty((batch, width, 4), dtype=cp.int32)
         config = (*args, dest, stats, np.int32(width), np.int32(rows), np.int32(samples))
@@ -96,7 +102,9 @@ def job(root, out, repeats):
         print(kind, values, flush=True)
         return launch
 
-    launches = {name: run(name) for name in ("early", "forward", "dual")}
+    order = (("early", "control_forward", "forward", "dual", "control_dual")
+             if compare else ("early", "forward", "dual"))
+    launches = {name: run(name) for name in order}
     report["primal_shift"] = float(cp.max(abs(results["dual"][0]-results["forward"][0])))
     for i in range(repeats+1):
         for key in reversed(launches) if i % 2 else launches:
@@ -120,8 +128,10 @@ if __name__ == "__main__":
     parser.add_argument("--rate", type=int, default=512)
     parser.add_argument("--repeats", type=int, default=4)
     parser.add_argument("--out", type=Path, help="Run the generated trusted case on CUDA")
+    parser.add_argument("--warp", action="store_true", help="Prepare warp-local reductions")
+    parser.add_argument("--compare", action="store_true", help="Alternate warp and reference layouts")
     opts = parser.parse_args()
     if opts.out is None:
-        prepare(opts.case, opts.rate)
+        prepare(opts.case, opts.rate, opts.warp)
     else:
-        job(opts.case, opts.out, opts.repeats)
+        job(opts.case, opts.out, opts.repeats, opts.compare)

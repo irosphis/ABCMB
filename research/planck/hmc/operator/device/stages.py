@@ -47,7 +47,7 @@ def interfaces(pe, grid):
     return encode, decode
 
 
-def cuda_evolution(pe, grid, directions=4):
+def cuda_evolution(pe, grid, directions=4, warp=False):
     """Return a JIT-ready evolution stage with explicit batched sensitivities.
 
     Use the existing JAX background direction tree for derivatives. Status
@@ -56,7 +56,7 @@ def cuda_evolution(pe, grid, directions=4):
     from .binding import make_call
 
     encode, decode = interfaces(pe, grid)
-    launch = make_call(pe, grid, directions)
+    launch = make_call(pe, grid, directions, warp=warp)
 
     @jax.jit
     def run(z, dz):

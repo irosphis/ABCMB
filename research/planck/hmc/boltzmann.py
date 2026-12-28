@@ -82,7 +82,7 @@ def host_background(background, destination):
     return on_host
 
 
-def stages(m, chunk=101, skip=True):
+def stages(m, chunk=101, skip=True, *, map_recombination=False):
     active = np.array([True] * 4 + [False] * 2) if skip else np.ones(6, dtype=bool)
 
     def derived(rows):
@@ -98,10 +98,10 @@ def stages(m, chunk=101, skip=True):
                 directions
             )
             short = jax.tree.map(lambda t: t[: active.sum()], dp)
-            bg, dbg = m.get_BG_batched(p, short)
+            bg, dbg = m.get_BG_batched(p, short, map_recombination=map_recombination)
             return (bg, p), (dbg, short), dp
         p = derived(rows)
-        bg, _ = m.get_BG_batched(p)
+        bg, _ = m.get_BG_batched(p, map_recombination=map_recombination)
         return (bg, p), None, None
 
     @eqx.filter_jit

@@ -77,6 +77,7 @@ def run(args):
         node_design=args.node_design,
         compact_history=args.compact_history,
         host_background=args.host_background,
+        map_recombination=args.map_recombination,
         linear_precision=args.linear_precision,
         interior_table=args.interior_table,
         paired_interior=args.paired_interior,
@@ -167,7 +168,7 @@ def run(args):
     print("Saved components", report["saved_width"], "of", width, flush=True)
     print("Grid", args.grid, report["modes"], "modes, row major", args.row_major)
     print("Perturbation implicit_jvp", model.PE.specs.get("implicit_jvp", False), flush=True)
-    _, (background, evolve, project) = stages(model)
+    _, (background, evolve, project) = stages(model, map_recombination=args.map_recombination)
     if args.host_background:
         print("Computing background and its tangents on CPU", flush=True)
         background = host_background(background, dev)
@@ -176,8 +177,10 @@ def run(args):
         from research.planck.hmc.operator.device.coefficients import Grid
         from research.planck.hmc.operator.device.stages import cuda_evolution
         report.update(evolution_backend="cuda_scalar", background_rate=args.background_rate,
+                      warp_evolution=args.warp_evolution,
                       endpoint_solver="cuda_scalar", solver_stats=[])
-        evolve = clock("cuda_binding", cuda_evolution, model.PE, Grid(args.background_rate))
+        evolve = clock("cuda_binding", cuda_evolution, model.PE, Grid(args.background_rate),
+                       4, args.warp_evolution)
 
     angular = None
     if args.angular_cache:
@@ -396,6 +399,10 @@ def parse_args(argv=None):
                    help="Schur linear solves only. Mixed uses FP32 tails with an FP64 core.")
     p.add_argument("--host-background", action="store_true",
                    help="Run the background and its JVPs on CPU, including transfers in the timing")
+    p.add_argument("--map-recombination", action="store_true",
+                   help="Keep HyRex adaptive control flow scalar across independent histories")
+    p.add_argument("--warp-evolution", action="store_true",
+                   help="Solve each tridiagonal hierarchy inside one warp with sparse feedback")
     p.add_argument("--angular-cache", action="store_true",
                    help="Cache FP64 Wigner functions while retaining all lensing angles and multipoles")
     p.add_argument("--cuda-evolution", action="store_true",
@@ -449,6 +456,8 @@ def parse_args(argv=None):
     a = p.parse_args(argv)
     if a.node_design is not None and a.grid != "sparse":
         p.error("--node-design requires --grid sparse")
+    if a.warp_evolution and not a.cuda_evolution:
+        p.error("--warp-evolution requires --cuda-evolution")
     if a.cuda_evolution and (a.implicit_mode != "shared" or a.paired_saves or a.paired_implicit
                              or a.linear_precision != "fp64"):
         p.error("--cuda-evolution requires unpaired --implicit-mode shared and FP64")

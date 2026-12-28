@@ -46,7 +46,7 @@ def hierarchy_source():
     return source
 
 
-def kernel_source(pe, grid, directions=0, *, fixed=False):
+def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False):
     import diffrax
     from ..trajectory_cuda import COMMON, tableau
     validate(pe)
@@ -61,7 +61,7 @@ def kernel_source(pe, grid, directions=0, *, fixed=False):
         cols = tuple(range(103))
     slots = np.full(103, -1, dtype=int)
     slots[list(cols)] = np.arange(len(cols))
-    cfg = dict(RATE=grid.rate, NC=directions+1, FIXED=int(fixed), KEEP=len(cols),
+    cfg = dict(RATE=grid.rate, NC=directions+1, FIXED=int(fixed), WARP=int(warp), KEEP=len(cols),
                MAX_STEPS=pe.specs["max_steps_PE"])
     header = "\n".join(f"constexpr int {name} = {value};" for name, value in cfg.items())
     floats = {"GAMMA": tab.a_diagonal[1], "LIMBER": pe.specs["k_limber_start"],
@@ -76,4 +76,5 @@ def kernel_source(pe, grid, directions=0, *, fixed=False):
     header += "\n__constant__ double C_STAGE[6] = {" + ", ".join(map(number, tab.c)) + "};"
     header += "\n__constant__ int SLOT[103] = {" + ", ".join(map(str, slots)) + "};\n"
     return "\n".join((header, tableau(COMMON, tab), hierarchy_source(),
-                      (HERE.parent / "factor.cu").read_text(), (HERE / "evolve.cu").read_text()))
+                      (HERE.parent / "factor.cu").read_text(), (HERE / "lanes.cu").read_text(),
+                      (HERE / "evolve.cu").read_text()))

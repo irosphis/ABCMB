@@ -17,9 +17,10 @@ struct BackgroundInput {
 __device__ __noinline__ void assemble(
     Work& w, const BackgroundInput& bg, double t, double t_weight, double scale
 ) {
-    const int i = threadIdx.x;
+    const int lane = threadIdx.x;
     __syncthreads();
-    if (i < STRIDE) {
+    if (lane < STRIDE) {
+        const int i = lane;
         // The table spans every allowed starting time and c > 1 trial.
         if (!(t >= -20. && t <= 0.01)) atomicExch(&w.invalid, 2);
         double u = (fmax(-20., fmin(t, 0.01))+20.)*RATE;
@@ -36,6 +37,7 @@ __device__ __noinline__ void assemble(
         }
     }
     __syncthreads();
+    const int i = WARP ? physical_row() : threadIdx.x;
     if (i < N) {
         double kt = bg.k*w.coeff[TAU];
         bool rsa = t > bg.cut;
@@ -47,11 +49,14 @@ __device__ __noinline__ void assemble(
         a[7*N] = r.vh; a[8*N] = r.veta; a[9*N] = r.vdrag; a[10*N] = r.vpol;
     }
     __syncthreads();
-    if (scale != 0.) factor_node(w.node, scale, w.node, w.scratch, &w.invalid);
+    if (scale != 0.) {
+        if (WARP) warp_factor(scale, w.node, w.scratch, &w.invalid);
+        else factor_node(w.node, scale, w.node, w.scratch, &w.invalid);
+    }
 }
 
 __device__ __noinline__ double evaluate(Work& w, double k, double x) {
-    int i = threadIdx.x;
+    const int i = WARP ? physical_row() : threadIdx.x;
     double* state = w.scratch;
     const double* a = w.node;
     state[i] = x;
@@ -60,10 +65,12 @@ __device__ __noinline__ double evaluate(Work& w, double k, double x) {
     if (i > 0 && i < N) rhs += a[i]*state[i-1];
     if (i+1 < N) rhs += a[2*N+i]*state[i+1];
     if (k*w.coeff[TAU] > EFA_TRIGGER) rhs += corrections(w.coeff, state, i, k*k);
+    if (WARP) return rhs + sparse_coupled(a, 3, state);
     return rhs + coupled(a, x, 3, state+WIDTH);
 }
 
 __device__ __noinline__ double solve_stage(Work& w, double rhs) {
+    if (WARP) return warp_solve(w.node, rhs, w.scratch);
     return inverse(w.node, rhs, w.scratch, w.scratch+WIDTH);
 }
 
@@ -72,7 +79,7 @@ __device__ __noinline__ double solve_stage(Work& w, double rhs) {
 __device__ __noinline__ double direction(
     Work& w, double k, bool rsa, int col, double x, double dx
 ) {
-    const int i = threadIdx.x;
+    const int i = WARP ? physical_row() : threadIdx.x;
     const double* a = w.node;
     const double* p = w.coeff;
     const double* dp = p + col*STRIDE;
@@ -95,6 +102,7 @@ __device__ __noinline__ double direction(
     }
     const double du[4] = {r.h, r.eta, r.drag, r.pol};
     const double dv[4] = {r.vh, r.veta, r.vdrag, r.vpol};
+    if (WARP) return rhs + sparse_derivative(a, du, dv, s);
     #pragma unroll
     for (int c = 0; c < 4; ++c) {
         double v = entry(a, 7+c, i);
@@ -209,7 +217,8 @@ extern "C" __global__ void evolve(
 ) {
     __shared__ Work w;
     __shared__ Controller ctrl;
-    const int i = threadIdx.x, b = blockIdx.x, blocks = gridDim.x;
+    const int i = WARP ? physical_row() : threadIdx.x;
+    const int b = blockIdx.x, blocks = gridDim.x;
     const int cosmo = b/width;
     const int batch = blocks/width;
     const double k = waves[b%width];

@@ -486,7 +486,8 @@ def add_derived_parameters(self, param_in : dict) -> dict:
     return params
 
 
-def get_BG_batched(self, params_stack, params_dot=None, shardfn=None, dir_shardfn=None):
+def get_BG_batched(self, params_stack, params_dot=None, shardfn=None, dir_shardfn=None,
+                   *, map_recombination=False):
     """
     Batched evaluation of Background module for a parameter dict with a leading 
     batch axis that already contain derived parameters.  Optionally with 
@@ -503,6 +504,10 @@ def get_BG_batched(self, params_stack, params_dot=None, shardfn=None, dir_shardf
         Sharding functions to distribute over GPUs, from utils.batching.stack_batch.  
         Defaults to None (no sharding).
 
+    map_recombination : bool, optional
+        Run each HyRex history with its own loop conditions using lax.map.
+        Useful for small CPU batches. Tangent columns remain vectorized.
+
     Returns:
     --------
     tuple
@@ -517,7 +522,8 @@ def get_BG_batched(self, params_stack, params_dot=None, shardfn=None, dir_shardf
     rec_dev = None
     if self.PE.jac_structure is None:
         rec_dev = jax.devices()[0] if (1 + n_dir) * n_cosmo >= 64 else jax.devices('cpu')[0]
-    recomb, recomb_dot = jvp_stage(eqx.Partial(_recomb_vmapped, self.RecModel),
+    recombine = _recomb_mapped if map_recombination else _recomb_vmapped
+    recomb, recomb_dot = jvp_stage(eqx.Partial(recombine, self.RecModel),
                                     jax.device_put((pre_BG.recomb_inputs, params_stack), rec_dev),
                                     jax.device_put((pre_BG_dot.recomb_inputs, params_dot), rec_dev) if dots else None)
     if shardfn is not None:
@@ -640,3 +646,7 @@ def _recomb_vmapped(rec_model, recomb_inputs, params):
         HyRex output (xe, lna_xe, Tm, lna_Tm) with a leading batch axis
     """
     return eqx.filter_vmap(rec_model)((recomb_inputs, params))
+@eqx.filter_jit
+def _recomb_mapped(rec_model, recomb_inputs, params):
+    """Preserve scalar adaptive control flow across independent cosmologies."""
+    return lax.map(rec_model, (recomb_inputs, params))

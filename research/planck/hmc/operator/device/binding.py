@@ -17,10 +17,10 @@ from .source import kernel_source
 LOCK = RLock()
 
 
-def translation_unit(pe, grid, directions):
+def translation_unit(pe, grid, directions, *, warp=False):
     if not jax.config.x64_enabled:
         raise ValueError("Use JAX_ENABLE_X64=true for the physical CUDA solver")
-    kernel = kernel_source(pe, grid, directions)
+    kernel = kernel_source(pe, grid, directions, warp=warp)
     cols, _ = pe._table_layout()
     header = Path(__file__).with_name("binding.cc").read_text()
     return (header.replace("@KERNEL@", kernel)
@@ -51,10 +51,10 @@ def _register(source):
     return name, lib, driver
 
 
-def make_call(pe, grid, directions):
+def make_call(pe, grid, directions, *, warp=False):
     """Bind a pure JIT-compatible launch for a statically known direction count."""
     with LOCK:
-        target, _, _ = _register(translation_unit(pe, grid, directions))
+        target, _, _ = _register(translation_unit(pe, grid, directions, warp=warp))
     cols, _ = pe._table_layout()
     count = 103 if cols is None else len(cols)
 
