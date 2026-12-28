@@ -2,8 +2,17 @@
 
 [Best combined forward result](forward/CHORD.md) · [Independent CLASS comparison](forward/COMBINED.md) · [Solver profile](forward/README.md) · [Four-source prototype](operator/FEEDBACK.md) · [Local CUDA factorization](operator/LOCAL.md) · [HMC comparison](projection/INTERIOR.md)
 
-**The fastest measured ABCMB forward path still takes 89.2 times as
-long as DISCO for two cosmologies.** In the latest paired T4 session
+**The [adaptive CUDA path](forward/DEVICE.md) with both caches took
+1.871 s for two cosmologies on a T4.** The corresponding historical
+DISCO time is 0.07888 s, a factor of 23.7. The [first CUDA HMC pilot](operator/device/README.md)
+averaged 25.08 s over its last two rounds with the native radial projection
+at both endpoints. The [warp-local benchmark](operator/device/LANES.md)
+then reduced perturbation time on the same T4 from 1.410 to 0.874 s for
+the primal and from 3.936 to 2.764 s with derivatives.
+
+## Earlier JAX reference
+
+In the paired T4 session preceding the adaptive CUDA work
 ABCMB improved from 14.122 to 7.036 s and DISCO took 0.07888 s.
 This is a 2.01-fold ABCMB speedup. The [full Planck HMC pilot](projection/INTERIOR.md)
 took 49.67 s per two-chain round in an earlier run. That round
@@ -22,7 +31,7 @@ decision per chain. The new forward timing cannot predict its speed.
 | Forward | 14.122 | 7.036 | 0.07888 fused |
 
 ABCMB's three stage calls were synchronized. DISCO's total was timed
-separately from its split stages. The fastest ABCMB variant kept the
+separately from its split stages. The fastest variant in that session kept the
 single chord preconditioner, moved the background to CPU, used FP32
 Schur solves and reused the six-part FP32 radial table. Its equations,
 controller and lensing stayed in FP64. Keeping FP64 linear solves and
