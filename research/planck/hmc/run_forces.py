@@ -173,8 +173,9 @@ def run(args):
 
     grid = None
     if args.interior_table:
-        from projection.lensed import projector
-        build_grid, cached = projector(model.SS)
+        from projection.lensed import projector, table_bytes
+        report["radial_parts"] = 6 if args.interior_table == "float64" else 1
+        build_grid, cached = projector(model.SS, parts=report["radial_parts"])
 
     def compute(rows, diff, tag, *, interior=False):
         nonlocal grid
@@ -184,7 +185,7 @@ def run(args):
             # Freeze the reference before drawing any momentum. Warm the
             # approximate force on the same perturbations as the native seed.
             grid = clock("radial_build", build_grid, z, pt, getattr(jnp, args.interior_table))
-            report["radial_table_MiB"] = grid[-1].nbytes / 2**20
+            report["radial_table_MiB"] = table_bytes(grid) / 2**20
             warm = clock("radial_first", cached, grid, z, dz, dp, pt, dpt)
             if not all(bool(jnp.isfinite(a).all()) for a in warm):
                 raise FloatingPointError("Non-finite cached projection at the seeds")

@@ -77,3 +77,20 @@ def test_taper_preserves_wave_order_and_aligned_spectra():
         h = 1.e-6
         fd = (run(s + h)[0] - run(s - h)[0]) / (2 * h)
         np.testing.assert_allclose(derivative, fd, rtol=1e-7, atol=1e-7)
+
+
+def test_radial_cache_partitions_preserve_layout():
+    import pytest
+    from research.planck.hmc.projection.lensed import build_cache, table_bytes
+
+    waves = jnp.geomspace(0.001, 0.25, 36).reshape(6, 6)
+    indices = jnp.asarray([0, 1, 4, 12])
+    ref = jnp.linspace(400., 15., 12)
+    for dtype in (jnp.float32, jnp.float64):
+        single = build_cache(indices, waves, ref, dtype, 1)
+        parts = build_cache(indices, waves, ref, dtype, 3)
+        assert len(parts) == 3
+        np.testing.assert_array_equal(jnp.concatenate(parts), single[0])
+        assert table_bytes((ref, ref, parts)) == single[0].nbytes
+    with pytest.raises(ValueError):
+        build_cache(indices, waves, ref, jnp.float64, 4)

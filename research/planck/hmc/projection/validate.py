@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from boltzmann import host_background, prepare, stages
-from lensed import projector
+from lensed import projector, table_bytes
 from score import make_force, pullback
 from target import build_target
 
@@ -29,7 +29,7 @@ def main(opts):
     out = opts.out
     out.mkdir(exist_ok=False, parents=True)
     report = dict(device=jax.devices()[0].device_kind, jax=jax.__version__,
-                  scale=scale.tolist(), stream=opts.stream, block=opts.block,
+                  scale=scale.tolist(), stream=opts.stream, block=opts.block, parts=opts.parts,
                   low=opts.low, taper=opts.taper, host_background=opts.host, repeats=opts.repeats, events={}, peak_MiB={})
 
     def timed(label, fn, *args):
@@ -78,12 +78,13 @@ def main(opts):
     if not opts.skip_native:
         measure("native", native)
     build, project, unlensed, lensed = projector(
-        model.SS, block=opts.block, stream=opts.stream, split=True, low=opts.low, taper=opts.taper)
+        model.SS, block=opts.block, stream=opts.stream, split=True, low=opts.low, taper=opts.taper,
+        parts=opts.parts)
     for mode in opts.tables:
         grid = timed(mode + "_build", build, z, pt, getattr(jnp, mode))
-        report[mode + "_table_MiB"] = 0 if opts.stream else grid[-1].nbytes / 2**20
+        report[mode + "_table_MiB"] = table_bytes(grid) / 2**20
         size = len(model.SS.lensing_ells_indices) * 4 * opts.block * grid[0].size
-        report[mode + "_tile_MiB"] = size * grid[-1].itemsize / 2**20
+        report[mode + "_tile_MiB"] = size * np.dtype(mode).itemsize / 2**20
         measure(mode, project, grid)
         if opts.split_forward and mode == opts.tables[0]:
             for i in range(opts.repeats + 1):
@@ -104,6 +105,7 @@ if __name__ == "__main__":
     parser.add_argument("--taper", action="store_true", help="Restore physical long wave numbers")
     parser.add_argument("--low", type=int, default=0,
                         help="Use transposed radial interpolation for the first N long waves")
+    parser.add_argument("--parts", type=int, default=1, help="Number of independent cache allocations")
     parser.add_argument("--block", type=int, default=32)
     parser.add_argument("--split-forward", action="store_true",
                         help="Time the first radial table and lensing separately")

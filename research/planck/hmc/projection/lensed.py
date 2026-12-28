@@ -8,10 +8,33 @@ import numpy as np
 
 from abcmb.utils import bessel
 from abcmb.utils.batching import jvp_stage, pad_directions
-from projection.operator_table import radial_grid, transform
+if __package__:
+    from .operator_table import radial_grid, transform
+else:
+    from operator_table import radial_grid, transform
 
 
-def projector(ss, block=32, stream=False, split=False, low=0, taper=False):
+@eqx.filter_jit
+def build_part(indices, waves, ref, dtype):
+    """Materialize only one group of consecutive wave tiles."""
+    def make(ks):
+        return radial_grid(indices, ks, ref).transpose(1, 2, 0, 3).astype(dtype)
+    return jax.lax.map(make, waves)
+
+
+def build_cache(indices, waves, ref, dtype, parts):
+    """Limit allocation size and outstanding temporary buffers at setup."""
+    if parts < 1 or len(waves) % parts:
+        raise ValueError("The number of parts must divide the number of wave tiles")
+    groups = waves.reshape(parts, -1, waves.shape[-1])
+    return tuple(jax.block_until_ready(build_part(indices, group, ref, dtype)) for group in groups)
+
+
+def table_bytes(grid):
+    return sum(a.nbytes for a in jax.tree.leaves(grid[-1]) if a.ndim)
+
+
+def projector(ss, block=32, stream=False, split=False, low=0, taper=False, parts=1):
     """Build once per reference grid. Pass the large table as a dynamic argument."""
     if not ss.use_bessel_tables or block < 1 or ss.k_axis_transfer.size % block:
         raise ValueError("A tabulated grid with a whole number of k blocks is required")
@@ -23,14 +46,17 @@ def projector(ss, block=32, stream=False, split=False, low=0, taper=False):
         return raw.transpose(1, 2, 0, 3).astype(dtype)
 
     @eqx.filter_jit
-    def build(z, pt, dtype):
+    def reference(z, pt):
         _, ah, tau, weights, tau0 = jax.vmap(ss._transfer_sources)(pt, *z)
-        ref, measure = tau0[0] - tau[0], weights[0] / ah[0]
+        return tau0[0] - tau[0], weights[0] / ah[0]
+
+    def build(z, pt, dtype):
+        ref, measure = reference(z, pt)
 
         if stream:
             table = jnp.zeros((), dtype=dtype)
         else:
-            table = jax.lax.map(lambda ks: slab(ks, ref, dtype), wave_blocks)
+            table = build_cache(ss.lensing_ells_indices, wave_blocks, ref, dtype, parts)
         return jax.tree.map(jax.lax.stop_gradient, (ref, measure, table))
 
     def lens(raw, table, bg, p):
@@ -58,8 +84,15 @@ def projector(ss, block=32, stream=False, split=False, low=0, taper=False):
             return jnp.einsum("cklt,ckbt->bclk", tile, field.astype(tile.dtype),
                               precision=jax.lax.Precision.HIGHEST)
 
-        blocks = wave_blocks if stream else table
-        values = jax.lax.map(multiply, (blocks, fields)).transpose(1, 2, 3, 0, 4)
+        if stream:
+            values = jax.lax.map(multiply, (wave_blocks, fields))
+        else:
+            # Concatenate projected outputs only. Joining the source tables
+            # would restore a multi-GiB temporary in the compiled program.
+            chunks = jnp.split(fields, len(table), axis=0)
+            values = jnp.concatenate([jax.lax.map(multiply, (part, chunk))
+                                      for part, chunk in zip(table, chunks, strict=True)])
+        values = values.transpose(1, 2, 3, 0, 4)
         values = values.reshape(len(k), 4, -1, k.shape[1]).astype(k.dtype)
         t, e = values[:, :3].sum(axis=1), values[:, 3]
         power = 4 * jnp.pi * p["A_s"][:, None] * (k / ss.k_pivot)**(p["n_s"][:, None]-1.) / k

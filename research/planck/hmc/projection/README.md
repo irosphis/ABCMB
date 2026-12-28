@@ -209,3 +209,21 @@ do
 done
 python hmc/projection/assess.py precision-check/fp64.npz cpu/*float*.npz --output cpu.json
 ```
+
+## Bounded allocations for FP64
+
+The original failure occurred during construction, before the first FP64
+contraction. With `--parts 6`, each of six allocations contains 13 of
+the 78 wave tiles, or 823.5 MiB in FP64. The builder synchronizes after
+each allocation, passes a tuple of arrays into the compiled projector
+and concatenates only the much smaller projected outputs. This limits
+individual requests and temporary storage. The total number of stored
+radial elements stays the same. The HMC driver uses six parts for the
+optional FP64 cache. The validation script defaults to a single part
+to reproduce the initial experiment.
+
+The six-part CPU run completed on a 16 GiB host. At the two seeds,
+the lensed spectra and all Planck components matched the streamed FP64
+rule exactly. Maximum absolute differences were 2.78e-11 in the spectral
+Jacobian and 4.15e-10 in the physical gradient. The same-size comparison
+on a GPU needs a separate measurement.
