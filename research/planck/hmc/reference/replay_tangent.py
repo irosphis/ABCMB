@@ -73,6 +73,12 @@ def audit(folder, data):
     with np.load(anchor) as f:
         root = f["root"]
         local = Taylor(*(jnp.asarray(f[k]) if k in f else None for k in Taylor._fields))
+    refresh = cfg.get("foreground", 0)
+    if refresh:
+        from foreground import conditional, kernel, refresh_keys, triangular_root
+        root = np.asarray(triangular_root(root))
+        prepare, lo, hi, _ = conditional(data, names, center, SPEC)
+        foreground = kernel(prepare, lo, hi, score, refresh)
     with np.load(folder/"seed.npz") as f:
         seed = dict(f)
     max_error = {}
@@ -104,6 +110,19 @@ def audit(folder, data):
     np.testing.assert_array_equal(take, a["accept"])
     remove = delta-(a["raw"]-old)[:, :, 2]
     omit = u < np.exp(np.minimum(remove, 0.))
+    if refresh:
+        fg_x, fg_ld = physical(a["fg_z"], root, names, center, scale)
+        check("foreground_normalized_x", fg_x/scale, a["fg_y"]/scale)
+        check("foreground_jacobian", fg_ld, a["fg_ld"])
+        fg_keys = jax.vmap(lambda i: refresh_keys(cfg["seed"], i, chains))(jnp.arange(n))
+        def uniform(k):
+            return jax.random.uniform(jax.random.split(k, 2)[1], (), dtype=jnp.float64)
+        u_fg = np.asarray(jax.vmap(jax.vmap(uniform))(fg_keys))
+        accepted = (a["fg_count"] > 0) & (u_fg < np.exp(np.minimum(a["fg_delta"], 0.)))
+        np.testing.assert_array_equal(accepted, a["fg_accept"])
+        prev = np.concatenate([seed["x"][None], a["x"][:-1]])
+        intermediate = np.where(take[..., None], a["y"], prev)
+        parts = np.where(take[..., None], a["raw"], old)
     low = LowEForce.read(data, names)
     _, decode = coordinates(names, center, scale, SPEC)
     gradient, _ = dynamics(decode, score, low, cfg["steps"])
@@ -144,6 +163,20 @@ def audit(folder, data):
             check("saved_position", f["x"], a["y"][i], 0.)
             check("saved_components", f["raw"], a["raw"][i], 0.)
             verify_spectra(f["x"], f["c"], f["raw"])
+            if refresh:
+                retained = f["retained"]
+                np.testing.assert_array_equal(retained[take[i]], f["c"][take[i]])
+                verify_spectra(intermediate[i], retained, parts[i])
+                values = foreground(fg_keys[i], intermediate[i], retained, parts[i])
+                candidate, trial, decision, ratio, proposal, number, good = jax.device_get(values)
+                check("foreground_x", candidate/scale, a["fg_y"][i]/scale, 2.e-7)
+                check("foreground_components", trial, a["fg_raw"][i], 2.e-7)
+                check("foreground_log_acceptance", ratio, a["fg_delta"][i], 2.e-7)
+                check("foreground_log_proposal_ratio", proposal, a["fg_ratio"][i], 2.e-7)
+                np.testing.assert_array_equal(decision, a["fg_accept"][i])
+                np.testing.assert_array_equal(number, a["fg_count"][i])
+                if not np.all(good):
+                    raise ArithmeticError("Invalid replayed conditional distribution")
         q, v, flag = orbit(z[i], p[i])
         check("proposal_z", q, a["proposal"][i])
         check("proposal_p", v, a["p1"][i])
@@ -153,6 +186,8 @@ def audit(folder, data):
         check("reversed_p", w, -p[i])
         audited.append(i+1)
     return dict(decisions=n*chains, accepted=int(take.sum()),
+                foreground_decisions=n*chains if refresh else 0,
+                foreground_accepted=int(a["fg_accept"].sum()) if refresh else 0,
                 different_without_raw_SimAll=int((omit != take).sum()),
                 max_probability_change=float(np.max(abs(np.exp(np.minimum(remove, 0.))-a["prob"]))),
                 audited_rounds=audited, audited_spectra=chains*(len(audited)+1),

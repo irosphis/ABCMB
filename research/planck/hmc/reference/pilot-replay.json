@@ -1,0 +1,40 @@
+{
+  "decisions": 12,
+  "accepted": 11,
+  "foreground_decisions": 12,
+  "foreground_accepted": 12,
+  "different_without_raw_SimAll": 3,
+  "max_probability_change": 0.7481834749809305,
+  "audited_rounds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "audited_spectra": 14,
+  "max_absolute_error": {
+    "seed_z": 0.0,
+    "momentum": 0.0,
+    "normalized_position": 1.1368683772161603e-13,
+    "log_jacobian": 1.4210854715202004e-14,
+    "log_acceptance": 3.8813396940895473e-13,
+    "foreground_normalized_x": 1.1368683772161603e-13,
+    "foreground_jacobian": 1.4210854715202004e-14,
+    "components": 5.229594535194337e-12,
+    "direct_SimAll_lookup": 0.0,
+    "initial_force": 0.0,
+    "saved_position": 0.0,
+    "saved_components": 0.0,
+    "foreground_x": 0.0,
+    "foreground_components": 0.0,
+    "foreground_log_acceptance": 0.0,
+    "foreground_log_proposal_ratio": 0.0,
+    "proposal_z": 1.3322676295501878e-14,
+    "proposal_p": 2.4147350785597155e-14,
+    "reversed_z": 3.275157922644212e-14,
+    "reversed_p": 1.028066520802895e-13
+  },
+  "fallbacks": 0
+}

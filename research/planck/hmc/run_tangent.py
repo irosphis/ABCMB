@@ -82,6 +82,17 @@ def read_anchor(folder, cfg):
 
 def main(args):
     before = time.perf_counter()
+    if args.reference_python is None:
+        return run(args, before)
+    from reference.class_endpoint import ClassEndpoint
+    if jax.default_backend() != "cpu":
+        raise ValueError("Use JAX_PLATFORMS=cpu for the CLASS control")
+    with ClassEndpoint(args.reference_python, args.data, args.reference_workers) as reference:
+        reference.setup["workers_s"] = time.perf_counter()-before
+        return run(args, before, reference)
+
+
+def run(args, before, reference=None):
     folder = args.out
     folder.mkdir(parents=True, exist_ok=args.resume)
     summary = folder/"summary.json"
@@ -96,6 +107,10 @@ def main(args):
                jax=jax.__version__, blackjax=blackjax.__version__, device=dev.device_kind,
                solver="ABCMB Kvaerno5 warp FP64 moving radial", lens_reconstruction=False,
                target=["Plik_TTTEEE", "Commander_TT", "SimAll_EE", "prior"])
+    if reference is not None:
+        cfg.update(solver="CLASS 3.4.4.0 and Cobaya 3.6.2", reference_workers=args.reference_workers)
+    if args.foreground:
+        cfg.update(foreground=args.foreground, layout="lower")
     if args.evolution != Evolution():
         cfg.update(solver=f"ABCMB {args.evolution.method} warp FP64 moving radial",
                    evolution=args.evolution.options())
@@ -114,7 +129,7 @@ def main(args):
 
     def write():
         session.update(wall_s=time.perf_counter()-before,
-                       peak_MiB=dev.memory_stats()["peak_bytes_in_use"]/2**20)
+                       peak_MiB=None if reference is not None else dev.memory_stats()["peak_bytes_in_use"]/2**20)
         tmp = summary.with_suffix(".part")
         tmp.write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
         tmp.replace(summary)
@@ -122,7 +137,10 @@ def main(args):
     write()
     batch = args.chains
     rows = jnp.asarray(center[:6]+np.array([[-.5], [.5]])*scale[:6])
-    solver, session["setup_s"] = timed(Endpoint, rows, args.rate, args.evolution)
+    if reference is None:
+        solver, session["setup_s"] = timed(Endpoint, rows, args.rate, args.evolution)
+    else:
+        solver, session["setup_s"] = reference, reference.setup["workers_s"]
     session["binding_s"] = solver.setup
     print("Model setup", session["setup_s"], flush=True)
     if args.resume:
@@ -140,11 +158,29 @@ def main(args):
         report["anchor_sha256"] = hashlib.sha256(anchor_path.read_bytes()).hexdigest()
         write()
     gradient, propose = dynamics(decode, score, lowe, args.steps)
+    refresh_foreground = None
+    if args.foreground:
+        from foreground import bind_refresh, triangular_root
+        root = triangular_root(root)
+        refresh_foreground = bind_refresh(
+            args.data, names, center, spec, score, args.foreground, encode, decode, gradient, args.seed)
 
     @jax.jit
     def positions(z):
         x, ld, _, _ = decode(z@root.T)
         return x, ld
+
+    def evaluate(x):
+        if reference is None:
+            c, _, trials, times = solver.compute(x[:, :6], False)
+            expected = None
+        else:
+            c, expected, trials, times = solver.evaluate(x)
+        parts, elapsed = timed(score, x, c)
+        if expected is not None:
+            np.testing.assert_allclose(parts, expected, atol=1.e-8, rtol=0.)
+            parts = expected
+        return c, trials, times, parts, elapsed
 
     if args.resume:
         with np.load(checkpoint) as f:
@@ -154,6 +190,9 @@ def main(args):
             np.testing.assert_allclose(f["x"], x, atol=1.e-12, rtol=1.e-13)
             np.testing.assert_allclose(lp, parts.sum(axis=1)+ld, atol=1.e-10, rtol=0.)
             np.testing.assert_allclose(grad, gradient(z, root, local)[0], rtol=1.e-9, atol=1.e-9)
+            if refresh_foreground:
+                retained = jnp.asarray(f["retained"])
+                np.testing.assert_allclose(parts, score(x, retained), atol=1.e-8, rtol=0.)
         if start > args.rounds:
             raise ValueError("The checkpoint is already past the requested final round")
     else:
@@ -161,8 +200,9 @@ def main(args):
         key = jax.random.PRNGKey(args.seed)
         z = jnp.asarray(.55*np.random.default_rng(args.seed+1).normal(size=(batch, len(names))))
         x, ld = positions(z)
-        c, _, trials, times = solver.compute(x[:, :6], False)
-        parts, session["score_s"] = timed(score, x, c)
+        c, trials, times, parts, session["score_s"] = evaluate(x)
+        if refresh_foreground:
+            retained = c
         (grad, good), session["kick_s"] = timed(gradient, z, root, local)
         if not np.all(good):
             raise ArithmeticError("Invalid reference force at the initial position")
@@ -181,30 +221,38 @@ def main(args):
         proposal, path_s = timed(propose, key, *state, root, local, args.dt)
         key, keys, initial, trial, y, ld, fallbacks = proposal
         try:
-            c, _, trials, times = solver.compute(y[:, :6], False)
+            c, trials, times, exact, score_s = evaluate(y)
         except ArithmeticError:
             save(folder/"failed_proposal.npz", round=i, y=y, z=trial.position, keys=keys)
             raise
-        exact, score_s = timed(score, y, c)
         (state, accept, prob, delta), test_s = timed(correct, keys, initial, trial, exact, ld)
         parts = jnp.where(accept[:, None], exact, parts)
+        extra, cache = {}, {}
+        costs = np.r_[path_s, times, score_s, test_s]
+        if refresh_foreground:
+            (state, parts, retained, extra), seconds = timed(
+                refresh_foreground, i, state, parts, retained, c, accept, root, local)
+            if not bool(np.all(extra["fg_valid"])):
+                raise ArithmeticError(f"Invalid foreground update in round {i}")
+            costs = np.r_[costs, seconds]
+            cache["retained"] = retained
         x, _ = positions(state[0])
         row = jax.device_get(dict(x=x, parts=parts, z=state[0], logp=state[1],
                                  y=y, proposal=trial.position, raw=exact, ld=ld,
                                  key=key, keys=keys, p0=initial.momentum, p1=trial.momentum,
                                  accept=accept, prob=prob, delta=delta, fallback=fallbacks,
-                                 trials=trials, stage_s=np.r_[path_s, times, score_s, test_s]))
+                                 trials=trials, stage_s=costs, **extra))
         if not all(np.isfinite(v).all() for v in row.values()):
             raise ArithmeticError(f"Nonfinite result in round {i}")
         row["seconds"] = time.perf_counter()-t
         block.append(row)
         if i < args.audit or (args.audit_every and (i+1)%args.audit_every == 0):
-            save(folder/f"spectra_{i:06}.npz", c=c, x=y, raw=exact)
+            save(folder/f"spectra_{i:06}.npz", c=c, x=y, raw=exact, **cache)
         if len(block) == args.block or i+1 in (1, 2, 4, 8, 16, args.rounds):
             data = {k: np.stack([m[k] for m in block]) for k in row}
             save(folder/f"block_{i+1-len(block):06}_{i+1:06}.npz", **data)
             save(checkpoint, completed=i+1, key=key, z=state[0], logp=state[1],
-                 grad=state[2], parts=parts, x=x)
+                 grad=state[2], parts=parts, x=x, **cache)
             report["completed"] = i+1
             print("Block", i+1, "accepted", data["accept"].mean(axis=0),
                   "seconds", round(float(data["seconds"].mean()), 4),
@@ -221,6 +269,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--reference-python", type=Path,
+                   help="Use the separate CLASS and Cobaya CPU interpreter for a control run")
+    p.add_argument("--reference-workers", type=int, default=1)
     p.add_argument("--seed", type=int, default=218457)
     p.add_argument("--order", type=int, choices=(1, 2), default=2)
     p.add_argument("--radius", type=float, default=1.)
@@ -231,6 +282,8 @@ if __name__ == "__main__":
     p.add_argument("--rounds", type=int, required=True)
     p.add_argument("--block", type=int, default=16)
     p.add_argument("--rate", type=int, default=512)
+    p.add_argument("--foreground", type=int, default=0, metavar="CANDIDATES",
+                   help="Draw a conditional Plik foreground proposal after HMC, e.g. 512 candidates")
     p.add_argument("--audit", type=int, default=5)
     p.add_argument("--audit-every", type=int, default=100)
     mode = p.add_mutually_exclusive_group()
@@ -239,8 +292,13 @@ if __name__ == "__main__":
     Evolution.arguments(p)
     a = p.parse_args()
     a.evolution = Evolution.parse(a, p)
-    if min(a.steps, a.chains, a.rounds, a.block, a.rate) < 1 or min(a.audit, a.audit_every) < 0:
+    if min(a.steps, a.chains, a.rounds, a.block, a.rate) < 1 or min(a.audit, a.audit_every, a.foreground) < 0:
         p.error("Invalid counts")
     if any(not np.isfinite(v) or v <= 0. for v in (a.dt, a.radius, a.ridge)):
         p.error("Step size, radius and ridge must be positive")
+    if a.reference_python is not None:
+        if not (a.anchor_from or a.resume) or not 1 <= a.reference_workers <= a.chains:
+            p.error("The CPU control needs a fixed pilot or resume and 1 to chains workers")
+        if a.evolution != Evolution():
+            p.error("ABCMB evolution options are unavailable in the CLASS control")
     main(a)

@@ -24,10 +24,10 @@ def coordinates(names, center, scale, spec):
     slope = scale / (w * f * (1 - f))
     intercept = np.log(f / (1 - f))
 
-    def encode(x):
-        frac = (np.asarray(x) - lo) / w
-        frac = np.where(mask, frac, 0.5)
-        return np.where(mask, (np.log(frac / (1 - frac)) - intercept) / slope, (x - center) / scale)
+    def encode(x, xp=np):
+        frac = (xp.asarray(x) - lo) / w
+        frac = xp.where(mask, frac, 0.5)
+        return xp.where(mask, (xp.log(frac / (1 - frac)) - intercept) / slope, (x - center) / scale)
 
     @jax.jit
     def decode(q):
