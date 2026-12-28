@@ -9,6 +9,7 @@ from .utils import constants as cnst
 from .utils.fixediter_kvaerno5 import FixedIterKvaerno5, check_structure, jacobian_structure, multipole_tails, coloring, hierarchy_dropped
 from .utils import quadrature
 from .utils import tables
+from .utils.moment_history import moment_layout
 from .utils.batching import jvp_stage, equal_chunk
 from .utils.deprecation import _REGISTRY
 from .utils.xla_utils import row_major
@@ -93,6 +94,8 @@ class PerturbationEvolver(eqx.Module):
         if specs.get("indexed_saves", False):
             if adjoint is not diffrax.ForwardMode or specs["PE_solver"] != "fixediter_kvaerno5":
                 raise ValueError("indexed_saves requires fixediter_kvaerno5 and ForwardMode")
+        if specs.get("compact_history", False):
+            moment_layout(species_list, specs)
         self.jac_structure = None
         self.roll_chord = False
         mode = specs.get('stage_mode', 'chord')
@@ -116,6 +119,13 @@ class PerturbationEvolver(eqx.Module):
                 self.jac_tails = tails
             if compact:
                 self.schur_tails = tails
+
+    def _table_layout(self):
+        """Select a save projection and a matching table reader outside the time loop."""
+        if not self.specs.get("compact_history", False):
+            return None, self
+        columns, readers = moment_layout(self.species_list, self.specs)
+        return columns, eqx.tree_at(lambda pe: pe.species_list, self, readers)
 
     def full_evolution(self, args):
         """
@@ -145,15 +155,17 @@ class PerturbationEvolver(eqx.Module):
         BG, params = args
         lna = self.lna_grid(BG, params)
 
+        columns, reader = self._table_layout()
+        solve = eqx.Partial(self.evolution_one_k, save_columns=columns)
         # This scan function is only used if on CPU.
         # For GPUs we vmap over the wavenumbers instead
         def scan_fun(_, ki):
             # evolution_one_k returns shape (Nlna, Ny)
-            y = self.evolution_one_k(ki, lna, args) 
+            y = solve(ki, lna, args)
             return None, y
 
         if jax.default_backend() =='gpu':
-            res = vmap(self.evolution_one_k,in_axes=[0,None,None])(self.k_axis_perturbations, lna, args)
+            res = vmap(solve, in_axes=[0, None, None])(self.k_axis_perturbations, lna, args)
         else: 
             _, res = lax.scan(scan_fun, None, self.k_axis_perturbations)      # res has shape (Nk, Nlna, Ny)
 
@@ -161,7 +173,7 @@ class PerturbationEvolver(eqx.Module):
             res = row_major(res)
         res = res.transpose(2, 1, 0) # Transpose so the shape is (Ny, Nlna, Nk), easier for vmapping over in PT
 
-        PT = self.make_output_table(lna, res, args)
+        PT = reader.make_output_table(lna, res, args)
         return PT
 
     def full_evolution_batched(self, args, k_chunk_size=100, args_dot=None):
@@ -257,7 +269,7 @@ class PerturbationEvolver(eqx.Module):
         return vmap(self.lna_grid)(BG, params)
         
     @eqx.filter_jit
-    def _evolve_chunk(self, k, lna, args):
+    def _evolve_chunk(self, k, lna, args, save_columns=None):
         """
         Modes for the wavenumbers k and a batch of cosmologies, shape (len(k), B, Nlna, Ny).
         
@@ -276,7 +288,8 @@ class PerturbationEvolver(eqx.Module):
             (len(k), num_cosmologies, Nlna, Ny) array of saved modes
         """
         BG, params = args
-        per_k = lambda ki: vmap(self.evolution_one_k, in_axes=(None, 0, (0, 0)))(ki, lna, (BG, params))
+        solve = eqx.Partial(self.evolution_one_k, save_columns=save_columns)
+        per_k = lambda ki: vmap(solve, in_axes=(None, 0, (0, 0)))(ki, lna, (BG, params))
         return vmap(per_k)(k)
 
     @eqx.filter_jit
@@ -298,10 +311,11 @@ class PerturbationEvolver(eqx.Module):
         array of utils.tables.PerturbationTable
             Organized perturbation data for interpolation for k chunk
         """
-        modes = self._evolve_chunk(k, lna, args)
+        columns, reader = self._table_layout()
+        modes = self._evolve_chunk(k, lna, args, columns)
         if self.specs.get("row_major", False):
             modes = row_major(modes)
-        return vmap(lambda l, m, a: self.make_output_table(l, m, a, k=k))(lna, modes.transpose(1, 3, 2, 0), args)
+        return vmap(lambda l, m, a: reader.make_output_table(l, m, a, k=k))(lna, modes.transpose(1, 3, 2, 0), args)
 
     def get_starting_time(self, k, args):
         """
@@ -691,7 +705,7 @@ class PerturbationEvolver(eqx.Module):
                 raise ValueError('Invalid coupling pattern for grouped JVP')
         return eqx.tree_at(lambda pe: pe.jac_structure, self, jacobian_structure(pattern), is_leaf=lambda x: x is None)
 
-    def evolution_one_k(self, k, lna, args):
+    def evolution_one_k(self, k, lna, args, *, save_columns=None):
         """
         Evolve perturbations for single wavenumber mode.
 
@@ -709,8 +723,8 @@ class PerturbationEvolver(eqx.Module):
 
         Returns:
         --------
-        diffrax.Solution
-            Dense solution object for interpolation
+        array
+            State at each requested time, optionally restricted to save_columns.
 
         """
         ### DIFFRAX INTEGRATION ###
@@ -766,7 +780,14 @@ class PerturbationEvolver(eqx.Module):
             lna_rsa = self.get_rsa_switch(k, args)
             stepsize_controller = diffrax.ClipStepSizeController(stepsize_controller, jump_ts=jnp.atleast_1d(lna_rsa))
             solver_args = (k, *args, lna_rsa)
-        saveat = diffrax.SaveAt(ts=lna, solver_state=fixediter) # need to save the state so we can double check our inverses were good
+        if save_columns is None:
+            saveat = diffrax.SaveAt(ts=lna, solver_state=fixediter)
+        else:
+            # Project *after* dense interpolation, before writing values and JVPs.
+            def project(t, y, args):
+                return y[jnp.asarray(save_columns)]
+
+            saveat = diffrax.SaveAt(ts=lna, fn=project, solver_state=fixediter)
         if self.specs.get("indexed_saves", False):
             from .utils.indexed_save import IndexedForwardMode
             adjoint = IndexedForwardMode()
