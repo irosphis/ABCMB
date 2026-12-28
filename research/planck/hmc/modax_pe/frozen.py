@@ -43,10 +43,10 @@ def evolving(source):
 
 
 @lru_cache(None)
-def layout(phase, compact):
+def layout(phase, compact, split_quotients=False):
     if phase not in (0, 1, 2, 3):
         raise ValueError("Use a fixed physical interval")
-    setup, rows = expressions()
+    setup, rows = expressions(split_quotients)
     # The static phase specifies exactly the gates in the hierarchy.
     flags = {"rsa": phase == 3, "ufa": phase >= 1, "fluid": phase >= 2}
 
@@ -79,8 +79,8 @@ def layout(phase, compact):
     if compact:
         from .compact import reconstruction
 
-        insert += reconstruction()
-    fn = f"interval_{phase}_{int(compact)}"
+        insert += reconstruction(split_quotients)
+    fn = f"interval_{phase}_{int(compact)}" + ("_split" if split_quotients else "")
     body = (
         f"def {fn}(y,t,p,u):\n"
         + insert

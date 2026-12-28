@@ -352,7 +352,9 @@ producer, boundary translations, accumulation, spectral projection and
 Planck score keep the double-precision JAX configuration. A float64
 saved array does not imply float64 internal ODE operations. This control
 has its own compiler caches and is excluded from the width selection
-and from the actual sampling target.
+and from the actual sampling target. The [FP32 investigation](PRECISION.md)
+records a failure of the joint solve, identifies a threshold and gives
+commands for an opt-in algebraic change and mixed-factor control.
 
 ## End-to-end and thread layout controls
 

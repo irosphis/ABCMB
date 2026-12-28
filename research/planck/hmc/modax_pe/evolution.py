@@ -21,6 +21,7 @@ class Options:
     compact: bool = False
     drop_frozen: bool = False
     scan_phases: bool = False
+    split_quotients: bool = False
     max_directions_per_thread: int | None = None
     stage_loop: bool = False
     fused: bool = True
@@ -150,6 +151,7 @@ def solve(waves, batch, options=Options()):
                 constants=constants,
                 limit=opts.max_directions_per_thread,
                 phase=phase if reduced else None,
+                split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,
                 lu=opts.lu,

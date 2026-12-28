@@ -245,12 +245,16 @@ def audit(root):
         width = output["methods"]["drop"]["options"]["max_directions_per_thread"]
         if width in (1, 2):
             extra = ({1: "solo", 2: "pair"}[width],)
-    for baseline in ("upstream", "cuda", "tight", "modax", "capped", *extra):
+    for baseline in ("upstream", "cuda", "tight", "modax", "capped", "late", "cap32", *extra):
         if baseline not in all_files:
             continue
         ref = all_files[baseline]
         for name, a in all_files.items():
             if name == baseline or (baseline in extra and name != "drop"):
+                continue
+            if baseline == "cap32" and name != "split32":
+                continue
+            if baseline == "late" and name not in ("late32", "factors"):
                 continue
             shared = [k for k in ("value", "dual") if k in ref and k in a]
             if not shared:

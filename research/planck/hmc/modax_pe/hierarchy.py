@@ -42,7 +42,7 @@ KEEP = (
 DLOGF = (-0.65171022176901416, -3.2635175527957307, -7.7886225815820671)
 
 
-def expressions():
+def expressions(split_quotients=False):
     """Keep t = ln(a). A negative region selects the original pointwise switches."""
     preamble = """
     k = p[0]
@@ -69,6 +69,11 @@ def expressions():
     slip = photon-y[3]
     pol = 2.*y[6]+y[17]+y[19]
 """
+    # A nested Enzyme sweep can square a denominator twice. With k*k
+    # this forms k**8, below the normal FP32 range on the first modes.
+    # The two sequential divisions require at most k**4 individually.
+    if split_quotients:
+        preamble = preamble.replace("/k2", "/k/k")
     rows = [None] * N
     rows[:4] = ["eta", "-.5*hd", "-.5*hd-g*y[3]", "k2*u[5]*y[2]-y[3]+u[4]*slip"]
     for start, last in [(4, 12), (28, 17)]:
@@ -169,11 +174,12 @@ def compile_callback(name, code, **symbols):
     return scope[name]
 
 
-def build():
-    preamble, rows = expressions()
+def build(split_quotients=False):
+    preamble, rows = expressions(split_quotients)
     body = ",\n        ".join(rows)
-    code = f"def rhs(y, t, p, u):{preamble}    return (\n        {body}\n    )\n"
-    return compile_callback("rhs", code), dependencies(code)
+    name = "rhs_split" if split_quotients else "rhs"
+    code = f"def {name}(y, t, p, u):{preamble}    return (\n        {body}\n    )\n"
+    return compile_callback(name, code), dependencies(code)
 
 
 rhs, PATTERN = build()

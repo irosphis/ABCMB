@@ -67,9 +67,13 @@ def pack(table, rate):
     return tuple(jnp.concatenate((x[None], d)) for x, d in zip(values, tangents, strict=True))
 
 
-def reconstruction():
+def reconstruction(split_quotients=False):
     """Scalar row expressions for all fields in device.coefficients.FIELDS order."""
-    src = """
+    # In a joint FP32 solve, avoid differentiating a denominator a*a
+    # twice. The equivalent exp(-2*t) is finite throughout the grid.
+    power = "math.exp(-2.*t)" if split_quotients else "a*a"
+    op2 = "*" if split_quotients else "/"
+    src = f"""
     a = math.exp(t)
     tau = math.exp(u[0])
     gg = math.exp(u[1])
@@ -79,12 +83,12 @@ def reconstruction():
     rho = u[5]
     w = u[6]
     ca = u[7]
-    aa = a*a
+    aa = {power}
     fb = p[3]/a
     fc = p[4]/a
-    fg = p[5]/aa
-    fr = p[6]/aa
-    ff = p[7]/aa
+    fg = p[5]{op2}aa
+    fr = p[6]{op2}aa
+    ff = p[7]{op2}aa
     x2 = (p[8]*a)*(p[8]*a)
     hcoef = 2.*gg*gg
     visc = 8.*w*ca/(1.+w)
@@ -139,17 +143,18 @@ def reconstruction():
     return src + "    u = (" + ", ".join(out) + ")\n"
 
 
-def reduced_rhs():
-    body, rows = expressions()
+def reduced_rhs(split_quotients=False):
+    body, rows = expressions(split_quotients)
+    name = "reduced_split" if split_quotients else "reduced"
     code = (
-        "def reduced(y, t, p, u):"
-        + reconstruction()
+        f"def {name}(y, t, p, u):"
+        + reconstruction(split_quotients)
         + body
         + "    return (\n        "
         + ",\n        ".join(rows)
         + "\n    )\n"
     )
-    return compile_callback("reduced", code, math=math)
+    return compile_callback(name, code, math=math)
 
 
 def reconstruct():

@@ -160,3 +160,32 @@ def test_incomplete_large_batch_survives_as_a_partial_result(tmp_path):
     (tmp_path / "run" / "modax.exit").write_text("1\n")
     result = completion(out, "modax", record)
     assert result["primary_finished"] and not result["completed"] and result["exit_code"] == 1
+
+
+def test_precision_suite_keeps_the_failed_control_separate(tmp_path):
+    """Check process isolation and settings without a GPU."""
+    suite = Path(__file__).with_name("precision.sh").resolve()
+    script = """
+set -eu
+PLANCK_DATA=test
+mkdir -p scratch/packed out/score
+printf data >scratch/packed/dual.npz
+printf data >out/score/split32_dual.npz
+printf data >out/score/late32_dual.npz
+record() { echo 0 >"$1.exit"; echo "$@" >"$1.args"; }
+native() { record "$@"; }
+mcmd() { record "$@"; if [[ "$1" = cap32 ]]; then echo 1 >cap32.exit; fi; }
+run() { record "$@"; }
+source "$1"
+"""
+    subprocess.run(["bash", "-c", script, "test", str(suite)], cwd=tmp_path, check=True)
+    assert (tmp_path / "cap32.exit").read_text().strip() == "1"
+    for name in ("cap32", "split32", "capped", "late", "late32", "factors", "split64"):
+        argv = (tmp_path / f"{name}.args").read_text().split()
+        assert argv[2] == "0.03"
+        assert ("--split-quotients" in argv) == (name in ("split32", "late32", "split64"))
+        assert ("--single-factors" in argv) == (name == "factors")
+        assert ("single" in argv) == (name in ("cap32", "split32", "late32"))
+        reduced = name in ("late", "late32", "factors")
+        assert ("--drop-frozen" in argv) == reduced
+        assert int(argv[argv.index("--max-directions-per-thread") + 1]) == (1 if reduced else 4)

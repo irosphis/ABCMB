@@ -1,0 +1,43 @@
+{
+  "wave_sha256": "f0d7e17538b9bd0bc46aa6201e8781dca96df07c88f487ce5935396bd950d005",
+  "coordinates": [
+    [
+      0.0223475,
+      0.11984249999999999,
+      0.673505,
+      0.05331999999999999,
+      3.042362437723423,
+      0.96436
+    ],
+    [
+      0.022392500000000003,
+      0.1201575,
+      0.6744950000000001,
+      0.055479999999999995,
+      3.046682437723423,
+      0.96544
+    ]
+  ],
+  "modes": 400,
+  "modes_per_row": 200,
+  "physical_rows": 2,
+  "invalid": 278,
+  "min_normal": 1.1754943508222875e-38,
+  "threshold": 1.81458605194507e-05,
+  "ln_threshold": -10.917068093819138,
+  "below_k": 4,
+  "below_a": 274,
+  "both": 0,
+  "false_positive": 0,
+  "false_negative": 0,
+  "min_a_valid": 1.849612260199114e-05,
+  "max_a_at_risk": 1.794624433202871e-05,
+  "min_k_valid": 3.58633747359732e-05,
+  "max_k_at_risk": 1.4261681564941047e-05,
+  "rejected_min": 2048,
+  "rejected_max": 6804,
+  "attempt_max": 8192,
+  "no_accepted": 4,
+  "status_code_count_perfect": 400,
+  "description": "Predicted if k^8 or a_start^8 falls below the smallest normal FP32 number. Association at the measured rows. The time grid comes from an independently saved physical input at the same positions."
+}

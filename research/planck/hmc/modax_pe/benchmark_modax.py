@@ -79,11 +79,12 @@ def run(args):
         fused=not args.loop,
         stage_loop=args.loop,
         tighten=args.tighten,
-        lu="fp64" if args.precision == "double" else "fp32",
+        lu="fp32" if args.single_factors or args.precision == "single" else "fp64",
         max_steps=args.max_steps,
         aligned=not args.pointwise,
         compact=args.compact,
         drop_frozen=args.drop_frozen,
+        split_quotients=args.split_quotients,
         max_directions_per_thread=args.max_directions_per_thread,
     )
     report.update(precision=modax.precision, options=asdict(options), kernel=describe())
@@ -165,6 +166,8 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("cache", type=Path)
     p.add_argument("--name", default="modax")
+    p.add_argument("--split-quotients", action="store_true")
+    p.add_argument("--single-factors", action="store_true")
     p.add_argument("--precision", choices=("single", "double"), default="double")
     p.add_argument("--compact", action="store_true")
     p.add_argument("--drop-frozen", action="store_true")

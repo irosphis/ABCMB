@@ -16,7 +16,7 @@ import numpy as np
 
 from .events import READ
 from .frozen import layout
-from .hierarchy import KEEP, PATTERN, N, compile_callback, keep, rhs
+from .hierarchy import KEEP, PATTERN, N, build, compile_callback, keep, rhs
 
 if version("modax-solvers") != "0.9.0":
     raise ImportError("The tabulated reader requires modax-solvers==0.9.0")
@@ -35,7 +35,7 @@ read = compile_callback(
 
 
 @lru_cache(None)
-def _specialization(directions, stage_loop, fused, lu, compact, phase=None):
+def _specialization(directions, stage_loop, fused, lu, compact, phase=None, split_quotients=False):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
         gains=modax.PIDGains(0.30, 0.96),
@@ -46,7 +46,7 @@ def _specialization(directions, stage_loop, fused, lu, compact, phase=None):
     callback, n, sparse = rhs, N, PATTERN
     width = 9 if compact else 3
     if phase is not None:
-        sub = layout(phase, compact)
+        sub = layout(phase, compact, split_quotients)
         n, sparse, callback = len(sub.active), sub.pattern, sub.rhs
         width += len(sub.frozen)
         columns = tuple(sub.active.index(i) for i in columns if i in sub.active)
@@ -57,7 +57,9 @@ def _specialization(directions, stage_loop, fused, lu, compact, phase=None):
     elif compact:
         from .compact import reduced_rhs
 
-        callback = reduced_rhs()
+        callback = reduced_rhs(split_quotients)
+    elif split_quotients:
+        callback, sparse = build(True)
     block = modax.Block(
         callback,
         method=method,
@@ -101,7 +103,13 @@ def gpu_resources(config, directions, count, phase=None):
     copies, width = sizes(directions, config.max_directions_per_thread)
     tag = phase if config.drop_frozen and phase in (2, 3) else None
     system, options = _specialization(
-        width, config.stage_loop, config.fused, config.lu, config.compact, tag
+        width,
+        config.stage_loop,
+        config.fused,
+        config.lu,
+        config.compact,
+        tag,
+        config.split_quotients,
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -169,6 +177,7 @@ def segment(
     max_steps,
     constants=None,
     phase=None,
+    split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
     columns, batch, waves, states = initial.shape
@@ -179,7 +188,9 @@ def segment(
         raise ValueError("Inconsistent mode layout")
     if not 0.0 < tighten <= 1.0:
         raise ValueError("Use a positive tolerance multiplier at most one")
-    system, options = _specialization(columns - 1, stage_loop, fused, lu, compact, phase)
+    system, options = _specialization(
+        columns - 1, stage_loop, fused, lu, compact, phase, split_quotients
+    )
     if phase is not None:
         sub = layout(phase, compact)
         full = initial
