@@ -83,6 +83,8 @@ def run(args):
         max_steps=args.max_steps,
         aligned=not args.pointwise,
         compact=args.compact,
+        drop_frozen=args.drop_frozen,
+        max_directions_per_thread=args.max_directions_per_thread,
     )
     report.update(precision=modax.precision, options=asdict(options), kernel=describe())
     if report["kernel"]["max_step"] != args.expect_ceiling:
@@ -104,6 +106,11 @@ def run(args):
         if label in ("value", "dual"):
             try:
                 info = gpu_resources(options, 4 if dual else 0, 2 * len(waves))
+                if options.drop_frozen:
+                    info["late"] = [
+                        gpu_resources(options, 4 if dual else 0, 2 * len(waves), phase)
+                        for phase in (2, 3)
+                    ]
             except (OSError, RuntimeError) as exc:
                 info = {"query_error": str(exc)}
             report["calls"][label]["launch"] = info
@@ -149,6 +156,8 @@ if __name__ == "__main__":
     p.add_argument("--name", default="modax")
     p.add_argument("--precision", choices=("single", "double"), default="double")
     p.add_argument("--compact", action="store_true")
+    p.add_argument("--drop-frozen", action="store_true")
+    p.add_argument("--max-directions-per-thread", type=int)
     p.add_argument("--loop", action="store_true")
     p.add_argument("--expect-ceiling", type=float, choices=[0.03, 0.015, 0.0075])
     p.add_argument("--pointwise", action="store_true")

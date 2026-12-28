@@ -212,3 +212,83 @@ queries record its launch geometry, per-thread registers and local bytes,
 and a theoretical maximum number of resident blocks per multiprocessor.
 These are structural limits. Actual utilization and peak device memory
 must be read from hardware telemetry.
+## Parallelism in the physical directions
+
+There are three different decisions in a derivative calculation.
+
+1. Choose the independent variables. The observed sky depends on six
+   physical inputs. Only four enter the perturbations. A unit basis in
+   all the raw initial states and upstream inputs would differentiate a
+   much larger problem.
+2. Exploit independent rows. Changing a cosmology cannot change the sky
+   of another cosmology. This permits broadcasting the same four seeds
+   across the batch. The calibration prior and joint posterior score
+   belong outside this independence assumption.
+3. Assign those columns to GPU threads. A thread can reuse the primal
+   and implicit factorization for several directions, or multiple threads
+   can each solve a copy of the same primal and fewer directions.
+
+These are independent choices. The custom CUDA kernel already uses
+physical columns. The 6.4 and 0.68 second numbers in the documentation
+of [modax](https://github.com/lawrenceberry/modax) compare raw unit seeds
+against physical seeds on a particular DISCO-EB calculation. The ratio
+cannot be applied to the CUDA control here. The source for that claim is
+the docstring of `by_forward_mode` in modax-solvers 0.9.0,
+`modax/_solve.py`, SHA-256
+`73015424c500a71f3638f60cc3198841cae133b5e4b3c1014d3333c0f14349c3`.
+
+### What DISCO-EB uses
+
+In [DISCO-EB](https://github.com/cosmo-sims/DISCO-EB) 2.7.0 the wrapper
+in `discoeb/solver/_solver.py` already calls `by_forward_mode` with
+independent rows. In `discoeb/solver/_kernel.py` the solver sets
+`MAX_SENSITIVITY_STATE = 330`. Its limit on the number of directions
+per thread with $n$ states is $\max(1,\lfloor330/n\rfloor-1)$.
+The explicit `split_derivatives=True` option sets the limit to one.
+For a 103-state ABCMB trajectory the same formula would give two.
+The heuristic depends on the state size. It has no special physical
+meaning for ABCMB and should be measured on each device.
+
+| Limit | Threads per wave mode and cosmology | Trajectories for two cosmologies | 32-thread blocks | Number of primal evaluations per mode |
+|---|---:|---:|---:|---:|
+| All four | 1 | 400 | 13 | 1 |
+| Two | 2 | 800 | 25 | 2 |
+| One | 4 | 1600 | 50 | 4 |
+
+The table counts launches for each interval. It describes available
+parallelism, not a predicted speedup. Neither the size of an adaptive
+step nor its acceptance depends on the tangent columns in this test.
+The original thermal history is still computed once per cosmology.
+
+### How ABCMB uses these choices
+
+`benchmark_modax --max-directions-per-thread N` applies the same
+grouping as `modax._blocks._along` to the input of the tabulated
+reader. The public graph cannot take an external HyRex table with
+per-mode integration intervals. The small layout adapter in
+[groups.py](groups.py) passes the selected initial, upstream and
+constant derivative columns to the same Enzyme solver. A short final
+group duplicates its last column for padding. The adapter discards the
+extra outputs, restores the physical column order and rejects a trajectory
+if the copies disagree on the endpoint, saved primals or step counters.
+Reported step counters count one physical solve per mode. Multiply them
+by the number of copies for the repeated work.
+
+`benchmark_modax --drop-frozen` takes a separate approach. Only the last
+two phase-aligned systems are compressed. [frozen.py](frozen.py) resolves
+the approximation flags and omits equations with an explicit zero gate.
+The structural dependence mask identifies the inactive states that the
+remaining equations still read. The adapter passes these as constants,
+including their directional derivatives at entry. It reconstructs all
+requested fields and preserves the full-state error norm. A model change
+must pass the basis, complex-step, sparsity and reader packing tests
+before this specialization is used. Neither option changes the default
+sampler or the scalar equations in ABCMB.
+
+The local contracts include nonuniform perturbation data, reordered
+derivatives and deliberate failures of the copy agreement test.
+
+```bash
+MODAX_TARGET=cpu JAX_PLATFORMS=cpu JAX_ENABLE_X64=true \
+    python -m pytest -q "$HMC"/modax_pe/test_*.py
+```

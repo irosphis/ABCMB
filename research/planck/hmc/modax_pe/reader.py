@@ -15,6 +15,7 @@ import modax
 import numpy as np
 
 from .events import READ
+from .frozen import layout
 from .hierarchy import KEEP, PATTERN, N, compile_callback, keep, rhs
 
 if version("modax-solvers") != "0.9.0":
@@ -34,7 +35,7 @@ read = compile_callback(
 
 
 @lru_cache(None)
-def _specialization(directions, stage_loop, fused, lu, compact):
+def _specialization(directions, stage_loop, fused, lu, compact, phase=None):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
         gains=modax.PIDGains(0.30, 0.96),
@@ -42,23 +43,33 @@ def _specialization(directions, stage_loop, fused, lu, compact):
         fuse_stages=fused and not directions,
         lu_precision=lu,
     )
-    callback = rhs
-    if compact:
+    callback, n, sparse = rhs, N, PATTERN
+    width = 9 if compact else 3
+    if phase is not None:
+        sub = layout(phase, compact)
+        n, sparse, callback = len(sub.active), sub.pattern, sub.rhs
+        width += len(sub.frozen)
+        columns = tuple(sub.active.index(i) for i in columns if i in sub.active)
+        fn = f"keep_{phase}_{int(bool(directions))}"
+        hook = compile_callback(
+            fn, f"def {fn}(y,t,p,u):\n    return (" + ",".join(f"y[{i}]" for i in columns) + ")\n"
+        )
+    elif compact:
         from .compact import reduced_rhs
 
         callback = reduced_rhs()
     block = modax.Block(
         callback,
         method=method,
-        sparsity=PATTERN,
+        sparsity=sparse,
         save_hook=hook,
         save_history=False,
         save_states=columns,
     )
-    pattern = normalize_sparsity(block.sparsity, N)
+    pattern = normalize_sparsity(block.sparsity, n)
     system = _system(
         block.rhs,
-        N,
+        n,
         pattern,
         block.save_hook,
         len(columns),
@@ -66,7 +77,7 @@ def _specialization(directions, stage_loop, fused, lu, compact):
         save_states=tuple(block.save_states),
     )
     # Match the primal-only error controller of the ABCMB CUDA path.
-    spec = SensitivitySpec(N, 9 if compact else 3, directions, False) if directions else None
+    spec = SensitivitySpec(n, width, directions, False) if directions else None
     options = KernelOptions(
         method=block.method,
         spec=spec,
@@ -76,7 +87,7 @@ def _specialization(directions, stage_loop, fused, lu, compact):
     return system, options
 
 
-def gpu_resources(config, directions, count):
+def gpu_resources(config, directions, count, phase=None):
     """Read the current CUDA launch's geometry, stack, registers and residency limit."""
     import ctypes
 
@@ -85,16 +96,24 @@ def gpu_resources(config, directions, count):
 
     if modax.target != "cuda":
         raise RuntimeError("Resource queries require a live GPU")
+    from .groups import sizes
+
+    copies, width = sizes(directions, config.max_directions_per_thread)
+    tag = phase if config.drop_frozen and phase in (2, 3) else None
     system, options = _specialization(
-        directions, config.stage_loop, config.fused, config.lu, config.compact
+        width, config.stage_loop, config.fused, config.lu, config.compact, tag
     )
-    width = (9 if config.compact else 3) * (directions + 1)
-    launch = _make_jax_launch(system, count, width, options, True)
+    params = 9 if config.compact else 3
+    if tag is not None:
+        params += len(layout(tag, config.compact).frozen)
+    launch = _make_jax_launch(system, copies * count, params * (width + 1), options, True)
     driver = ctypes.CDLL("libcuda.so.1")
     func = ctypes.c_void_p(launch.function)
     threads = int(np.prod(launch.block))
     device = _driver_int(driver.cuCtxGetDevice)
     return {
+        "copies_per_mode": copies,
+        "directions_per_thread": width,
         "grid": launch.grid,
         "block": launch.block,
         "dynamic_shared_bytes": launch.shared_mem,
@@ -121,7 +140,19 @@ def scales(waves, batch, split=0.01, limber=0.50232097996148495):
 
 
 def segment(
-    tab, initial, times, p, weights, *, stage_loop, fused, lu, tighten, max_steps, constants=None
+    tab,
+    initial,
+    times,
+    p,
+    weights,
+    *,
+    stage_loop,
+    fused,
+    lu,
+    tighten,
+    max_steps,
+    constants=None,
+    phase=None,
 ):
     """Run one physical segment for all modes. Rows are k-major, then cosmology."""
     columns, batch, waves, states = initial.shape
@@ -132,7 +163,14 @@ def segment(
         raise ValueError("Inconsistent mode layout")
     if not 0.0 < tighten <= 1.0:
         raise ValueError("Use a positive tolerance multiplier at most one")
-    system, options = _specialization(columns - 1, stage_loop, fused, lu, compact)
+    system, options = _specialization(columns - 1, stage_loop, fused, lu, compact, phase)
+    if phase is not None:
+        sub = layout(phase, compact)
+        full = initial
+        states = len(sub.active)
+        initial = full[..., np.asarray(sub.active)]
+        # Keep the same RMS error including the exact zeros of omitted rows.
+        weights = weights[:, sub.active] * np.sqrt(states / N)
     settings = SolveSettings(1.0e-4 * tighten, 1.0e-6 * tighten, 0.01, max_steps, weights)
     count = batch * waves
     table = tab.reshape(batch, tab.shape[1], -1)
@@ -144,12 +182,24 @@ def segment(
         params = jnp.concatenate(
             (params.reshape(count, columns, 3), other.reshape(count, columns, 6)), -1
         ).reshape(count, -1)
+    if phase is not None:
+        frozen = full[..., np.asarray(sub.frozen)].transpose(2, 1, 0, 3).reshape(count, columns, -1)
+        params = jnp.concatenate([params.reshape(count, columns, -1), frozen], axis=-1).reshape(
+            count, -1
+        )
     t = times.transpose(1, 0, 2).reshape(count, -1)
     last, q, stats = _run(
         system, joint, t, params, table, rows, options=options, settings=settings, return_stats=True
     )
-    end = last.reshape(waves, batch, columns, N).transpose(2, 1, 0, 3)
+    end = last.reshape(waves, batch, columns, states).transpose(2, 1, 0, 3)
     saved = q.reshape(waves, batch, times.shape[-1], columns, -1).transpose(3, 1, 0, 2, 4)
+    if phase is not None:
+        end = full.at[..., np.asarray(sub.active)].set(end)
+        kept = READ if columns > 1 else KEEP
+        active_positions = np.array([i for i, j in enumerate(kept) if j in sub.active])
+        stable = full[..., np.asarray(kept)]
+        shape = (*stable.shape[:-1], times.shape[2], len(kept))
+        saved = jnp.broadcast_to(stable[..., None, :], shape).at[..., active_positions].set(saved)
     counts = jnp.stack(
         [
             stats[x].reshape(waves, batch).T

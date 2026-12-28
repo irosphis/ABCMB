@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import events
+from .groups import grouped, sizes
 from .hierarchy import KEEP
 from .reader import scales, segment
 
@@ -16,6 +17,8 @@ class Options:
     rate: int = 512
     aligned: bool = True
     compact: bool = False
+    drop_frozen: bool = False
+    max_directions_per_thread: int | None = None
     stage_loop: bool = False
     fused: bool = True
     lu: str = "fp64"
@@ -26,6 +29,9 @@ class Options:
     move_saves: bool = True
 
     def __post_init__(self):
+        sizes(0, self.max_directions_per_thread)
+        if self.drop_frozen and not self.aligned:
+            raise ValueError("A reduced state requires phase-aligned integration")
         if self.stage_loop and self.fused:
             raise ValueError("Fused stages require an unrolled primal")
         if self.lu not in ("fp64", "fp32") or self.max_steps < 1:
@@ -104,13 +110,16 @@ def solve(waves, batch, options=Options()):
                 -1,
             )
             before = events.translate(y, k, left, tab, opts.rate, phase, -1.0)
-            after, history, work = segment(
+            after, history, work = grouped(
+                segment,
                 upstream,
                 before,
                 t,
                 pars,
                 weights,
                 constants=constants,
+                limit=opts.max_directions_per_thread,
+                phase=phase if opts.drop_frozen and phase >= 2 else None,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,
                 lu=opts.lu,
