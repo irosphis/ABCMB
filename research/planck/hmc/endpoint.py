@@ -9,6 +9,7 @@ from boltzmann import host_background, prepare, stages
 from projection.angular import geometry
 from projection.radial import projector, radial_data
 from research.planck.hmc.operator.device.coefficients import Grid
+from research.planck.hmc.operator.device.options import Evolution
 from research.planck.hmc.operator.device.stages import cuda_evolution
 
 
@@ -22,7 +23,7 @@ def timed(fn, *args):
 class Endpoint:
     """Fixed shape within each of two stages, differentiated or value only."""
 
-    def __init__(self, rows, rate=512):
+    def __init__(self, rows, rate=512, evolution=Evolution()):
         self.gpu = jax.devices()[0]
         if self.gpu.platform != "gpu" or not jax.config.x64_enabled:
             raise RuntimeError("The direct endpoint requires CUDA and x64")
@@ -30,6 +31,7 @@ class Endpoint:
                         indexed_saves=True, compact_history=True, row_major=True)
         self.model = model
         self.rate = rate
+        self.evolution = evolution
         _, (background, _, _) = stages(model, map_recombination=True)
         self.background = host_background(background, self.gpu)
         self.angular = geometry(model.SS)
@@ -40,7 +42,8 @@ class Endpoint:
 
     def bind(self, diff):
         model = self.model
-        evolve = cuda_evolution(model.PE, Grid(self.rate), 4 if diff else 0, True)
+        evolve = cuda_evolution(model.PE, Grid(self.rate), 4 if diff else 0, True,
+                                self.evolution)
         project = projector(model.SS, diff)
         self.stages[diff] = evolve, project
 

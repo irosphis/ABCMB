@@ -5,6 +5,7 @@ import jax.numpy as jnp
 
 from abcmb.utils.batching import jvp_stage
 from .coefficients import prepare_inputs
+from .options import Evolution
 from .source import validate
 
 
@@ -47,7 +48,7 @@ def interfaces(pe, grid):
     return encode, decode
 
 
-def cuda_evolution(pe, grid, directions=4, warp=False):
+def cuda_evolution(pe, grid, directions=4, warp=False, evolution=Evolution()):
     """Return a JIT-ready evolution stage with explicit batched sensitivities.
 
     Use the existing JAX background direction tree for derivatives. Status
@@ -56,7 +57,7 @@ def cuda_evolution(pe, grid, directions=4, warp=False):
     from .binding import make_call
 
     encode, decode = interfaces(pe, grid)
-    launch = make_call(pe, grid, directions, warp=warp)
+    launch = make_call(pe, grid, directions, warp=warp, evolution=evolution)
 
     @jax.jit
     def run(z, dz):

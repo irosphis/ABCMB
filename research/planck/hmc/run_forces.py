@@ -19,6 +19,7 @@ from dynamics import (
     rw_propose,
     transition,
 )
+from research.planck.hmc.operator.device.options import Evolution
 from score import make_force, pullback
 
 from target import build_target
@@ -185,10 +186,10 @@ def run(args):
         from research.planck.hmc.operator.device.coefficients import Grid
         from research.planck.hmc.operator.device.stages import cuda_evolution
         report.update(evolution_backend="cuda_scalar", background_rate=args.background_rate,
-                      warp_evolution=args.warp_evolution,
+                      warp_evolution=args.warp_evolution, evolution=args.evolution.options(),
                       endpoint_solver="cuda_scalar", solver_stats=[])
         evolve = clock("cuda_binding", cuda_evolution, model.PE, Grid(args.background_rate),
-                       4, args.warp_evolution)
+                       4, args.warp_evolution, args.evolution)
 
     angular = None
     if args.angular_cache:
@@ -476,7 +477,9 @@ def parse_args(argv=None):
     p.add_argument("--steps", type=int, default=2)
     p.add_argument("--dt", type=float, default=0.65)
     p.add_argument("--rw-scale", type=float, default=0.46)
+    Evolution.arguments(p)
     a = p.parse_args(argv)
+    a.evolution = Evolution.parse(a, p)
     if not np.isfinite(a.metric_ridge) or a.metric_ridge <= 0:
         p.error("--metric-ridge must be finite and positive")
     if a.node_design is not None and a.grid != "sparse":

@@ -24,11 +24,11 @@ __device__ __forceinline__ double sum_warp(double x) {
 // The caller has already written the physical vector and synchronized.
 // Distribute the four contractions across the four warps in the block.
 __device__ __forceinline__ double sparse_coupled(
-    const double* a, int offset, double* state
+    const double* a, int offset, double* state, const double* lead=nullptr
 ) {
     const int t = threadIdx.x, i = physical_row(), lane = t & 31, c = t >> 5;
     const int j = feedback_row(lane);
-    double f = lane < 19 ? a[(7+c)*N+j]*state[j] : 0.;
+    double f = lane < 19 ? (lead ? lead[c*19+lane] : a[(7+c)*N+j])*state[j] : 0.;
     f = sum_warp(f);
     if (lane == 0) state[WIDTH+c] = f;
     __syncthreads();
@@ -139,7 +139,9 @@ __device__ __noinline__ void warp_factor(
     __syncthreads();
 }
 
-__device__ __forceinline__ double warp_solve(const double* a, double x, double* state) {
+__device__ __forceinline__ double warp_solve(
+    const double* a, double x, double* state, const double* lead=nullptr
+) {
     const int i = physical_row();
     #pragma unroll
     for (int level = 0; level < 5; ++level) {
@@ -152,5 +154,5 @@ __device__ __forceinline__ double warp_solve(const double* a, double x, double* 
     x *= entry(a,21,i);
     state[i] = x;
     __syncthreads();
-    return x+sparse_coupled(a,22,state);
+    return x+sparse_coupled(a,22,state,lead);
 }

@@ -12,6 +12,7 @@ from threading import RLock
 import jax
 import jax.numpy as jnp
 
+from .options import Evolution
 from .source import kernel_source
 
 LOCK = RLock()
@@ -24,10 +25,10 @@ def cuda_unit(name, kernel, handler):
             .replace("@BINDING@", handler.strip()))
 
 
-def translation_unit(pe, grid, directions, *, warp=False):
+def translation_unit(pe, grid, directions, *, warp=False, evolution=Evolution()):
     if not jax.config.x64_enabled:
         raise ValueError("Use JAX_ENABLE_X64=true for the physical CUDA solver")
-    kernel = kernel_source(pe, grid, directions, warp=warp)
+    kernel = kernel_source(pe, grid, directions, warp=warp, **evolution.options())
     cols, _ = pe._table_layout()
     header = Path(__file__).with_name("binding.cc").read_text()
     handler = (header.replace("@COLUMNS@", str(directions+1)).replace("@ROWS@", str(grid.size))
@@ -64,9 +65,9 @@ def register(source):
     return target
 
 
-def make_call(pe, grid, directions, *, warp=False):
+def make_call(pe, grid, directions, *, warp=False, evolution=Evolution()):
     """Bind a pure JIT-compatible launch for a statically known direction count."""
-    target = register(translation_unit(pe, grid, directions, warp=warp))
+    target = register(translation_unit(pe, grid, directions, warp=warp, evolution=evolution))
     cols, _ = pe._table_layout()
     count = 103 if cols is None else len(cols)
 

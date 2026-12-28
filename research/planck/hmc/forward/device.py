@@ -12,10 +12,12 @@ from common import fixture, measured, save, snapshot
 from projection.angular import geometry
 from projection.lensed import projector, table_bytes
 from research.planck.hmc.operator.device.coefficients import Grid
+from research.planck.hmc.operator.device.options import Evolution
 from research.planck.hmc.operator.device.stages import cuda_evolution
 
 
-def run(out, rate=512, warp=False, mapped=False, cuda_projection=False, differences=False):
+def run(out, rate=512, warp=False, mapped=False, cuda_projection=False, differences=False,
+        evolution=Evolution()):
     dev = jax.devices()[0]
     assert dev.platform == "gpu" and jax.config.x64_enabled
     if (out / "summary.json").exists():
@@ -27,11 +29,11 @@ def run(out, rate=512, warp=False, mapped=False, cuda_projection=False, differen
         compact_history=True, row_major=True))
     _, (bg, _, native) = stages(model, map_recombination=mapped)
     on_host = host_background(bg, dev)
-    evolve, bind = measured(cuda_evolution, model.PE, Grid(rate), 0, warp)
+    evolve, bind = measured(cuda_evolution, model.PE, Grid(rate), 0, warp, evolution)
     build, reuse = projector(model.SS, parts=6)
     geom, angular = measured(geometry, model.SS)
     report = dict(device=dev.device_kind, jax=jax.__version__, setup_s=setup, binding_s=bind,
-                  warp_evolution=warp, map_recombination=mapped,
+                  warp_evolution=warp, map_recombination=mapped, evolution=evolution.options(),
                   modes=len(model.PE.k_axis_perturbations), transfer=len(model.SS.k_axis_transfer),
                   times=model.PE.specs["n_lna_PE"], rate=rate, angular_build_s=angular,
                   angular_MiB=sum(a.nbytes for a in geom)/2**20, radial_precision="float32",
@@ -96,8 +98,10 @@ if __name__ == "__main__":
     parser.add_argument("--map-recombination", action="store_true")
     parser.add_argument("--cuda-projection", action="store_true")
     parser.add_argument("--differences", action="store_true")
+    Evolution.arguments(parser)
     args = parser.parse_args()
+    evolution = Evolution.parse(args, parser)
     if args.differences and not args.cuda_projection:
         parser.error("--differences requires --cuda-projection")
     run(args.out, args.rate, args.warp_evolution, args.map_recombination,
-        args.cuda_projection, args.differences)
+        args.cuda_projection, args.differences, evolution)

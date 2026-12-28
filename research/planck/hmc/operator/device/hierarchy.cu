@@ -1,6 +1,6 @@
 // One row of the linear scalar hierarchy. Included by CUDA and by the
 // independent host matrix check. Values of the background depend on ln(a)
-// and cosmology only. Approximation flags must be recomputed at each node.
+// and cosmology only. Approximation flags are supplied by the caller.
 enum BackgroundIndex { @FIELDS@ };
 constexpr int STRIDE = 64;
 constexpr int CDM = 1, BARYON = 2, PHOTON = 4, POL = 17, RAD = 28;
@@ -12,9 +12,9 @@ template <class T> struct Row {
     T vh, veta, vdrag, vpol;
 };
 
-template <class T>
-__device__ __forceinline__ Row<T> hierarchy(
-    const T* p, double k, int i, bool rsa, bool ufa, bool fluid, bool tangent
+template <class T, class Fields>
+__device__ __forceinline__ Row<T> hierarchy_fields(
+    Fields p, double k, int i, bool rsa, bool ufa, bool fluid, bool tangent
 ) {
     const double k2 = k*k;
     const T g = p[G], stream = k*g;
@@ -146,8 +146,15 @@ __device__ __forceinline__ Row<T> hierarchy(
 }
 
 template <class T>
+__device__ __forceinline__ Row<T> hierarchy(
+    const T* p, double k, int i, bool rsa, bool ufa, bool fluid, bool tangent
+) {
+    return hierarchy_fields<T>(p,k,i,rsa,ufa,fluid,tangent);
+}
+
+template <class T, class Fields>
 __device__ __forceinline__ void substitute_radiation(
-    Row<T>& row, const T* p, double k2, int i
+    Row<T>& row, Fields p, double k2, int i
 ) {
     T photon = (p[RSA_H]+p[RSA_HK]/k2)*row.vh;
     if (i == 0) photon += p[RSA_ETA];

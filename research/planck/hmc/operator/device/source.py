@@ -1,5 +1,6 @@
 """Generate the same specialization for a host matrix check and NVRTC."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -46,12 +47,19 @@ def hierarchy_source():
     return source
 
 
-def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False):
+def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
+                  align_events=False, descending=False, method="kvaerno5"):
     import diffrax
     from ..trajectory_cuda import COMMON, tableau
     validate(pe)
     if directions not in (0, 1, 2, 3, 4):
         raise ValueError("Expected 0 to 4 incoming physical directions")
+    if method not in ("kvaerno5", "rodas5p"):
+        raise ValueError("Expected kvaerno5 or rodas5p")
+    if method == "rodas5p" and (not warp or fixed):
+        raise ValueError("Rodas5P requires adaptive steps with the warp-local solver")
+    if align_events and (fixed or pe.specs.get("rsa_ktau_trigger", 0.) < 31.):
+        raise ValueError("Aligned events require adaptive steps and ordered switching times")
     tab = diffrax.Kvaerno5.tableau
     conventional = dict(pcoeff_PE=.25, icoeff_PE=.8, dcoeff_PE=0., dtmax_PE=.03)
     if any(pe.specs[key] != value for key, value in conventional.items()):
@@ -62,6 +70,7 @@ def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False):
     slots = np.full(103, -1, dtype=int)
     slots[list(cols)] = np.arange(len(cols))
     cfg = dict(RATE=grid.rate, NC=directions+1, FIXED=int(fixed), WARP=int(warp), KEEP=len(cols),
+               ALIGN_EVENTS=int(align_events), DESCENDING=int(descending),
                MAX_STEPS=pe.specs["max_steps_PE"])
     header = "\n".join(f"constexpr int {name} = {value};" for name, value in cfg.items())
     floats = {"GAMMA": tab.a_diagonal[1], "LIMBER": pe.specs["k_limber_start"],
@@ -71,10 +80,23 @@ def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False):
             floats[err.upper()+str(i)] = pe.specs[f"{err}_{tier}_k_PE"]
     if np.isposinf(floats["LIMBER"]):
         floats["LIMBER"] = np.finfo(float).max
+    ros = method == "rodas5p"
+    header += f"\n#define RODAS {int(ros)}"
+    if ros:
+        data = json.loads((HERE / "rodas5p.json").read_text())
+        floats["GAMMA"] = data["gamma"]
+        for var, key in (("TIME", "nodes"), ("A", "A"), ("D", "d"), ("C", "C"), ("DENSE", "dense")):
+            a = np.ravel(data[key])
+            header += f"\n__constant__ double R_{var}[{a.size}] = {{" + ", ".join(map(number, a)) + "};"
     header += "\n" + "\n".join(f"constexpr double {key} = {number(value)};"
                                for key, value in floats.items())
     header += "\n__constant__ double C_STAGE[6] = {" + ", ".join(map(number, tab.c)) + "};"
     header += "\n__constant__ int SLOT[103] = {" + ", ".join(map(str, slots)) + "};\n"
+    evolution = (HERE / "evolve.cu").read_text().replace(
+        "@EVENTS@", (HERE / "events.cu").read_text())
+    for key in ("mixed", "rodas"):
+        text = (HERE / (key+".cu")).read_text() if ros else ""
+        evolution = evolution.replace("@"+key.upper()+"@", text)
     return "\n".join((header, tableau(COMMON, tab), hierarchy_source(),
                       (HERE.parent / "factor.cu").read_text(), (HERE / "lanes.cu").read_text(),
-                      (HERE / "evolve.cu").read_text()))
+                      evolution))

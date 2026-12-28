@@ -1,17 +1,25 @@
 // One block per independent (cosmology, k). Derivative columns follow
 // the accepted primal steps. No stage matrices escape the block.
-struct Work {
-    double node[26*N];
-    double scratch[7*WIDTH];
-    double coeff[NC*STRIDE];
-    int invalid;
-};
-
 struct BackgroundInput {
     const double* knots;
     int column_stride;
     double k, cut;
-    double dstart[NC];
+    double dstart[NC], shift[NC], step[NC];
+    int region;
+};
+
+@EVENTS@
+struct Work {
+    double node[26*N];
+    double scratch[7*WIDTH];
+    double coeff[(NC+RODAS)*STRIDE];
+#if RODAS
+    double leading[4*19];
+    double left_node[NC>1?11*N:1],left_coeff[NC>1?NC*STRIDE:1];
+#endif
+    int invalid;
+    Events events;
+    int region;
 };
 
 __device__ __noinline__ void assemble(
@@ -28,20 +36,27 @@ __device__ __noinline__ void assemble(
         double f = u-index;
         const double* knots = bg.knots+(index+1)*STRIDE;
         w.coeff[i] = interpolate(knots, i, f);
+#if RODAS
+        if (scale!=0.) w.coeff[NC*STRIDE+i]=RATE*slope(knots,i,f);
+#endif
         if (NC > 1) {
-            double shift = (t_weight*RATE)*slope(knots, i, f);
+            double slope_t = (ALIGN_EVENTS ? RATE : t_weight*RATE)*slope(knots, i, f);
             #pragma unroll
             for (int col = 1; col < NC; ++col)
                 w.coeff[col*STRIDE+i] = interpolate(knots+col*bg.column_stride, i, f)
-                                        + shift*bg.dstart[col];
+                                        + slope_t*(ALIGN_EVENTS
+                                            ? bg.shift[col]+t_weight*bg.step[col]
+                                            : bg.dstart[col]);
         }
     }
     __syncthreads();
     const int i = WARP ? physical_row() : threadIdx.x;
     if (i < N) {
         double kt = bg.k*w.coeff[TAU];
-        bool rsa = t > bg.cut;
-        Row<double> r = hierarchy(w.coeff, bg.k, i, rsa, kt>UFA_TRIGGER, kt>EFA_TRIGGER, false);
+        bool rsa = ALIGN_EVENTS ? bg.region >= 3 : t > bg.cut;
+        bool ufa = ALIGN_EVENTS ? bg.region >= 1 : kt > UFA_TRIGGER;
+        bool fluid = ALIGN_EVENTS ? bg.region >= 2 : kt > EFA_TRIGGER;
+        Row<double> r = hierarchy(w.coeff, bg.k, i, rsa, ufa, fluid, false);
         if (rsa) substitute_radiation(r, w.coeff, bg.k*bg.k, i);
         double* a = w.node + i;
         a[0] = r.lower; a[N] = r.diag; a[2*N] = r.upper;
@@ -64,7 +79,7 @@ __device__ __noinline__ double evaluate(Work& w, double k, double x) {
     double rhs = entry(a, 1, i)*x;
     if (i > 0 && i < N) rhs += a[i]*state[i-1];
     if (i+1 < N) rhs += a[2*N+i]*state[i+1];
-    if (k*w.coeff[TAU] > EFA_TRIGGER) rhs += corrections(w.coeff, state, i, k*k);
+    if (ALIGN_EVENTS ? w.region>=2 : k*w.coeff[TAU] > EFA_TRIGGER) rhs += corrections(w.coeff, state, i, k*k);
     if (WARP) return rhs + sparse_coupled(a, 3, state);
     return rhs + coupled(a, x, 3, state+WIDTH);
 }
@@ -77,13 +92,19 @@ __device__ __noinline__ double solve_stage(Work& w, double rhs) {
 // Compute d(A*x) = (dD+dC)*x + (D+C)*dx + dU*(V*x) + U*(dV*x+V*dx).
 // Never differentiate a pivot choice or a matrix factorization.
 __device__ __noinline__ double direction(
-    Work& w, double k, bool rsa, int col, double x, double dx
+    Work& w, double k, bool rsa, int col, double x, double dx, bool left=false
 ) {
     const int i = WARP ? physical_row() : threadIdx.x;
     const double* a = w.node;
     const double* p = w.coeff;
+#if RODAS
+    if (left) { a=w.left_node; p=w.left_coeff; }
+#endif
     const double* dp = p + col*STRIDE;
     const double kt = k*p[TAU];
+    if (ALIGN_EVENTS) rsa=w.region>=3;
+    bool ufa=ALIGN_EVENTS ? w.region>=1 : kt>UFA_TRIGGER;
+    bool fluid=ALIGN_EVENTS ? w.region>=2 : kt>EFA_TRIGGER;
     double* s = w.scratch;
     double* ds = s+WIDTH;
     double* parts = ds+WIDTH;
@@ -93,12 +114,12 @@ __device__ __noinline__ double direction(
     Row<double> r = {};
     double rhs = 0.;
     if (i < N) {
-        r = hierarchy(dp, k, i, rsa, kt>UFA_TRIGGER, kt>EFA_TRIGGER, true);
+        r = hierarchy(dp, k, i, rsa, ufa, fluid, true);
         if (rsa) radiation_tangent(r, p, dp, a[7*N+i], k*k, i);
         rhs = r.diag*x + a[N+i]*dx;
         if (i > 0) rhs += r.lower*s[i-1] + a[i]*ds[i-1];
         if (i+1 < N) rhs += r.upper*s[i+1] + a[2*N+i]*ds[i+1];
-        if (kt > EFA_TRIGGER) rhs += corrections(dp, s, i, k*k) + corrections(p, ds, i, k*k);
+        if (fluid) rhs += corrections(dp, s, i, k*k) + corrections(p, ds, i, k*k);
     }
     const double du[4] = {r.h, r.eta, r.drag, r.pol};
     const double dv[4] = {r.vh, r.veta, r.vdrag, r.vpol};
@@ -127,6 +148,9 @@ __device__ __noinline__ double direction(
     __syncthreads();
     return rhs;
 }
+
+@MIXED@
+@RODAS@
 
 // The PID rule has p=0.25, i=0.8, d=0 and error order 5. The scale
 // factor is detached as in Diffrax. Propagate the time shift from the
@@ -166,6 +190,10 @@ __device__ __noinline__ bool adjust(
         if (FIXED) {
             control.end = control.t + 0.01;
             control.wend = control.wt;
+        } else if (ALIGN_EVENTS) {
+            double limit = control.t < 0. ? w.events.t[w.events.region(control.t)+1] : 0.;
+            control.end=fmin(limit,control.t+dt);
+            if (control.t<0.) w.region=w.events.region(control.t);
         } else {
             control.end = control.t + dt;
             control.wend = control.wt + dw;
@@ -218,7 +246,10 @@ extern "C" __global__ void evolve(
     __shared__ Work w;
     __shared__ Controller ctrl;
     const int i = WARP ? physical_row() : threadIdx.x;
-    const int b = blockIdx.x, blocks = gridDim.x;
+    const int blocks = gridDim.x, batch_size = blocks/width;
+    // Launch expensive high-k modes first without changing output order.
+    const int b = DESCENDING ? (blockIdx.x%batch_size)*width + width-1 - blockIdx.x/batch_size
+                             : blockIdx.x;
     const int cosmo = b/width;
     const int batch = blocks/width;
     const double k = waves[b%width];
@@ -247,12 +278,27 @@ extern "C" __global__ void evolve(
                     (FIXED || save[cosmo*samples] >= t0)) ? 0 : 6;
     }
     __syncthreads();
+    if (ALIGN_EVENTS) {
+        find_events(w.events,bg,ctrl.t,&w.invalid);
+        if (i==0) {
+            ctrl.end=fmin(ctrl.end,w.events.t[1]);
+            w.region=0;
+        }
+        __syncthreads();
+    }
     int index = 0;
     while (!w.invalid && (FIXED ? ctrl.accepted < samples : ctrl.t < 0.)) {
         const double t = ctrl.t, end = ctrl.end;
         const double dt = FIXED ? 0.01 : end-t;
-        const double scale = GAMMA*dt, wt = ctrl.wt, dw = ctrl.wend-wt;
-        double f[NC][7], result[NC];
+        if (ALIGN_EVENTS) transport(w.events,bg,t,dt);
+        const double wt = ALIGN_EVENTS ? 0. : ctrl.wt, dw = ALIGN_EVENTS ? 1. : ctrl.wend-wt;
+        double result[NC];
+#if RODAS
+        RosenbrockStep step;
+        double norm=step.advance(w,bg,y,result,t,dt,wt,dw,atol,rtol);
+#else
+        const double scale = GAMMA*dt;
+        double f[NC][7];
         assemble(w, bg, t, wt, 0.);
         f[0][0] = evaluate(w, k, y[0]);
         #pragma unroll
@@ -283,7 +329,7 @@ extern "C" __global__ void evolve(
                 // Differentiate the physical implicit equation:
                 // (I-s A) df = dA (base+s f) + A (d_base + ds f).
                 double db = y[c] + dt*transport[c]
-                            + dw*bg.dstart[c]*(transport[0]+GAMMA*f[0][stage+1]);
+                            + (ALIGN_EVENTS ? bg.step[c] : dw*bg.dstart[c])*(transport[0]+GAMMA*f[0][stage+1]);
                 double rhs = direction(w, k, node>cut, c, result[0], db);
                 f[c][stage+1] = solve_stage(w, rhs);
                 result[c] = db + scale*f[c][stage+1];
@@ -293,6 +339,7 @@ extern "C" __global__ void evolve(
         #pragma unroll
         for (int j = 0; j < 7; ++j) error += ERROR[j]*f[0][j];
         double norm = (fabs(dt*error)+100.*penalty)/(atol + rtol*fmax(fabs(y[0]),fabs(result[0])));
+#endif
         bool invalid = false;
         #pragma unroll
         for (int c = 0; c < NC; ++c) invalid |= !isfinite(result[c]);
@@ -308,16 +355,24 @@ extern "C" __global__ void evolve(
             while (index < samples && (FIXED ? index < ctrl.accepted : save[cosmo*samples+index] <= end)) {
                 if (slot >= 0) {
                     double x = FIXED ? 1. : (save[cosmo*samples+index]-t)/dt;
-                    double slope_y = dense_slope(x,y[0],result[0],dt*f[0][0],dt*f[0][6]);
+                    double slope_y=0.;
+#if !RODAS
+                    slope_y = dense_slope(x,y[0],result[0],dt*f[0][0],dt*f[0][6]);
+#endif
                     #pragma unroll
                     for (int c = 0; c < NC; ++c) {
-                        double dh = c ? dw*bg.dstart[c] : 0.;
+                        double dh = c ? (ALIGN_EVENTS ? bg.step[c] : dw*bg.dstart[c]) : 0.;
+#if RODAS
+                        double value=step.extension(c,x,y[c],result[c],slope_y);
+#else
                         double left = dt*f[c][0] + dh*f[0][0];
                         double right = dt*f[c][6] + dh*f[0][6];
                         double value = dense(x,y[c],result[c],left,right);
+#endif
                         if (c && !FIXED) {
                             double time_dot = save[(c*batch+cosmo)*samples+index];
-                            value += slope_y*(time_dot-(wt+x*dw)*bg.dstart[c])/dt;
+                            double source_dot = ALIGN_EVENTS ? bg.shift[c]+x*dh : (wt+x*dw)*bg.dstart[c];
+                            value += slope_y*(time_dot-source_dot)/dt;
                         }
                         out[((c*blocks+b)*samples+index)*KEEP+slot] = FIXED ? result[c] : value;
                     }

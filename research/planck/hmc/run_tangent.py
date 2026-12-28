@@ -14,6 +14,7 @@ import numpy as np
 from dynamics import coordinates, precondition
 from endpoint import Endpoint, timed
 from lowe_force import LowEForce
+from research.planck.hmc.operator.device.options import Evolution
 from score import make_force, pullback
 from tangent import Taylor, anchor, correct, dynamics
 from target import build_target
@@ -95,6 +96,9 @@ def main(args):
                jax=jax.__version__, blackjax=blackjax.__version__, device=dev.device_kind,
                solver="ABCMB Kvaerno5 warp FP64 moving radial", lens_reconstruction=False,
                target=["Plik_TTTEEE", "Commander_TT", "SimAll_EE", "prior"])
+    if args.evolution != Evolution():
+        cfg.update(solver=f"ABCMB {args.evolution.method} warp FP64 moving radial",
+                   evolution=args.evolution.options())
     anchor_path = folder/"anchor.npz"
     checkpoint = folder/"checkpoint.npz"
     if args.resume:
@@ -118,7 +122,7 @@ def main(args):
     write()
     batch = args.chains
     rows = jnp.asarray(center[:6]+np.array([[-.5], [.5]])*scale[:6])
-    solver, session["setup_s"] = timed(Endpoint, rows, args.rate)
+    solver, session["setup_s"] = timed(Endpoint, rows, args.rate, args.evolution)
     session["binding_s"] = solver.setup
     print("Model setup", session["setup_s"], flush=True)
     if args.resume:
@@ -232,7 +236,9 @@ if __name__ == "__main__":
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--resume", action="store_true")
     mode.add_argument("--anchor-from", type=Path, help="Use a verified fixed pilot expansion")
+    Evolution.arguments(p)
     a = p.parse_args()
+    a.evolution = Evolution.parse(a, p)
     if min(a.steps, a.chains, a.rounds, a.block, a.rate) < 1 or min(a.audit, a.audit_every) < 0:
         p.error("Invalid counts")
     if any(not np.isfinite(v) or v <= 0. for v in (a.dt, a.radius, a.ridge)):
