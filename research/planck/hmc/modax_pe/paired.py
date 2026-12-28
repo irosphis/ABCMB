@@ -7,7 +7,6 @@ from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
-
 from reference.paired_endpoints import contrast
 
 
@@ -30,15 +29,14 @@ def positions(path, dimension, batch):
     return rounds, x.reshape(-1, batch, dimension), recorded.reshape(-1, batch, 3)
 
 
-def run(path, data, folder, backend, batch):
+def run(path, data, folder, backend, batch, reader="compact"):
     import jax
     import jax.numpy as jnp
     import modax
-    from research.planck.hmc.operator.device.options import Evolution
-    from target import build_target
-
     from endpoint import Endpoint
     from projection.options import Projection
+    from research.planck.hmc.operator.device.options import Evolution
+    from target import build_target
 
     from .live import ModaxEndpoint, configuration
     from .measure import begin, measured, save, snapshot
@@ -51,11 +49,13 @@ def run(path, data, folder, backend, batch):
     seed = jnp.asarray(center[:6] + np.array([[-0.5], [0.5]]) * scale[:6])
     projection = Projection("float32", 0.125, "float32", "full")
     if backend == "modax":
-        cfg = configuration("compact", 512)
+        cfg = configuration(reader, 512)
         if cfg["kernel"]["max_step"] != 0.03:
             raise ValueError("Use the matched modax ceiling of 0.03")
-        cls, arg = ModaxEndpoint, "compact"
+        cls, arg = ModaxEndpoint, reader
     elif backend == "cuda":
+        if reader != "compact":
+            raise ValueError("The full versus compact reader control only applies to modax")
         cls = Endpoint
         arg = Evolution(
             "rodas5p", align_events=True, descending=True, register_factors=True, phase_limit=True
@@ -177,6 +177,7 @@ def report_pair(reference, cuda, modax):
     delta = np.asarray(spectra(left["c"], right["c"])["max_abs_Dl"])
     return dict(
         device=a["device"],
+        reader=b["evolution"]["variant"],
         batch=a["batch"],
         excluded_warmup_batches=2,
         points=int(np.prod(x.shape[:2])),
@@ -198,6 +199,7 @@ if __name__ == "__main__":
     play.add_argument("data", type=Path)
     play.add_argument("output", type=Path)
     play.add_argument("--batch", type=int, default=8)
+    play.add_argument("--reader", choices=["compact", "full"], default="compact")
     analyze = tasks.add_parser("compare")
     analyze.add_argument("reference", type=Path)
     analyze.add_argument("cuda", type=Path)
@@ -205,7 +207,7 @@ if __name__ == "__main__":
     analyze.add_argument("output", type=Path)
     args = parser.parse_args()
     if args.action == "run":
-        run(args.positions, args.data, args.output, args.backend, args.batch)
+        run(args.positions, args.data, args.output, args.backend, args.batch, args.reader)
     else:
         study = report_pair(args.reference, args.cuda, args.modax)
         args.output.write_text(json.dumps(study, indent=2, allow_nan=False) + "\n")

@@ -77,6 +77,19 @@ CLIPY_NOJAX=1 python "$HMC/reference/verify_saved.py" "$DATA" cobaya.json \
     out/paired*/batch_*.npz out/ensemble/seed.npz
 ```
 
+## Full background table control
+
+The 2048-round chain uses the compact coefficient reader throughout.
+When time permits after sampling, the script also evaluates the same
+384 coordinates with all 60 coefficient fields and the same step ceiling.
+This additional measurement tests the cost of reconstructing coefficients
+inside each RHS. It never changes an acceptance decision in the saved
+chain. Check pairedtable.exit for successful execution before running
+
+```bash
+python -m modax_pe.paired compare "$REFERENCE" out/pairedcuda out/pairedtable full.json
+```
+
 ## Interpretation
 
 One HMC round advances all eight chains by one transition. Time per

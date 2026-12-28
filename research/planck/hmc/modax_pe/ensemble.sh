@@ -28,6 +28,13 @@ test "$(cat pairedmodax.exit)" = 0 || exit 3
 
 run ensemble "$((15600-SECONDS))" python "$hmc/run_tangent.py" "${common[@]}" \
     --out out/ensemble --rounds "$rounds" --modax compact
+# At two rows the full coefficient table was faster in the primal
+# control. Re-evaluate the same retained positions after sampling to
+# test this at eight rows without changing the sampled target.
+if (( SECONDS < 14200 )) && test "$(cat ensemble.exit)" = 0; then
+    run pairedtable "$((15600-SECONDS))" python -m modax_pe.paired run modax \
+        "$positions" "$PLANCK_DATA" out/pairedtable --reader full
+fi
 for key in timingcuda pairedcuda pairedmodax ensemble; do
     test "$(cat "$key.exit")" = 0 || exit 4
 done
