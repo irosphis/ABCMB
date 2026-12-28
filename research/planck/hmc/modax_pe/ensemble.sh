@@ -5,6 +5,8 @@ pilot=$(realpath "${4:?Supply the fixed expansion directory}")
 positions=$(realpath "${5:?Supply the paired posterior input archive}")
 rounds=${6:-2048}
 [[ "$rounds" =~ ^[0-9]+$ ]] && (( rounds >= 16 )) || exit 2
+selection=${7:-compact}
+case "$selection" in compact|check-reduced) ;; *) exit 2;; esac
 test -s "$pilot/anchor.npz"
 test -s "$pilot/summary.json"
 test -s "$positions"
@@ -26,8 +28,18 @@ export JAX_COMPILATION_CACHE_DIR="$root/jit-limited"
 run pairedmodax 1600 python -m modax_pe.paired run modax "$positions" "$PLANCK_DATA" out/pairedmodax
 test "$(cat pairedmodax.exit)" = 0 || exit 3
 
+variant=compact
+if [[ "$selection" = check-reduced ]]; then
+    run pairedreduced 1600 python -m modax_pe.paired run modax \
+        "$positions" "$PLANCK_DATA" out/pairedreduced --reader reduced
+    if test "$(cat pairedreduced.exit)" = 0; then
+        variant=$(python -m modax_pe.select_reader out)
+    fi
+fi
+case "$variant" in reduced|compact) ;; *) exit 5;; esac
+printf 'Selected %s reader before initializing any chain.\n' "$variant"
 run ensemble "$((15600-SECONDS))" python "$hmc/run_tangent.py" "${common[@]}" \
-    --out out/ensemble --rounds "$rounds" --modax compact
+    --out out/ensemble --rounds "$rounds" --modax "$variant"
 # Isolate ODE and LU precision at the same 384 posterior rows. This
 # runs in a separate process after sampling, with independent caches.
 if (( SECONDS < 14400 )) && test "$(cat ensemble.exit)" = 0; then

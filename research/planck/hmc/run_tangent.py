@@ -303,7 +303,7 @@ if __name__ == "__main__":
     p.add_argument("--rounds", type=int, required=True)
     p.add_argument("--block", type=int, default=16)
     p.add_argument("--rate", type=int, default=512)
-    p.add_argument("--modax", choices=("compact", "full", "loop"),
+    p.add_argument("--modax", choices=("compact", "full", "loop", "reduced"),
                    help="Experimental double-precision modax RHS and Enzyme solver")
     p.add_argument("--atomic-rates", action="store_true",
                    help="Use the specialized CPU hydrogen solve on the pinned HyRex tables")

@@ -161,15 +161,17 @@ def add_bands(data, names, indices, x, skies, terms, comparisons):
 
 
 def check_control(left, right):
-    """Only one reader or arithmetic setting may vary from compact double."""
+    """Vary only arithmetic, the coefficient layout or the frozen equations."""
     a, b = left["evolution"], right["evolution"]
     if left["name"] != "modax" or a["variant"] != "compact" or left["ode_precision"] != "double":
         raise ValueError("Use compact FP64 modax for the baseline")
     test = right["ode_precision"], b["variant"]
-    if test not in (("single", "compact"), ("double", "full")):
-        raise ValueError("Change either the ODE precision or the table width")
+    if test not in (("single", "compact"), ("double", "full"), ("double", "reduced")):
+        raise ValueError("Change one factor in the FP64 compact control")
     expected = dict(a["options"])
-    expected["compact"] = b["variant"] == "compact"
+    expected["compact"] = b["variant"] != "full"
+    if b["variant"] == "reduced":
+        expected["drop_frozen"] = True
     expected["lu"] = "fp32" if right["ode_precision"] == "single" else "fp64"
     if b != dict(a, variant=b["variant"], options=expected):
         raise ValueError("Unmatched modax controls")
@@ -268,7 +270,7 @@ if __name__ == "__main__":
     play.add_argument("data", type=Path)
     play.add_argument("output", type=Path)
     play.add_argument("--batch", type=int, default=8)
-    play.add_argument("--reader", choices=["compact", "full"], default="compact")
+    play.add_argument("--reader", choices=["compact", "full", "reduced"], default="compact")
     play.add_argument("--precision", choices=["double", "single"], default="double")
     analyze = tasks.add_parser("compare")
     analyze.add_argument("reference", type=Path)

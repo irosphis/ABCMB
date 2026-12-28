@@ -37,6 +37,27 @@ of the existing CUDA posterior to measure practical inference costs.
   use these two streams as independent samples for a significance test.
   The earlier 4,096-round CUDA chains have their own independent seed.
 
+## Optional choice of late equations
+
+The final `check-reduced` argument below enables a single choice
+before the modax chains start. The [compact configuration](live.py)
+uses 103 ODE components throughout. Its reduced variant omits states
+with exactly zero right-hand sides in the last two regimes, carrying
+their entry values and derivatives as constants. Both read the same
+compact background and use FP64. See [frozen.py](frozen.py).
+
+The [selector](select_reader.py) evaluates both solvers on 384 distinct
+cosmologies from earlier, independent chains. The candidate is selected
+only if the median synchronized time per batch improves, the maximum
+absolute difference in total log likelihood is at most 0.001, and the
+number of SimAll differences larger than 1e-9 is zero. These are local
+engineering checks. They do not certify agreement with CLASS. The
+limit is specified before the measurement. It has no role in a
+Metropolis decision. A failed optional GPU process leaves the compact
+reader selected. Check the stage exits and out/selection.json when
+present. The actual reader is in the chain header. Omitting
+`check-reduced` always uses the original compact reader.
+
 ## Run
 
 Follow [the main instructions](README.md) to prepare independent JAX
@@ -58,11 +79,14 @@ python "$HMC/forward/recompute.py" collect "$REFERENCE" positions.npz
     monitor=$!
     trap 'kill "$monitor" 2>/dev/null || true' EXIT
     bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" ensemble \
-        "$PILOT" "$WORK/positions.npz" 2048 > run.log 2>&1
+        "$PILOT" "$WORK/positions.npz" 2048 check-reduced > run.log 2>&1
 )
 cp gpu_samples.csv out/
 export JAX_PLATFORMS=cpu JAX_ENABLE_X64=true
-python -m modax_pe.paired compare "$REFERENCE" out/pairedcuda out/pairedmodax paired.json \
+variant=$(python -c 'import json; print(json.load(open("out/ensemble/summary.json"))["config"]["evolution"]["variant"])')
+candidate=out/pairedmodax
+if [ "$variant" = reduced ]; then candidate=out/pairedreduced; fi
+python -m modax_pe.paired compare "$REFERENCE" out/pairedcuda "$candidate" paired.json \
     --bands-data "$DATA"
 python "$HMC/reference/diagnose.py" --gpu out/ensemble --out diagnostics
 python "$HMC/reference/replay_tangent.py" --data "$DATA" --gpu out/ensemble --out replay.json
@@ -80,17 +104,21 @@ CLIPY_NOJAX=1 python "$HMC/reference/verify_saved.py" "$DATA" cobaya.json \
 
 ## Separate arithmetic and coefficient controls
 
-The 2048-round chain uses the compact FP64 reader throughout.
+The 2048-round chain uses the chosen FP64 reader throughout.
+The following independent comparisons use the original compact
+configuration with all states as the baseline in every case.
 When time permits after sampling, two independent processes replay
 the same 384 coordinates. The first changes the ODE and its sparse LU to
 single precision. JAX x64 stays on for the surrounding computation.
 The second keeps double precision but uses all 60 coefficient fields.
 This tests the cost of reconstructing coefficients inside each RHS.
 Neither changes a decision in the saved chain. Both compare to compact
-FP64 modax at the same step ceiling. Check pairedsingle.exit and
-pairedtable.exit for success before running
+FP64 modax at the same step ceiling. Check pairedreduced.exit, pairedsingle.exit and
+pairedtable.exit for success before running the corresponding commands
 
 ```bash
+python -m modax_pe.paired compare "$REFERENCE" out/pairedmodax out/pairedreduced \
+    late.json --modax-control --bands-data "$DATA"
 python -m modax_pe.paired compare "$REFERENCE" out/pairedmodax out/pairedsingle \
     single.json --modax-control --bands-data "$DATA"
 python -m modax_pe.paired compare "$REFERENCE" out/pairedmodax out/pairedtable \

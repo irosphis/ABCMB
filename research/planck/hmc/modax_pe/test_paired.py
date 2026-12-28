@@ -16,7 +16,9 @@ def test_baseline_and_alternative_differ_in_one_setting():
     full = dict(base, variant="full", options=dict(opts, compact=False))
     check_control(left, dict(left, evolution=single, ode_precision="single"))
     check_control(left, dict(left, evolution=full))
-    with pytest.raises(ValueError, match="either"):
+    reduced = dict(base, variant="reduced", options=dict(opts, drop_frozen=True))
+    check_control(left, dict(left, evolution=reduced))
+    with pytest.raises(ValueError, match="one factor"):
         check_control(left, dict(left, evolution=full, ode_precision="single"))
     with pytest.raises(ValueError, match="Unmatched"):
         check_control(left, dict(left, evolution=dict(full, kernel=dict(max_step=None))))
@@ -24,6 +26,50 @@ def test_baseline_and_alternative_differ_in_one_setting():
         check_control(left, dict(left, ode_precision="single"))
     with pytest.raises(ValueError, match="baseline"):
         check_control(dict(left, name="cuda"), dict(left, evolution=full))
+
+
+def test_late_equations_are_selected_once_on_independent_positions():
+    from .select_reader import select
+
+    header = dict(
+        name="modax",
+        names=["dummy"],
+        projection={},
+        input_sha256="same",
+        atomic_rates=True,
+        device="test",
+        batch=2,
+        ode_precision="double",
+        rounds=[1, 2, 3],
+        evolution=dict(variant="compact", options=dict(compact=True, lu="fp64", drop_frozen=False)),
+        series=[dict(total_s=2.0)] * 3,
+    )
+    opts = dict(header["evolution"]["options"], drop_frozen=True)
+    alt = dict(
+        header,
+        evolution=dict(variant="reduced", options=opts),
+        series=[dict(total_s=v) for v in (5.0, 6.0, 1.8)],
+    )
+    base = dict(
+        x=np.arange(24).reshape(3, 2, 4), recorded=np.zeros((3, 2, 3)), parts=np.zeros((3, 2, 4))
+    )
+    candidate = dict(base, parts=base["parts"].copy())
+
+    def test():
+        return select(header, base, alt, candidate, expected=6)["selected"]
+
+    assert test() == "reduced"
+    candidate["parts"][0, 0, 0] = 0.0011
+    assert test() == "compact"
+    candidate["parts"][0, 0, 0] = 0.0003
+    candidate["parts"][0, 0, 2] = 1.0e-5
+    assert test() == "compact"
+    candidate["parts"][0, 0, 2] = 0.0
+    alt["series"][2]["total_s"] = 2.1
+    assert test() == "compact"
+    alt["device"] = "other"
+    with pytest.raises(ValueError, match="Mismatched device"):
+        test()
 
 
 def test_distinct_input_order_and_validation(tmp_path):

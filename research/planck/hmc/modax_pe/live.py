@@ -20,7 +20,7 @@ from .step_limit import describe
 
 
 def settings(variant, rate=512, *, precision="double"):
-    if variant not in ("compact", "full", "loop"):
+    if variant not in ("compact", "full", "loop", "reduced"):
         raise ValueError("Unknown modax configuration")
     if precision not in ("double", "single") or modax.precision != precision:
         raise ValueError("The requested precision must match this process's modax precision")
@@ -30,6 +30,7 @@ def settings(variant, rate=512, *, precision="double"):
     return Options(
         rate=rate,
         compact=variant != "full",
+        drop_frozen=variant == "reduced",
         stage_loop=loop,
         fused=not loop,
         lu="fp32" if precision == "single" else "fp64",
@@ -77,13 +78,14 @@ class ModaxEndpoint(Endpoint):
         atomic_rates=False,
         *,
         max_directions_per_thread=None,
-        drop_frozen=False,
+        drop_frozen=None,
         precision="double",
     ):
+        base = settings(variant, rate, precision=precision)
         self.options = replace(
-            settings(variant, rate, precision=precision),
+            base,
             max_directions_per_thread=max_directions_per_thread,
-            drop_frozen=drop_frozen,
+            drop_frozen=base.drop_frozen if drop_frozen is None else drop_frozen,
         )
         super().__init__(rows, rate, projection=projection, atomic_rates=atomic_rates)
 
