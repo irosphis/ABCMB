@@ -19,6 +19,7 @@ from abcmb.utils.fixediter_kvaerno5 import (
     cyclic_inverse,
     hierarchy_apply,
     hierarchy_dropped,
+    hierarchy_factor,
 )
 
 
@@ -58,10 +59,11 @@ def dense(x):
     return jnp.vstack((final, h * jnp.stack(f)))
 
 
-def advance(x, implicit, rolled=True):
+def advance(x, implicit, rolled=True, precision="fp64"):
     start, h, initial, params = unpack(x)
     solver = FixedIterKvaerno5(
-        structure=(), schur_tails=TAILS, implicit_jvp=implicit, roll_chord=rolled
+        structure=(), schur_tails=TAILS, implicit_jvp=implicit, roll_chord=rolled,
+        linear_precision=precision,
     )
     term = diffrax.ODETerm(rhs)
     st = solver.init(term, start, start + h, initial, params)
@@ -187,3 +189,20 @@ def test_cyclic_tail_inverse(size):
 def test_cyclic_invalid_pivot():
     with pytest.raises(Exception, match="Invalid cyclic reduction pivot"):
         jax.block_until_ready(cyclic_inverse(jnp.zeros((2, 3, 3))))
+
+
+@pytest.mark.parametrize("precision", ["mixed", "fp32"])
+def test_linear_precision(precision):
+    core_type = jnp.float64 if precision == "mixed" else jnp.float32
+    M = jnp.eye(N) - 0.005 * operator(POINT[0], POINT[3:])
+    top, inverse, coupling = hierarchy_factor(M, TAILS, cyclic=True, precision=precision)
+    assert top.dtype == core_type and inverse.dtype == coupling.dtype == jnp.float32
+
+    # A nonautonomous stiff problem with derivatives in the initial state,
+    # start time, step length and two physical parameters.
+    step = lambda p: advance(p, "cyclic", precision=precision)
+    x, dx = jax.jit(lambda p: (step(p), jax.jacfwd(step)(p)))(POINT)
+    assert x.dtype == dx.dtype == jnp.float64
+    np.testing.assert_allclose(x, dense(POINT), rtol=1e-9, atol=1e-10)
+    ref = jax.jacfwd(dense)(POINT)
+    assert np.linalg.norm(dx - ref) / np.linalg.norm(ref) < 2e-6

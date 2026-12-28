@@ -78,3 +78,11 @@ def test_default_and_guard():
 
     with pytest.raises(ValueError, match="standard scalar"):
         moment_layout((CustomPhoton(1, specs),), specs)
+
+
+@pytest.mark.parametrize("precision,schur", [("fp16", True), ("mixed", False)])
+def test_precision_guard(precision, schur):
+    specs = model_specs.load_specs(dict(linear_precision=precision, hierarchy_schur=schur))
+    fluids, names = model_specs.populate_species((), specs)
+    with pytest.raises(ValueError, match="precision"):
+        PerturbationEvolver(fluids, names, specs=specs)

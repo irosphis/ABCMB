@@ -20,7 +20,8 @@ def physical(row):
 
 
 def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False,
-            grid="dense", row_major=False, node_design=None, compact_history=False):
+            grid="dense", row_major=False, node_design=None, compact_history=False,
+            linear_precision="fp64"):
     opts = dict(l_max=2508, k_max=0.5)
     if coarse:
         opts = dict(l_max=64, k_max=0.05, k_step_super=0.035, k_step_sub=0.38)
@@ -46,6 +47,7 @@ def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False,
         row_major=row_major,
         map_chunks=True,
         hierarchy_schur=True,
+        linear_precision=linear_precision,
         differentiate_transfer_start=True,
         **opts,
     )
@@ -54,6 +56,7 @@ def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False,
     assert m.PE.specs.get("indexed_saves", False) == indexed_saves
     assert set(m.SS.spectrum_only_params) == {"A_s", "n_s"}
     assert m.PE.specs["k_grid"] == grid
+    assert m.PE.specs["linear_precision"] == linear_precision
     if not coarse and grid == "dense":
         assert len(m.PE.k_axis_perturbations) == 601
     if grid == "sparse":

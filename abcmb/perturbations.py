@@ -105,6 +105,12 @@ class PerturbationEvolver(eqx.Module):
         self.jac_tails = ()
         compact = specs.get('hierarchy_schur', False)
         self.schur_tails = ()
+        precision = specs.get("linear_precision", "fp64")
+        if precision not in ("fp64", "mixed", "fp32"):
+            raise ValueError("Expected linear_precision='fp64', 'mixed' or 'fp32'")
+        if precision != "fp64":
+            if not compact or specs.get("implicit_jvp") in ("banded", "packed"):
+                raise ValueError("Reduced linear precision requires Schur solves without banded or packed JVP")
         if specs.get('implicit_jvp', False) not in (False, True, "banded", "packed", "joint", "cyclic"):
             raise ValueError("Expected implicit_jvp=False, True, 'banded', 'packed', 'joint' or 'cyclic'")
         if specs.get('implicit_jvp', False) and not compact:
@@ -748,6 +754,7 @@ class PerturbationEvolver(eqx.Module):
         solver = (FixedIterKvaerno5(structure=self.jac_structure, roll_chord=self.roll_chord,
                                     stages=self.specs.get('stage_mode', 'chord'), tails=self.jac_tails,
                                     schur_tails=self.schur_tails,
+                                    linear_precision=self.specs.get("linear_precision", "fp64"),
                                     implicit_jvp=self.specs.get('implicit_jvp', False))
                   if fixediter else diffrax.Kvaerno5())
 

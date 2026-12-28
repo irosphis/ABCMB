@@ -263,19 +263,30 @@ def cyclic_inverse(T):
                         "Invalid cyclic reduction pivot or inverse")
 
 
-def hierarchy_factor(M, tails, *, cyclic=False):
-    """Factor M once. Keep only the core rows of the inverse and local tail factors."""
+def hierarchy_factor(M, tails, *, cyclic=False, precision="fp64"):
+    """Factor a dimensionless stage matrix in the requested arithmetic.
+
+    Mixed mode keeps the Schur complement in double precision. The tail
+    blocks are uncoupled tridiagonal systems without stiff baryon drag.
+    The physical RHS and error controller always use the state dtype.
+    """
+    if precision not in ("fp64", "mixed", "fp32"):
+        raise ValueError("Expected linear_precision='fp64', 'mixed' or 'fp32'")
+    if precision == "fp32":
+        M = M.astype(jnp.float32)
     core, block, valid, ports, pos = hierarchy_layout(M.shape[0], tails)
     first = block[:, 0]
     boundary = core[ports]
     T = M[block[:, :, None], block[:, None, :]]
     T = jnp.where(valid[:, :, None] & valid[:, None, :], T, jnp.eye(block.shape[1], dtype=M.dtype))
+    if precision == "mixed":
+        T = T.astype(jnp.float32)
     Ti = cyclic_inverse(T) if cyclic else jnp.linalg.inv(T)
     # U and V each have one nonzero per tail, at its first multipole.
     u, v = M[boundary, first], M[first, boundary]
-    W = Ti[:, :, 0] * v[:, None]
-    Z = Ti[:, 0, :] * u[:, None]
-    S = M[core[:, None], core[None, :]].at[ports, ports].add(-u * W[:, 0])
+    W = Ti[:, :, 0] * v[:, None].astype(Ti.dtype)
+    Z = (Ti[:, 0, :] * u[:, None].astype(Ti.dtype)).astype(M.dtype)
+    S = M[core[:, None], core[None, :]].at[ports, ports].add(-u * W[:, 0].astype(M.dtype))
     A = jnp.linalg.inv(S)
     AZ = (A[:, ports, None] * Z[None, :, :]).reshape(core.size, -1)
     top = jnp.concatenate((A, -AZ), axis=1)[:, pos]
@@ -286,11 +297,12 @@ def hierarchy_apply(factors, rhs, tails):
     """Apply a precomputed chord solve without forming the full inverse."""
     top, Ti, W = factors
     _, block, _, ports, pos = hierarchy_layout(rhs.size, tails)
-    x = top @ rhs
+    # Do not silently substitute TF32 for FP32 on recent accelerators.
+    x = jnp.matmul(top, rhs.astype(top.dtype), precision=jax.lax.Precision.HIGHEST)
     # Dummy entries solve an isolated identity system and are never returned.
-    local = jnp.sum(Ti * rhs[block][:, None, :], axis=-1)
-    y = local - W * x[ports, None]
-    return jnp.concatenate((x, y.reshape(-1)))[pos]
+    local = jnp.sum(Ti * rhs[block][:, None, :].astype(Ti.dtype), axis=-1)
+    y = local - W * x[ports, None].astype(W.dtype)
+    return jnp.concatenate((x, y.reshape(-1).astype(x.dtype)))[pos].astype(rhs.dtype)
 
 
 def banded_factor(fun, y, scale, tails, packed):
@@ -348,13 +360,13 @@ def banded_apply(factors, rhs, tails):
 
 
 @eqx.filter_custom_jvp
-def _implicit_slopes(vf, times, dt, y0, args, slopes, first, *, tails, mode):
+def _implicit_slopes(vf, times, dt, y0, args, slopes, first, *, tails, mode, precision):
     """Keep the chord solution, but differentiate the implicit stage equations."""
     return slopes
 
 
 @_implicit_slopes.def_jvp
-def _implicit_slopes_jvp(primals, tangents, *, tails, mode):
+def _implicit_slopes_jvp(primals, tangents, *, tails, mode, precision):
     vf, times, dt, y0, args, slopes, first = primals
     tab = diffrax.Kvaerno5.tableau
     gamma = tab.a_diagonal[1]
@@ -399,7 +411,9 @@ def _implicit_slopes_jvp(primals, tangents, *, tails, mode):
         if idx.size:
             violation = jnp.max(jnp.abs(matrices.reshape(4, -1)[:, idx]))
             matrices = check_structure(matrices, violation)
-        extra = jax.vmap(lambda m: hierarchy_factor(m, tails, cyclic=mode == "cyclic"))(matrices)
+        extra = jax.vmap(lambda m: hierarchy_factor(
+            m, tails, cyclic=mode == "cyclic", precision=precision
+        ))(matrices)
 
     # (I - gamma*h*A_i) df_i = source_i + h*A_i*sum_{j<i} a_ij df_j.
     # Shift the unknown to avoid a separate dense A_i product.
@@ -444,6 +458,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
     stages: str = eqx.field(static=True, default="chord")
     schur_tails: tuple = eqx.field(static=True, default=())
     implicit_jvp: bool | str = eqx.field(static=True, default=False)
+    linear_precision: str = eqx.field(static=True, default="fp64")
 
     term_structure: ClassVar = diffrax.AbstractTerm
     interpolation_cls: ClassVar = diffrax.Kvaerno5.interpolation_cls
@@ -520,7 +535,9 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             if idx.size:
                 defect = jnp.max(jnp.abs(matrices.reshape(5, -1)[:, idx]))
                 solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, defect))
-            factors = jax.vmap(lambda m: hierarchy_factor(m, self.schur_tails))(matrices)
+            factors = jax.vmap(lambda m: hierarchy_factor(
+                m, self.schur_tails, precision=self.linear_precision
+            ))(matrices)
             minv = jax.tree.map(lambda a: a[0], factors)
             extra = jax.tree.map(lambda a: a[1:], factors)
 
@@ -543,7 +560,9 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
                     solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, dropped))
                 M = jnp.eye(y0.size, dtype=y0.dtype) - gdt * J
                 if self.schur_tails:
-                    minv = jax.lax.stop_gradient(hierarchy_factor(M, self.schur_tails))
+                    minv = jax.lax.stop_gradient(hierarchy_factor(
+                        M, self.schur_tails, precision=self.linear_precision
+                    ))
                 else:
                     minv = jax.lax.stop_gradient(structured_inverse(M, self.structure))
 
@@ -582,7 +601,8 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             f.append(fi)
         if self.implicit_jvp:
             factors = (minv, extra) if self.implicit_jvp == "joint" else minv
-            f = _implicit_slopes(*inputs, tuple(f), factors, tails=self.schur_tails, mode=self.implicit_jvp)
+            f = _implicit_slopes(*inputs, tuple(f), factors, tails=self.schur_tails,
+                                 mode=self.implicit_jvp, precision=self.linear_precision)
             _, _, dt, y0, _ = inputs
             gdt = tab.a_diagonal[1] * dt
             ypart = y0 + dt * sum(a * fj for a, fj in zip(tab.a_lower[-1], f))
