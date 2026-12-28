@@ -705,7 +705,7 @@ class PerturbationEvolver(eqx.Module):
                 raise ValueError('Invalid coupling pattern for grouped JVP')
         return eqx.tree_at(lambda pe: pe.jac_structure, self, jacobian_structure(pattern), is_leaf=lambda x: x is None)
 
-    def evolution_one_k(self, k, lna, args, *, save_columns=None):
+    def evolution_one_k(self, k, lna, args, *, save_columns=None, return_stats=False):
         """
         Evolve perturbations for single wavenumber mode.
 
@@ -725,6 +725,7 @@ class PerturbationEvolver(eqx.Module):
         --------
         array
             State at each requested time, optionally restricted to save_columns.
+            With return_stats=True, return (states, Diffrax statistics).
 
         """
         ### DIFFRAX INTEGRATION ###
@@ -806,7 +807,8 @@ class PerturbationEvolver(eqx.Module):
 
         ### END OF DIFFRAX INTEGRATION ###
 
-        return check_structure(sol.ys, sol.solver_state) if fixediter else sol.ys
+        states = check_structure(sol.ys, sol.solver_state) if fixediter else sol.ys
+        return (states, sol.stats) if return_stats else states
 
     def make_output_table(self, lna, modes, args, k=None):
         """
