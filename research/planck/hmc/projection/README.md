@@ -41,7 +41,7 @@ the FP64 cache build failed on the 15,360 MiB T4. XLA reported 9.65 GiB
 for the build and the allocator could not supply a 4.83 GiB allocation.
 The largest sampled usage during the entire run was 10,507 MiB.
 The trace cannot isolate allocator fragmentation from compiler layout
-or workspace overhead. The FP64 timing is missing. The commands below
+or workspace overhead. The FP64 timing is missing for that run. A [six-part retry](#bounded-allocations-for-fp64) completed both precisions. The commands below
 include the failing attempt. To run only the completed configuration,
 omit `float64` from `--tables` and score just `float32.npz`.
 The CPU FP64 results use streamed tiles.
@@ -225,5 +225,26 @@ to reproduce the initial experiment.
 The six-part CPU run completed on a 16 GiB host. At the two seeds,
 the lensed spectra and all Planck components matched the streamed FP64
 rule exactly. Maximum absolute differences were 2.78e-11 in the spectral
-Jacobian and 4.15e-10 in the physical gradient. The same-size comparison
-on a GPU needs a separate measurement.
+Jacobian and 4.15e-10 in the physical gradient. The [T4 retry](segments.json) completed both table precisions including
+all six spectral derivatives. Use [revision 0f17792](https://github.com/irosphis/ABCMB/commit/0f177923d0f87bd15841fcc448839c2deae351ab)
+and add `--parts 6` to the GPU command above. The complete run used the
+same protocol as the first attempt on a fresh T4, with FP32 before FP64.
+
+| Time per pair (s) | Native | Six parts FP32 | Six parts FP64 |
+|---|---:|---:|---:|
+| Build including compilation | — | 8.626 | 7.042 |
+| Warm forward | 2.929 | 0.391 | 0.443 |
+| Warm with six derivatives | 6.220 | 2.030 | 2.287 |
+| Cumulative JAX peak (MiB) | 2593 | 5163 | 7534 |
+
+The highest device memory sample was 10,511 MiB. Both runs returned
+exactly the same FP32 cached spectra, Jacobians, likelihood components
+and forces. The T4 native controls differed by up to 8.51e-11 in a
+likelihood component across the sessions. Cache storage in FP64
+alone did not resolve the moving-grid derivative discrepancy. Maximum
+relative Jacobian errors were 0.008242 in FP32 and 0.008252 in FP64.
+Maximum absolute Planck log likelihood changes were 0.0001994 and
+0.0002158. Both SimAll values were unchanged. The FP64 cache was
+6.60 times as fast as native in the forward call and 2.72 times as
+fast with derivatives. Reuse explains most of the gain in this stage.
+The tabulated projections remain opt-in research code.

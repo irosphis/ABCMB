@@ -1,5 +1,7 @@
 # Forward-mode ABCMB and force-corrected Planck HMC
 
+[ABCMB and DISCO performance study](PERFORMANCE.md)
+
 [Method and equations](METHOD.md) · [Measured results](RESULTS.md) · [Implicit stage sensitivities](IMPLICIT.md) · [L4 comparison](implicit/RESULTS.md) · [Indexed saves and T4 measurements](history/README.md) · [Sparse and dense grids on a T4](grid/README.md) · [Cyclic reduction and grid accuracy](stage/README.md) · [Selective saves and step counts](moments/README.md) · [Linear precision](precision/README.md) · [Matched DISCO forward reference](forward/README.md) · [Shared stage factorizations](shared/README.md) · [Reusable projection](projection/README.md) · [Active perturbation equations](operator/README.md)
 
 This directory tests externally supplied forces in a fixed-length BlackJAX
