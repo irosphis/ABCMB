@@ -1,0 +1,130 @@
+"""A tabulated upstream block for the pinned modax 0.9.0 reader.
+
+The public graph computes its upstream from an ODE. ABCMB has already
+solved recombination with HyRex, and each perturbation has its own start
+and switch times. Reuse the same reader and joint Enzyme integration as
+modax._blocks._sequential. Keep the private, version-specific calls here.
+"""
+
+import os
+from functools import lru_cache
+from importlib.metadata import version
+
+import jax.numpy as jnp
+import modax
+import numpy as np
+
+from .events import READ
+from .hierarchy import KEEP, PATTERN, N, compile_callback, keep, rhs
+
+if version("modax-solvers") != "0.9.0":
+    raise ImportError("The tabulated reader requires modax-solvers==0.9.0")
+from modax._solve import (
+    KernelOptions,
+    SensitivitySpec,
+    SolveSettings,
+    _run,
+    _system,
+    normalize_sparsity,
+)
+
+read = compile_callback(
+    "read", "def read(y, t, p, u):\n    return (" + ", ".join(f"y[{i}]" for i in READ) + ")\n"
+)
+
+
+@lru_cache(None)
+def _specialization(directions, stage_loop, fused, lu, compact):
+    columns, hook = (READ, read) if directions else (KEEP, keep)
+    method = modax.Rodas5P(
+        gains=modax.PIDGains(0.30, 0.96),
+        stage_loop=stage_loop,
+        fuse_stages=fused and not directions,
+        lu_precision=lu,
+    )
+    callback = rhs
+    if compact:
+        from .compact import reduced_rhs
+
+        callback = reduced_rhs()
+    block = modax.Block(
+        callback,
+        method=method,
+        sparsity=PATTERN,
+        save_hook=hook,
+        save_history=False,
+        save_states=columns,
+    )
+    pattern = normalize_sparsity(block.sparsity, N)
+    system = _system(
+        block.rhs,
+        N,
+        pattern,
+        block.save_hook,
+        len(columns),
+        upstreams=(8 if compact else 60,),
+        save_states=tuple(block.save_states),
+    )
+    # Match the primal-only error controller of the ABCMB CUDA path.
+    spec = SensitivitySpec(N, 9 if compact else 3, directions, False) if directions else None
+    options = KernelOptions(
+        method=block.method,
+        spec=spec,
+        save_history=block.save_history,
+        cache=os.environ.get("ABCMB_MODAX_CACHE") == "1",
+    )
+    return system, options
+
+
+def scales(waves, batch, split=0.01, limber=0.50232097996148495):
+    """Apply the three ABCMB tolerances in one modax launch.
+
+    For a homogeneous linear RHS a constant rescaling z=c y preserves
+    z'=A z. With w=r/r_k and c=a r_k/(r a_k), the error component
+    w c e/(a+r c |y|) is e/(a_k+r_k |y|) even at y=0.
+    """
+    k = np.asarray(waves)
+    r = np.where(k > limber, 1.0e-3, np.where(k > split, 1.0e-4, 1.0e-5))
+    a = np.where(k > limber, 1.0e-5, np.where(k > split, 1.0e-6, 1.0e-10))
+    weights = np.repeat(1.0e-4 / r, batch)
+    return 1.0e-2 * r / a, np.repeat(weights[:, None], N, axis=1)
+
+
+def segment(
+    tab, initial, times, p, weights, *, stage_loop, fused, lu, tighten, max_steps, constants=None
+):
+    """Run one physical segment for all modes. Rows are k-major, then cosmology."""
+    columns, batch, waves, states = initial.shape
+    compact = constants is not None
+    if states != N or tab.shape[2:] != (columns, 17 if compact else 121):
+        raise ValueError("Invalid joint modax input layout")
+    if times.shape[:2] != (batch, waves) or p.shape != (batch, waves, 3):
+        raise ValueError("Inconsistent mode layout")
+    if not 0.0 < tighten <= 1.0:
+        raise ValueError("Use a positive tolerance multiplier at most one")
+    system, options = _specialization(columns - 1, stage_loop, fused, lu, compact)
+    settings = SolveSettings(1.0e-4 * tighten, 1.0e-6 * tighten, 0.01, max_steps, weights)
+    count = batch * waves
+    table = tab.reshape(batch, tab.shape[1], -1)
+    rows = jnp.tile(jnp.arange(batch, dtype=jnp.int32), waves)
+    joint = initial.transpose(2, 1, 0, 3).reshape(count, -1)
+    params = jnp.pad(p.transpose(1, 0, 2).reshape(count, 3), ((0, 0), (0, 3 * (columns - 1))))
+    if compact:
+        other = jnp.broadcast_to(constants.transpose(1, 0, 2), (waves, batch, columns, 6))
+        params = jnp.concatenate(
+            (params.reshape(count, columns, 3), other.reshape(count, columns, 6)), -1
+        ).reshape(count, -1)
+    t = times.transpose(1, 0, 2).reshape(count, -1)
+    last, q, stats = _run(
+        system, joint, t, params, table, rows, options=options, settings=settings, return_stats=True
+    )
+    end = last.reshape(waves, batch, columns, N).transpose(2, 1, 0, 3)
+    saved = q.reshape(waves, batch, times.shape[-1], columns, -1).transpose(3, 1, 0, 2, 4)
+    counts = jnp.stack(
+        [
+            stats[x].reshape(waves, batch).T
+            for x in ("accepted_steps", "rejected_steps", "loop_steps")
+        ],
+        -1,
+    )
+    return end, saved, counts

@@ -3,7 +3,7 @@
 import ctypes
 from functools import lru_cache
 from hashlib import sha256
-from importlib.metadata import distribution
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 import subprocess
 import tempfile
@@ -37,12 +37,20 @@ def translation_unit(pe, grid, directions, *, warp=False, evolution=Evolution())
 
 
 def compile_binding(source, dest):
-    runtime = distribution("nvidia-cuda-runtime-cu12").locate_file("nvidia/cuda_runtime")
-    nvrtc = distribution("nvidia-cuda-nvrtc-cu12").locate_file("nvidia/cuda_nvrtc")
+    # The modax/Enzyme wheels use the merged CUDA 13 toolkit layout.
+    # Preserve the original toolchain when both toolkits are present.
+    try:
+        runtime = distribution("nvidia-cuda-runtime-cu12").locate_file("nvidia/cuda_runtime")
+        nvrtc = distribution("nvidia-cuda-nvrtc-cu12").locate_file("nvidia/cuda_nvrtc")
+        major = 12
+    except PackageNotFoundError:
+        runtime = distribution("nvidia-cuda-runtime").locate_file("nvidia/cu13")
+        nvrtc = distribution("nvidia-cuda-nvrtc").locate_file("nvidia/cu13")
+        major = 13
     subprocess.run(["c++", "-std=c++17", "-O2", "-fPIC", "-shared", "-x", "c++", "-",
                     "-I", str(runtime/"include"), "-I", str(nvrtc/"include"),
                     "-isystem", jax.ffi.include_dir(), "-L", str(nvrtc/"lib"),
-                    f"-Wl,-rpath,{nvrtc/'lib'}", "-l:libnvrtc.so.12", "-o", str(dest)],
+                    f"-Wl,-rpath,{nvrtc/'lib'}", f"-l:libnvrtc.so.{major}", "-o", str(dest)],
                    input=source, text=True, check=True)
 
 

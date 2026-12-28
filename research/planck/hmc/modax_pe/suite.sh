@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Run from an empty experiment directory with enough space for scratch histories.
+set -eu -o pipefail
+root=$PWD
+here=$(dirname "$(realpath "$0")")
+hmc=$(dirname "$here")
+planck=$(dirname "$hmc")
+repo=$(realpath "$planck/../..")
+export PYTHONPATH="$repo:$planck:$hmc"
+export PLANCK_DATA=$(realpath "$1")
+upstream=$(realpath "$2")
+export JAX_ENABLE_X64=true JAX_PLATFORMS=cuda,cpu
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 XLA_PYTHON_CLIENT_PREALLOCATE=false
+export MODAX_TARGET=cuda ABCMB_MODAX_CACHE=1
+export JAX_COMPILATION_CACHE_DIR="$root/jit_cache"
+export NUMBA_CACHE_DIR="$root/numba_cache"
+export PYTHONUNBUFFERED=1
+unset CLIPY_NOJAX
+mkdir -p out scratch
+test ! -d out/cuda || { echo "Use a new output directory"; exit 1; }
+run() {
+    local name=$1 seconds=$2 status=0
+    shift 2
+    printf 'Begin %s at %s\n' "$name" "$(date -u +%T)"
+    timeout --kill-after 30 "$seconds" "$@" || status=$?
+    echo "$status" >"$name.exit"
+    printf 'Finished %s with %s at %s\n' "$name" "$status" "$(date -u +%T)"
+}
+native() {
+    local key=$1 budget=$2
+    shift 2
+    run "$key" "$budget" python -m modax_pe.benchmark_native "$key" \
+        "out/$key" scratch --upstream "$upstream" "$@"
+}
+mcmd() (
+    local key=$1 budget=$2 step=$3
+    shift 3
+    if [ "$step" != 0 ]; then
+        python -m modax_pe.step_limit "$root/scratch/$key-src" --step "$step"
+        export PYTHONPATH="$root/scratch/$key-src:$PYTHONPATH"
+        export NUMBA_CACHE_DIR="$root/cache-$key"
+        export JAX_COMPILATION_CACHE_DIR="$root/jit-$key"
+        set -- --expect-ceiling "$step" "$@"
+    fi
+    run "$key" "$budget" python -m modax_pe.benchmark_modax "out/$key" scratch --name "$key" "$@"
+)
+native cuda 1500
+test -s scratch/packed/dual.npz || exit 2
+JAX_PLATFORMS=cpu run thresholds 180 python -m modax_pe.check_events \
+    scratch/packed/dual.npz out/thresholds.json scratch/packed/fd_*.npz
+JAX_PLATFORMS=cpu run fields 180 python -m modax_pe.check_compact \
+    scratch/packed/dual.npz out/fields.json
+mcmd modax 2700 0 --compact --check-motion --reverse
+layout=()
+if ! test -s out/modax/dual.npz; then
+    layout=(--loop)
+    mcmd loop 2100 0 --compact --loop --reverse
+fi
+native upstream 2100
+if (( SECONDS < 8600 )); then
+    mcmd capped 2200 0.03 --compact "${layout[@]}"
+fi
+if (( SECONDS < 9900 )); then
+    native diffrax 1700 --no-fd --warm 2
+fi
+if (( SECONDS < 10800 )); then
+    native tight 1100 --warm 2
+fi
+if (( SECONDS < 10900 )); then
+    mkdir -p out/clock
+    run clock 620 python -m modax_pe.check_clock scratch/clock.npy out/clock/summary.json
+fi
+if (( SECONDS < 11000 )) && test -s out/capped/dual.npz; then
+    mcmd refined 1650 0.0075 --compact "${layout[@]}" --no-fd --tighten .04 --max-steps 8192 --warm 2
+fi
+if (( SECONDS < 11000 )); then
+    mcmd full 1500 0 --no-fd "${layout[@]}"
+fi
+if (( SECONDS < 11300 )); then
+    mcmd single 1100 0 --precision single --compact --no-fd --primal-only "${layout[@]}"
+fi
+if (( SECONDS < 11800 )); then
+    native phase 850 --no-fd
+fi
+left=$((15600-SECONDS))
+if ((left<330)); then exit 3; fi
+run score "$left" python -m modax_pe.score_backends out/score scratch "$PLANCK_DATA" \
+    cuda upstream diffrax modax loop capped tight full refined single phase
+if (( SECONDS < 13700 )) && { test -s out/modax/dual.npz || test -s out/loop/dual.npz; }; then
+    variant=compact
+    if (( ${#layout[@]} )); then variant=loop; fi
+    if test -s out/capped/dual.npz; then
+        export PYTHONPATH="$root/scratch/capped-src:$PYTHONPATH"
+        export NUMBA_CACHE_DIR="$root/cache-capped"
+        export JAX_COMPILATION_CACHE_DIR="$root/jit-capped"
+    fi
+    run pilot 1750 python "$hmc/run_tangent.py" --modax "$variant" --data "$PLANCK_DATA" \
+        --out out/pilot --chains 2 --rounds 16 --block 4 --audit 2 --audit-every 4 \
+        --amplitude --foreground 512 --order 1 --dt .2 --steps 4 --seed 127262
+fi
+test "$(cat score.exit)" = 0
+test -s out/score/cuda_dual.npz
+test -s out/score/upstream_dual.npz
+test -s out/score/modax_dual.npz || test -s out/score/loop_dual.npz

@@ -1,0 +1,158 @@
+# ABCMB perturbations with modax and Enzyme
+
+This is an opt-in scalar LCDM backend. The default ABCMB model and the
+cooperative CUDA implementation remain available. The comparison uses the
+same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
+components, 500 moving save times, 25 retained fields and a common double
+precision projector. There is no surrogate for a theory evaluation.
+
+## What is shared
+
+1. The native ABCMB model supplies the species, thermal history, initial
+   conditions, RSA threshold and output grid. HyRex runs on the CPU. The
+   cosmologies have separate histories. The modes of a given cosmology
+   read one history by row number. The input layout is
+   `[value and directions, cosmology, ...]`.
+2. The test in [clock.py](clock.py) connects two public modax blocks.
+   The first integrates the Friedmann clock using the ABCMB five-point
+   massive-neutrino quadrature. Eight test modes per row read its outputs
+   and evolve a free-streaming phase and log shear decay. This has a
+   quadrature and closed-form check. It tests the public graph separately
+   from the full hierarchy.
+3. For the full hierarchy we need an already solved HyRex table and
+   different start and switch times per reader. In modax 0.9.0 the public
+   graph broadcasts one time argument and builds the upstream from an ODE.
+   [reader.py](reader.py) lowers a reader Block with the pinned private
+   system and launch functions used in modax's sequential graph. This is
+   the version-sensitive boundary. It does not integrate the background
+   once per mode. Sharing a table does not by itself imply concurrent
+   producer and consumer execution.
+4. [hierarchy.py](hierarchy.py) expresses the 103 equations as scalar
+   callbacks compatible with Numba. The fixed sparsity pattern is the
+   structural union of all regimes. [check_equations.py](check_equations.py)
+   compares every matrix entry with ABCMB's JAX derivative of the physical
+   RHS in every regime. This specialization assumes the standard species
+   and hierarchy order. Changing the equations requires updating and
+   rechecking the scalar callback.
+
+The compact representation interpolates eight fields and supplies six
+constants per row. It reconstructs the densities, momenta, drag and
+massive-neutrino coefficients from the same ABCMB inputs. Positive clock,
+inverse conformal Hubble rate and opacity are interpolated in log space.
+The round trip in [check_compact.py](check_compact.py) checks values and
+all four JVPs at the knots. Between knots the interpolants can differ.
+The full-table control reads 60 fields. Both versions use the same physical
+state and unchanged recombination model.
+
+## Dynamics and derivatives
+
+For each mode, linearity gives $y'=A(t,k,p)y$ with $t=\ln a$. Rescaling
+the state $z=c_k y$ and the error weights $w_k$ allows the three ABCMB
+tolerance tiers to share one launch. For the reference absolute and
+relative tolerances $a,r$ choose $c_k=a r_k/(r a_k)$ and $w_k=r/r_k$.
+Then
+
+$$
+\frac{w_k c_k e}{a+r c_k |y|}=\frac{e}{a_k+r_k|y|}.
+$$
+
+The trial step controller uses the primal components. Enzyme propagates
+four physical directions through the accepted steps. Amplitude and tilt
+enter during projection. A joint evolution integrates the primal and four
+directions together. The cooperative CUDA backend already propagates
+these physical directions. The 6.4 to 0.68 s comparison in the modax
+0.9.0 documentation for `by_forward_mode` instead measures the cost of
+replacing unit input directions in a DISCO-EB reverse pass.
+
+For a moving boundary $b(p)$ the derivative of the moving endpoint equals
+the fixed-time sensitivity $S$ plus $f b_p$. Continuous state across the
+switch gives
+
+$$
+S^+=S^-+(f^--f^+)b_p,\qquad
+b_p=-\frac{\partial_p\tau(b,p)}{\partial_t\tau(b,p)}
+\quad (k\tau=30,\ 31).
+$$
+
+The initial condition subtracts its motion and the saved fields add their
+own motion. The 31 fields used for moving saves are the structural dependencies
+needed to evaluate the 25 time derivatives. The continuous sensitivity does
+not differentiate discrete accept/reject choices of an adaptive numerical
+solver. The RSA switch remains the original first hit on the 5000-point grid.
+It has zero derivative within a cell and can jump across cells.
+[check_events.py](check_events.py) counts these jumps and separates the
+sensitivity of the clock itself from that of the two implicit roots.
+
+For a reverse test [sensitivity.py](sensitivity.py) combines the physical
+columns of independent rows using modax's forward-mode wrapper. Apply JIT
+outside the gradient. The isolated test contracts the history against a
+scalar statistic at an expansion point with the exact ABCMB input JVPs
+there. Displaced finite differences use freshly solved physical inputs.
+[score_backends.py](score_backends.py) independently contracts the projected
+six-column spectrum Jacobian with the smooth Planck score. The raw SimAll
+table is included in log likelihoods and in Metropolis correction. It is
+excluded from the smooth force comparisons.
+
+## Reproduce
+
+Use Python 3.12 on Linux, the CUDA 13 driver stack, a C++ compiler and a
+checkout of this fork. Set DATA to the extracted Planck baseline directory
+and WORK to a fresh writable directory. From the repository root run
+
+```bash
+ROOT=$PWD
+HMC=$ROOT/research/planck/hmc
+mkdir -p "$WORK"/upstream
+git archive 8e9ce1faacdfb49ebbf21ad42496f6d90547746b \
+    abcmb/perturbations.py abcmb/utils/fixediter_kvaerno5.py |
+    tar -xf - -C "$WORK"/upstream
+uv venv --python 3.12 "$WORK/env"
+source "$WORK/env/bin/activate"
+uv pip install -r "$HMC/modax_pe/cu13.txt" "$ROOT"
+uv pip check
+NV=$(python -c 'import site;print(site.getsitepackages()[0])')/nvidia
+export CUDA_HOME=$NV/cu13
+export PATH="$CUDA_HOME/bin:$PATH"
+export LD_LIBRARY_PATH="$(find "$NV" -name lib -type d | paste -sd:):${LD_LIBRARY_PATH:-}"
+export PYTHONPATH="$ROOT:$ROOT/research/planck:$HMC"
+export JAX_ENABLE_X64=true XLA_PYTHON_CLIENT_PREALLOCATE=false
+cd "$WORK"
+MODAX_TARGET=cpu JAX_PLATFORMS=cpu python -m pytest -q "$HMC/modax_pe/test_contracts.py"
+JAX_PLATFORMS=cpu python -m modax_pe.check_equations equations.json
+(
+    nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu,clocks.sm,clocks.mem \
+        --format=csv -lms 250 > gpu_samples.csv &
+    monitor=$!
+    trap 'kill "$monitor" 2>/dev/null || true' EXIT
+    bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" > run.log 2>&1
+)
+cp gpu_samples.csv out/
+JAX_PLATFORMS=cpu python -m modax_pe.compare out comparison.json
+```
+
+The suite uses separate processes and saves the first call and synchronized
+warm calls. Each named exit file records a subtask status. A missing run,
+nonzero exit or failed trajectory must be reported. The elapsed-time budget
+can skip optional controls. Compare the raw versus capped library, the
+upstream fixed-iteration Kvaerno5 and standard Diffrax Kvaerno5, and
+cooperative CUDA Rodas5P separately. The isolated step-ceiling experiment
+copies the installed modax package into scratch, checks its source digest
+and clips just the proposed step to the requested maximum. It leaves the
+installed package unchanged. The capped and unmodified runs have distinct
+cache paths and recorded code digests.
+
+The two baseline methods with a matched 0.03 ceiling are named cuda and
+capped. The unmodified compact solver is modax. The tight and refined
+controls use 0.04 times the nominal tolerances and a 0.0075 ceiling. The
+phase control permits larger early steps. The single precision control is
+experimental and keeps the interface, clocks for switches and projection
+in double precision. The upstream file digests are checked before loading.
+
+The short pilot uses the in-process endpoint through
+`run_tangent.py --modax compact` or the loop variant. If the step-limited
+control returned valid histories for the four directions, it uses the
+same capped source tree. Check the recorded kernel digest in the run
+configuration. Its fixed local force builds proposals
+and each candidate is corrected with the direct lensed spectra and all
+three original Planck likelihoods. A short pilot validates execution only.
+It cannot establish convergence or constraints.

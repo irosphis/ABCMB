@@ -124,6 +124,10 @@ def run(args, before, reference=None):
         cfg.update(atomic_rates=True)
     if args.evolution.pcr_precision != "fp64":
         cfg["solver"] += f", {args.evolution.pcr_precision} PCR"
+    if args.modax:
+        from modax_pe.live import configuration
+        cfg.update(solver="ABCMB modax Rodas5P FP64 evolution, moving radial",
+                   evolution=configuration(args.modax, args.rate))
     anchor_path = folder/"anchor.npz"
     checkpoint = folder/"checkpoint.npz"
     if args.resume:
@@ -148,7 +152,11 @@ def run(args, before, reference=None):
     batch = args.chains
     rows = jnp.asarray(center[:6]+np.array([[-.5], [.5]])*scale[:6])
     if reference is None:
-        solver, session["setup_s"] = timed(Endpoint, rows, args.rate, args.evolution,
+        backend, options = Endpoint, args.evolution
+        if args.modax:
+            from modax_pe.live import ModaxEndpoint
+            backend, options = ModaxEndpoint, args.modax
+        solver, session["setup_s"] = timed(backend, rows, args.rate, options,
                                            args.projection, atomic_rates=args.atomic_rates)
     else:
         solver, session["setup_s"] = reference, reference.setup["workers_s"]
@@ -295,6 +303,8 @@ if __name__ == "__main__":
     p.add_argument("--rounds", type=int, required=True)
     p.add_argument("--block", type=int, default=16)
     p.add_argument("--rate", type=int, default=512)
+    p.add_argument("--modax", choices=("compact", "full", "loop"),
+                   help="Experimental double-precision modax RHS and Enzyme solver")
     p.add_argument("--atomic-rates", action="store_true",
                    help="Use the specialized CPU hydrogen solve on the pinned HyRex tables")
     p.add_argument("--amplitude", action="store_true",
@@ -315,6 +325,8 @@ if __name__ == "__main__":
         p.error("Invalid counts")
     if any(not np.isfinite(v) or v <= 0. for v in (a.dt, a.radius, a.ridge)):
         p.error("Step size, radius and ridge must be positive")
+    if a.modax and (a.reference_python is not None or a.evolution != Evolution()):
+        p.error("Select one perturbation solver per process")
     if a.reference_python is not None:
         if not (a.anchor_from or a.resume) or not 1 <= a.reference_workers <= a.chains:
             p.error("The CPU control needs a fixed pilot or resume and 1 to chains workers")
