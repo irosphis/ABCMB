@@ -64,6 +64,8 @@ JAX_PLATFORMS=cpu python hmc/replay.py --data data --out paired --report paired-
 
 ## Paired T4 pilot
 
+![Measured component and HMC costs](cost.png)
+
 [Stage timings](paired.json) · [CPU replay](paired-replay.json) · [Analysis](paired.py)
 
 On the [pilot revision](https://github.com/irosphis/ABCMB/commit/489f67496b920d4a1d5f590387aeada32fe8f377)
