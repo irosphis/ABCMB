@@ -15,6 +15,10 @@ discrete RSA controls.
 spectrum and Jacobian at each drift inside a compiled scan while leaving
 HyRex on CPU. It also describes the independent replay of SimAll decisions.
 
+The [eight-chain comparison](ENSEMBLE.md) uses the existing fixed
+BlackJAX proposal and evaluates a direct spectrum at each Metropolis
+endpoint. It has a separate matched replay of 384 posterior points.
+
 ## What is shared
 
 1. The native ABCMB model supplies the species, thermal history, initial

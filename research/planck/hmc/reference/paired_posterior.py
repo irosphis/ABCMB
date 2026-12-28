@@ -14,7 +14,7 @@ from samples import blocks, gpu
 
 def compute(folder, source, data, first, stride, limit):
     x, info = gpu(source)
-    if info["source"] != "ABCMB":
+    if info["source"] not in ("ABCMB", "ABCMB-modax"):
         raise ValueError("Use the direct ABCMB chain for this comparison")
     gpu_scores = np.concatenate([a["parts"] for a in blocks(source)])[:len(x)]
     folder.mkdir(exist_ok=True, parents=True)

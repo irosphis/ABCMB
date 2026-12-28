@@ -27,7 +27,7 @@ def telemetry(path):
 def report(path, sample, diagnostics, pilot):
     run = diagnostics["run"]
     cfg = sample["config"]
-    if len(sample["sessions"]) != 1 or run["source"] != "ABCMB":
+    if len(sample["sessions"]) != 1 or run["source"] not in ("ABCMB", "ABCMB-modax"):
         raise ValueError("Expected a single uninterrupted ABCMB launch")
     session = sample["sessions"][0]
     if session["starting_round"] != 0 or int(sample["completed"]) != run["samples_per_chain"]:

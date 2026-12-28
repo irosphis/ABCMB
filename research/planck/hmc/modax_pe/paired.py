@@ -1,0 +1,212 @@
+"""Replay direct likelihoods on the same cosmologies as the independent CLASS control."""
+
+import argparse
+import json
+import time
+from hashlib import sha256
+from pathlib import Path
+
+import numpy as np
+
+from reference.paired_endpoints import contrast
+
+
+def positions(path, dimension, batch):
+    """Keep chain and time identifiers while feeding several rounds to the device."""
+    with np.load(path, allow_pickle=False) as f:
+        rounds, x, recorded = f["index"], f["x"], f["parts"]
+    if (
+        x.ndim != 3
+        or x.shape[-1] != dimension
+        or x.shape[0] != len(rounds)
+        or recorded.shape != (*x.shape[:2], 3)
+        or not np.isfinite(x).all()
+        or not np.isfinite(recorded).all()
+        or not np.all(np.diff(rounds) > 0)
+        or batch < 1
+        or x.shape[0] * x.shape[1] % batch
+    ):
+        raise ValueError("Incomplete or unordered posterior fixture")
+    return rounds, x.reshape(-1, batch, dimension), recorded.reshape(-1, batch, 3)
+
+
+def run(path, data, folder, backend, batch):
+    import jax
+    import jax.numpy as jnp
+    import modax
+    from research.planck.hmc.operator.device.options import Evolution
+    from target import build_target
+
+    from endpoint import Endpoint
+    from projection.options import Projection
+
+    from .live import ModaxEndpoint, configuration
+    from .measure import begin, measured, save, snapshot
+
+    modax.set_precision("double")
+    report = begin(folder, backend, ["modax-solvers", "numba-enzyme-cuda"])
+    spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
+    names, center, scale, score, _ = build_target(data, spec)
+    rounds, x, original = positions(path, len(names), batch)
+    seed = jnp.asarray(center[:6] + np.array([[-0.5], [0.5]]) * scale[:6])
+    projection = Projection("float32", 0.125, "float32", "full")
+    if backend == "modax":
+        cfg = configuration("compact", 512)
+        if cfg["kernel"]["max_step"] != 0.03:
+            raise ValueError("Use the matched modax ceiling of 0.03")
+        cls, arg = ModaxEndpoint, "compact"
+    elif backend == "cuda":
+        cls = Endpoint
+        arg = Evolution(
+            "rodas5p", align_events=True, descending=True, register_factors=True, phase_limit=True
+        )
+        cfg = arg.options()
+    else:
+        raise ValueError("Unknown backend")
+    solver, setup = measured(cls, seed, 512, arg, projection, True)
+    report.update(
+        names=names,
+        evolution=cfg,
+        projection=projection.options(),
+        atomic_rates=True,
+        setup_s=setup,
+        input_sha256=sha256(path.read_bytes()).hexdigest(),
+        batch=batch,
+        rounds=rounds.tolist(),
+        series=[],
+    )
+    snapshot(folder, report)
+    for i, (rows, stored) in enumerate(zip(x, original, strict=True)):
+        theta = jax.block_until_ready(jnp.asarray(rows))
+        begin_batch = time.perf_counter()
+        c, _, counts, elapsed = solver.compute(theta[:, :6], False)
+        parts, ll_time = measured(score, theta, c)
+        total = time.perf_counter() - begin_batch
+        if c.devices() != {solver.gpu} or parts.devices() != {solver.gpu}:
+            raise RuntimeError("Both the projector and likelihood must return on GPU")
+        save(folder, f"batch_{i:04d}", x=rows, recorded=stored, c=c, parts=parts)
+        report["series"].append(
+            dict(
+                total_s=total,
+                stages_s=elapsed.tolist(),
+                trials=counts.tolist(),
+                likelihood_s=ll_time,
+                peak_jax_bytes=solver.gpu.memory_stats().get("peak_bytes_in_use"),
+            )
+        )
+        snapshot(folder, report)
+        if i < 2 or (i + 1) % 8 == 0:
+            print("Paired replay", backend, i + 1, len(x), total, flush=True)
+    report["end"] = time.time()
+    snapshot(folder, report)
+
+
+def read(folder):
+    report = json.loads((folder / "summary.json").read_text())
+    files = sorted(folder.glob("batch_*.npz"))
+    if "end" not in report or len(files) != len(report["series"]) or len(files) < 3:
+        raise ValueError("Incomplete paired run")
+    data = []
+    for i, path in enumerate(files):
+        if path.name != f"batch_{i:04d}.npz":
+            raise ValueError("Unexpected batch order")
+        with np.load(path, allow_pickle=False) as f:
+            content = dict(f)
+        if not all(np.isfinite(a).all() and len(a) == report["batch"] for a in content.values()):
+            raise ArithmeticError("Invalid matched result")
+        data.append(content)
+    arrays = {k: np.stack([v[k] for v in data]) for k in data[0]}
+    return report, arrays
+
+
+def report_pair(reference, cuda, modax):
+    from .compare import spectra
+
+    a, left = read(cuda)
+    b, right = read(modax)
+    config = json.loads((reference / "config.json").read_text())
+    for attr in (
+        "names",
+        "batch",
+        "rounds",
+        "device",
+        "input_sha256",
+        "atomic_rates",
+        "projection",
+    ):
+        if a[attr] != b[attr]:
+            raise ValueError(f"Mismatched {attr}")
+    if a["name"] != "cuda" or b["name"] != "modax" or config["names"] != a["names"]:
+        raise ValueError("Check method and parameter order")
+    for key in ("recorded", "x"):
+        np.testing.assert_array_equal(left[key], right[key])
+    np.testing.assert_allclose(left["parts"][..., 3], right["parts"][..., 3], rtol=0, atol=1.0e-10)
+    records = []
+    for i, index in enumerate(a["rounds"]):
+        if index != config["first"] + i * config["stride"]:
+            raise ValueError("Mismatched reference positions")
+        with np.load(reference / f"row_{index:06d}.npz", allow_pickle=False) as f:
+            records.append((f["x"], f["abcmb"][:, :3], f["cobaya"][:, :3]))
+    x, stored, cpu = (np.stack(q) for q in zip(*records, strict=True))
+    np.testing.assert_array_equal(x, left["x"].reshape(x.shape))
+    np.testing.assert_array_equal(stored, left["recorded"].reshape(stored.shape))
+    # Both methods are reweighted relative to the recorded posterior.
+    terms = dict(
+        replay=left["parts"][..., :3].reshape(stored.shape) - stored,
+        modax=right["parts"][..., :3].reshape(stored.shape) - stored,
+        CLASS=cpu - stored,
+    )
+    comparisons = {
+        f"{u}_to_{v}": contrast(x, terms[u], terms[v], a["names"])
+        for u, v in [("replay", "modax"), ("replay", "CLASS"), ("modax", "CLASS")]
+    }
+    costs = {}
+    for source in (a, b):
+        stats = source["series"][2:]
+        duration = np.asarray([s["total_s"] for s in stats])
+        costs[source["name"]] = dict(
+            batches=len(stats),
+            median_s=float(np.median(duration)),
+            mean_s=float(np.mean(duration)),
+            mean_stages_s=np.mean(
+                [v["stages_s"] + [v["likelihood_s"]] for v in stats], axis=0
+            ).tolist(),
+            points_per_s=float(source["batch"] / duration.mean()),
+            max_peak_jax_bytes=max((s["peak_jax_bytes"] or 0 for s in stats), default=0),
+        )
+    delta = np.asarray(spectra(left["c"], right["c"])["max_abs_Dl"])
+    return dict(
+        device=a["device"],
+        batch=a["batch"],
+        excluded_warmup_batches=2,
+        points=int(np.prod(x.shape[:2])),
+        distinct=len(np.unique(x.reshape(-1, x.shape[-1]), axis=0)),
+        stages=["background", "perturbations", "projection", "score"],
+        timings=costs,
+        spectra=["TT", "EE", "BB", "TE"],
+        max_abs_Dl_uK2=delta.max(axis=(0, 1)).tolist(),
+        changes=comparisons,
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    tasks = parser.add_subparsers(dest="action", required=True)
+    play = tasks.add_parser("run")
+    play.add_argument("backend", choices=["cuda", "modax"])
+    play.add_argument("positions", type=Path)
+    play.add_argument("data", type=Path)
+    play.add_argument("output", type=Path)
+    play.add_argument("--batch", type=int, default=8)
+    analyze = tasks.add_parser("compare")
+    analyze.add_argument("reference", type=Path)
+    analyze.add_argument("cuda", type=Path)
+    analyze.add_argument("modax", type=Path)
+    analyze.add_argument("output", type=Path)
+    args = parser.parse_args()
+    if args.action == "run":
+        run(args.positions, args.data, args.output, args.backend, args.batch)
+    else:
+        study = report_pair(args.reference, args.cuda, args.modax)
+        args.output.write_text(json.dumps(study, indent=2, allow_nan=False) + "\n")
+        print(study["timings"])

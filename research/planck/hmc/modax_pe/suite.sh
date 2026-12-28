@@ -47,8 +47,9 @@ mcmd() (
 case "${3:-full}" in
     widths) source "$here/widths.sh"; exit $? ;;
     direct) source "$here/direct.sh"; exit $? ;;
+    ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, or direct"; exit 2 ;;
+    *) echo "Use full, widths, direct, or ensemble"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2

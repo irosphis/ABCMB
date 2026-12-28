@@ -89,13 +89,16 @@ def gpu(folder):
         raise ValueError("Need at least one steady-state round")
     warm = a["stage_s"][mask]
     reference = "reference_workers" in cfg
+    source = "Cobaya-CLASS-HMC" if reference else "ABCMB"
+    if cfg.get("evolution", {}).get("method") == "modax.Rodas5P":
+        source = "ABCMB-modax"
     stages = (("proposal", "CLASS_and_Cobaya", "unused1", "unused2", "score_check", "correction")
               if reference else STAGES)
     if refresh:
         stages += ("foreground",)
     timing = dict(zip(stages, warm.mean(0).tolist(), strict=True))
     info = dict(
-        source="Cobaya-CLASS-HMC" if reference else "ABCMB", samples_per_chain=n, chains=chains,
+        source=source, samples_per_chain=n, chains=chains,
         transitions=n*chains, acceptance=a["accept"].mean(0).tolist(),
         expected_acceptance=a["prob"].mean(0).tolist(), fallbacks=int(a["fallback"].sum()),
         abs_delta_above_100=int((np.abs(a["delta"])>100.).sum()),

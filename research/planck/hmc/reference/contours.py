@@ -22,7 +22,8 @@ SCALE = np.array([1000., 1., 1., 1., 1., 1.])
 DECIMALS = (2, 4, 4, 4, 3, 4)
 COLORS = ("#006c76", "#cb5425")
 INK, MUTED, LINE = "#152d40", "#475e6f", "#d3dee3"
-CAPTION = {"ABCMB": "ABCMB   /   T4 HMC", "Cobaya-CLASS": "CLASS   /   CPU Metropolis",
+CAPTION = {"ABCMB-modax": "ABCMB modax   /   T4 HMC",
+           "ABCMB": "ABCMB   /   T4 HMC", "Cobaya-CLASS": "CLASS   /   CPU Metropolis",
            "Cobaya-CLASS-HMC": "CLASS   /   CPU HMC"}
 
 

@@ -1,0 +1,96 @@
+# Eight-chain comparison on the Planck posterior
+
+This experiment tests whether throughput for batches of eight distinct
+cosmologies survives recombination, lensed spectral projection and the
+full Planck score. Use the [two-row FP64 comparison](README.md) for a
+test with matched integration ceilings and full-precision projection.
+The settings below instead reproduce the [mixed projection](../reference/MIXED.md)
+of the existing CUDA posterior to measure practical inference costs.
+
+## Fixed and varying components
+
+* Both methods evaluate Planck 2018 Plik TTTEEE, Commander TT and the
+  original raw SimAll EE table with 21 sampled foreground and calibration
+  parameters and six cosmological parameters. The lensed spectra include
+  deflection. Reconstruction is off. The [model and priors](../reference/README.md)
+  and the uniform physical h prior are unchanged.
+* Each uses ABCMB's background, the same CPU HyRex rate implementation,
+  200 modes, 500 output times, 103 states, float64 evolution and the
+  common projector. Only the local radial integrals and the angular
+  correction use single precision. The angular fraction is 0.125 with
+  full radial support. Both use the native conformal-time producer.
+* Cooperative CUDA uses its phase-dependent ceiling. The compact modax
+  reader uses the 0.03 ceiling in log scale factor with the isolated
+  one-line [control](step_limit.py). This compares two production
+  candidates, including the different step policies and coefficient
+  interpolation. The unmodified modax package is measured separately.
+* The proposal is [fixed-length HMC](../TANGENT.md) with five steps of
+  size 0.285, a frozen quadratic expansion, the attenuated-amplitude
+  transformation and a conditional foreground update. Each proposal
+  receives a fresh direct Boltzmann solution and complete endpoint
+  score. SimAll remains in the accept/reject step. The expansion comes
+  from an earlier ABCMB run on CUDA and affects only the proposal.
+  This run measures direct forward solves at **endpoints**. For four
+  physical sensitivity columns at **every drift** use [direct HMC](DIRECT.md).
+* The 96-round CUDA control shares the new modax run's initial seed to
+  compare costs. Accept/reject decisions can diverge immediately. Do not
+  use these two streams as independent samples for a significance test.
+  The earlier 4,096-round CUDA chains have their own independent seed.
+
+## Run
+
+Follow [the main instructions](README.md) to prepare independent JAX
+and Cobaya environments, WORK, HMC, DATA and the upstream checkout.
+PILOT contains the unchanged anchor.npz and summary.json from the
+existing second-order pilot, or from a complete run that preserved its
+anchor and header. The executable validates the anchor hash and settings.
+REFERENCE is the [384-position CLASS control](../reference/REPLAY.md).
+Its physical rows are ordered as 96 times by four chains. The eight-row
+timing reshapes two consecutive groups into one batch and restores the
+original time and chain axes before estimating uncertainty.
+
+```bash
+cd "$WORK"
+python "$HMC/forward/recompute.py" collect "$REFERENCE" positions.npz
+(
+    nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu,clocks.sm,clocks.mem \
+        --format=csv -lms 250 > gpu_samples.csv &
+    monitor=$!
+    trap 'kill "$monitor" 2>/dev/null || true' EXIT
+    bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" ensemble \
+        "$PILOT" "$WORK/positions.npz" 2048 > run.log 2>&1
+)
+cp gpu_samples.csv out/
+export JAX_PLATFORMS=cpu JAX_ENABLE_X64=true
+python -m modax_pe.paired compare "$REFERENCE" out/pairedcuda out/pairedmodax paired.json
+python "$HMC/reference/diagnose.py" --gpu out/ensemble --out diagnostics
+python "$HMC/reference/replay_tangent.py" --data "$DATA" --gpu out/ensemble --out replay.json
+python "$HMC/reference/contours.py" diagnostics/gpu --out modax-Planck
+```
+
+Check the exit files and compare the recorded completed rounds to the
+requested length. Use a separate Cobaya installation to verify the
+stored skies, including both eight-row replays.
+
+```bash
+CLIPY_NOJAX=1 python "$HMC/reference/verify_saved.py" "$DATA" cobaya.json \
+    out/paired*/batch_*.npz out/ensemble/seed.npz
+```
+
+## Interpretation
+
+One HMC round advances all eight chains by one transition. Time per
+round includes one batched direct score, five cheap proposal steps,
+the correction and a foreground update. The separate timing at the
+384 retained positions excludes the proposal and foreground transition.
+The matched point comparison excludes two initial synchronized calls
+per backend from timing but retains **all** scores for accuracy. Report
+the session wall clock, startup and pilot cost separately.
+
+All three scores at a matched point share the same prior. Importance
+ratios use log likelihood differences relative to the original sampled
+distribution. The [paired estimator](../reference/paired_endpoints.py)
+preserves the original chain order and uses the difference of the two
+self-normalized influence functions. A reweighted shift and the
+difference of independent chain means have different Monte Carlo errors.
+The estimates do not license a claim of negligible model bias.
