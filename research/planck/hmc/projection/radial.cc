@@ -1,5 +1,8 @@
 ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> distances,
                ffi::Buffer<fp,1> waves, ffi::Buffer<fp,2> specs, ffi::Buffer<fp,3> table,
+#if LOCAL_DEGREE
+               ffi::Buffer<local_type,3> samples,
+#endif
                ffi::ResultBuffer<fp,5> transfers) {
     constexpr int cols = @COLS@;
     const auto batch = fields.dimensions()[1];
@@ -19,13 +22,23 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
         transfers->dimensions()[1] != batch || transfers->dimensions()[2] != 2 ||
         transfers->dimensions()[3] != nl || transfers->dimensions()[4] != nk)
         return ffi::Error::InvalidArgument("Mismatched radial projection buffer shape");
+#if LOCAL_DEGREE
+    if (samples.dimensions()[0] != nl || samples.dimensions()[1] != LOCAL_KNOTS ||
+        samples.dimensions()[2] != 2 || samples.element_count() > INT32_MAX)
+        return ffi::Error::InvalidArgument("Invalid local radial samples");
+#endif
     CUfunction fn;
     auto result = kernel(&fn);
     if (result.failure()) return result;
     auto a = fields.typed_data(), b = distances.typed_data(), c = waves.typed_data();
     auto d = specs.typed_data(), e = table.typed_data(), f = transfers->typed_data();
     int nb = batch, nw = nk, ns = nt, n = nl, m = size;
+#if LOCAL_DEGREE
+    auto points = samples.typed_data();
+    void* args[] = {&a,&b,&c,&d,&e,&points,&f,&nb,&nw,&ns,&n,&m};
+#else
     void* args[] = {&a,&b,&c,&d,&e,&f,&nb,&nw,&ns,&n,&m};
+#endif
     constexpr int threads = 128;
     CUDA_CHECK(cuLaunchKernel(fn, (nw+threads-1)/threads, n, nb, threads, 1, 1,
                               0, stream, args, nullptr));
@@ -37,4 +50,7 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(
     abcmb_call, run, (ffi::Ffi::Bind().Ctx<ffi::PlatformStream<CUstream>>()
         .Arg<ffi::Buffer<fp,5>>().Arg<ffi::Buffer<fp,3>>().Arg<ffi::Buffer<fp,1>>()
         .Arg<ffi::Buffer<fp,2>>().Arg<ffi::Buffer<fp,3>>()
+#if LOCAL_DEGREE
+        .Arg<ffi::Buffer<local_type,3>>()
+#endif
         .Ret<ffi::Buffer<fp,5>>()));

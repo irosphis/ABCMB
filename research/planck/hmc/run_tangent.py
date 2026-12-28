@@ -14,6 +14,7 @@ import numpy as np
 from dynamics import coordinates, precondition
 from endpoint import Endpoint, timed
 from lowe_force import LowEForce
+from projection.options import Projection
 from research.planck.hmc.operator.device.options import Evolution
 from score import make_force, pullback
 from tangent import Taylor, anchor, correct, dynamics
@@ -114,6 +115,9 @@ def run(args, before, reference=None):
     if args.evolution != Evolution():
         cfg.update(solver=f"ABCMB {args.evolution.method} warp FP64 moving radial",
                    evolution=args.evolution.options())
+    if args.projection != Projection():
+        cfg.update(solver=f"ABCMB {args.evolution.method} warp FP64 evolution, moving radial",
+                   projection=args.projection.options())
     anchor_path = folder/"anchor.npz"
     checkpoint = folder/"checkpoint.npz"
     if args.resume:
@@ -138,7 +142,8 @@ def run(args, before, reference=None):
     batch = args.chains
     rows = jnp.asarray(center[:6]+np.array([[-.5], [.5]])*scale[:6])
     if reference is None:
-        solver, session["setup_s"] = timed(Endpoint, rows, args.rate, args.evolution)
+        solver, session["setup_s"] = timed(Endpoint, rows, args.rate, args.evolution,
+                                           args.projection)
     else:
         solver, session["setup_s"] = reference, reference.setup["workers_s"]
     session["binding_s"] = solver.setup
@@ -290,8 +295,10 @@ if __name__ == "__main__":
     mode.add_argument("--resume", action="store_true")
     mode.add_argument("--anchor-from", type=Path, help="Use a verified fixed pilot expansion")
     Evolution.arguments(p)
+    Projection.arguments(p)
     a = p.parse_args()
     a.evolution = Evolution.parse(a, p)
+    a.projection = Projection.parse(a, p)
     if min(a.steps, a.chains, a.rounds, a.block, a.rate) < 1 or min(a.audit, a.audit_every, a.foreground) < 0:
         p.error("Invalid counts")
     if any(not np.isfinite(v) or v <= 0. for v in (a.dt, a.radius, a.ridge)):
@@ -299,6 +306,6 @@ if __name__ == "__main__":
     if a.reference_python is not None:
         if not (a.anchor_from or a.resume) or not 1 <= a.reference_workers <= a.chains:
             p.error("The CPU control needs a fixed pilot or resume and 1 to chains workers")
-        if a.evolution != Evolution():
-            p.error("ABCMB evolution options are unavailable in the CLASS control")
+        if a.evolution != Evolution() or a.projection != Projection():
+            p.error("ABCMB solver options are unavailable in the CLASS control")
     main(a)

@@ -13,8 +13,8 @@ the intermediate kick only.
 The kernel assigns one thread to each combination of cosmology, transfer
 wavenumber and projected multipole. Adjacent threads read consecutive
 wavenumbers. It accumulates the temperature and polarization transforms
-directly from four source fields and the distances to all 500 output
-times. The argument of each radial function changes with the cosmology.
+directly from four source fields at 499 distances. The evolution saves
+500 times and the transfer source omits the observer. The argument of each radial function changes with the cosmology.
 The same thread evaluates the analytic response to a change in distance,
 and combines it with the response of the sources.
 

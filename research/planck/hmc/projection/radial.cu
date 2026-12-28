@@ -1,5 +1,5 @@
 // Native ABCMB radial prescription. Also compiled as ordinary C++ in the
-// independent value and tangent tests. All x and all tabulated data are FP64.
+// independent value and tangent tests. The argument is always FP64.
 struct Radial {
     double t0, t1, t2, e;
 };
@@ -58,6 +58,9 @@ __device__ __forceinline__ Radial derivative(
             (spec[1]*phi.t1*inv-2.*phi.e)*inv};
 }
 
+#ifndef LOCAL_DEGREE
+#define LOCAL_DEGREE 0
+#endif
 #ifndef HOST_CHECK
 // One thread integrates all times for one (k, ell, cosmology). Adjacent
 // threads read consecutive k values and reuse the same radial limits.
@@ -67,6 +70,9 @@ extern "C" __global__ void radial(
     const double* __restrict__ waves,
     const double* __restrict__ specifications,
     const double* __restrict__ tables,
+#if LOCAL_DEGREE
+    const LocalReal* __restrict__ samples,
+#endif
     double* __restrict__ transfers,
     int batch, int nk, int nt, int nl, int size
 ) {
@@ -76,14 +82,25 @@ extern "C" __global__ void radial(
     const double* spec = specifications + 8*il;
     const double* table = tables + 3*size*il;
     double low = fmin(spec[2],fmin(spec[4],spec[6]));
+#if LOCAL_DEGREE
+    const double high = fmax(spec[3],fmax(spec[5],spec[7]));
+    const LocalReal* nodes = samples + il*LOCAL_KNOTS*2;
+#endif
     double k = waves[ik];
     const int slab = nt*nk, row = nl*nk;
     double tt[COLS] = {}, ee[COLS] = {};
     for (int t = 0; t < nt; ++t) {
         const int at = ib*nt+t;
         const double x = k*distances[at];
+#if LOCAL_DEGREE
+        if (x < low) break;  // This path requires decreasing distances.
+        const Radial r = x >= high && x <= .5*(LOCAL_KNOTS-1)
+                       ? local_values<LocalReal, LOCAL_DEGREE>(x,spec,nodes)
+                       : values(x,spec,table,size);
+#else
         if (x < low) continue;
         const Radial r = values(x,spec,table,size);
+#endif
         const double* q = fields+ib*4*slab+t*nk+ik;
         const double a = q[0], b = q[slab], c = q[2*slab], e = q[3*slab];
         tt[0] += a*r.t0 + b*r.t1 + c*r.t2;
