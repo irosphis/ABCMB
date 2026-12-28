@@ -34,7 +34,7 @@ METHODS = {
 }
 
 
-def integrate(out, rate, differences, meter=False):
+def integrate(out, rate, differences, meter=False, independent=None):
     if (out/"summary.json").exists():
         raise FileExistsError(out)
     points = fixture()
@@ -136,13 +136,23 @@ def integrate(out, rate, differences, meter=False):
                     x[:, i] += np.array([1., -1.])*step*scale[i]
                     evaluate(x, f"fd_{i}_{j}", ("baseline", "events", "combined", "combined_phase"))
 
+    if independent:
+        from independent import compare
+        if independent.exists():
+            raise FileExistsError(independent)
+        independent.mkdir(parents=True)
+        with np.load(out/"combined_local_primal_0.npz") as f:
+            compare(independent, solver, grid, points[0], f["c"])
+
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("out", type=Path)
     p.add_argument("--rate", type=int, default=512)
     p.add_argument("--differences", action="store_true")
+    p.add_argument("--independent", type=Path,
+                   help="Separate output directory for forward-only trajectory layout controls")
     p.add_argument("--meter", action="store_true",
                    help="Use separate clock64-instrumented Rodas5P replicas after warm-up")
     opts = p.parse_args()
-    integrate(opts.out, opts.rate, opts.differences, opts.meter)
+    integrate(opts.out, opts.rate, opts.differences, opts.meter, opts.independent)
