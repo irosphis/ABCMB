@@ -120,6 +120,8 @@ def run(args, before, reference=None):
     if args.projection != Projection():
         cfg.update(solver=f"ABCMB {args.evolution.method} warp FP64 evolution, moving radial",
                    projection=args.projection.options())
+    if args.atomic_rates:
+        cfg.update(atomic_rates=True)
     if args.evolution.pcr_precision != "fp64":
         cfg["solver"] += f", {args.evolution.pcr_precision} PCR"
     anchor_path = folder/"anchor.npz"
@@ -147,7 +149,7 @@ def run(args, before, reference=None):
     rows = jnp.asarray(center[:6]+np.array([[-.5], [.5]])*scale[:6])
     if reference is None:
         solver, session["setup_s"] = timed(Endpoint, rows, args.rate, args.evolution,
-                                           args.projection)
+                                           args.projection, atomic_rates=args.atomic_rates)
     else:
         solver, session["setup_s"] = reference, reference.setup["workers_s"]
     session["binding_s"] = solver.setup
@@ -293,6 +295,8 @@ if __name__ == "__main__":
     p.add_argument("--rounds", type=int, required=True)
     p.add_argument("--block", type=int, default=16)
     p.add_argument("--rate", type=int, default=512)
+    p.add_argument("--atomic-rates", action="store_true",
+                   help="Use the specialized CPU hydrogen solve on the pinned HyRex tables")
     p.add_argument("--amplitude", action="store_true",
                    help="Follow the high-ell amplitude degeneracy in the tau and ln(As) logits")
     p.add_argument("--foreground", type=int, default=0, metavar="CANDIDATES",
@@ -314,6 +318,6 @@ if __name__ == "__main__":
     if a.reference_python is not None:
         if not (a.anchor_from or a.resume) or not 1 <= a.reference_workers <= a.chains:
             p.error("The CPU control needs a fixed pilot or resume and 1 to chains workers")
-        if a.evolution != Evolution() or a.projection != Projection():
+        if a.evolution != Evolution() or a.projection != Projection() or a.atomic_rates:
             p.error("ABCMB solver options are unavailable in the CLASS control")
     main(a)
