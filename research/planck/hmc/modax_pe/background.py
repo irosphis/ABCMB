@@ -6,6 +6,11 @@ import numpy as np
 
 
 def encode(pe, z, dz):
+    """Read coefficients from a previously assembled ABCMB background."""
+    return from_parameters(pe, z[1], None if dz is None else dz[1])
+
+
+def from_parameters(pe, params, directions):
     """Keep the species, neutrino quadrature and initial radiation clock from ABCMB."""
     from abcmb.utils import constants as c
     from abcmb.utils.batching import jvp_stage
@@ -33,5 +38,7 @@ def encode(pe, z, dz):
             )
         )
 
-    values, tangent = jvp_stage(jax.vmap(one), (z[1],), None if dz is None else (dz[1],))
-    return values[None] if dz is None else jnp.concatenate((values[None], tangent))
+    values, tangent = jvp_stage(
+        jax.vmap(one), (params,), None if directions is None else (directions,)
+    )
+    return values[None] if directions is None else jnp.concatenate((values[None], tangent))

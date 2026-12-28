@@ -62,6 +62,19 @@ def all_columns(coefficients, rtol=1.0e-11):
     return jnp.concatenate((val[None], dots)), steps
 
 
+def today(table, slopes):
+    """Use ABCMB's Hermite endpoint convention, including its interior clip."""
+    from abcmb.utils.interpolators import fast_interp_hermite
+
+    if table.shape != slopes.shape or table.shape[-1] != 10000:
+        raise ValueError("Expected ABCMB's 10,000 conformal-time knots and slopes")
+
+    def one(values, derivative):
+        return fast_interp_hermite(0.0, -33.0, 0.0, values, derivative)
+
+    return jax.vmap(one)(table, slopes)
+
+
 def replace_pre(model, params, table):
     """Substitute the new clock before HyRex and visibility assembly.
 
@@ -74,7 +87,7 @@ def replace_pre(model, params, table):
     pre = model._get_BG_pre_recomb_vmapped(params)
     if pre.tau_tab.shape != table.shape or table.shape[-1] != 10000:
         raise ValueError("Unexpected pre-recombination time grid")
-    return eqx.tree_at(lambda x: (x.tau_tab, x.tau0), pre, (table, table[:, -1]))
+    return eqx.tree_at(lambda x: (x.tau_tab, x.tau0), pre, (table, today(table, pre.dtau_tab)))
 
 
 def post(model, params, tangent, table):
