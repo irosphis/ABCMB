@@ -23,6 +23,8 @@ def trace(initial, blocks, dt, seed, physical):
     errors = {}
     accepts = changed = trials = 0
     probabilities = []
+    energy, jumps, motion = [], [], []
+    changes = dict(gained=0, lost=0)
     max_delta = 0.0
     decisions = jax.jit(jax.vmap(jax.random.bernoulli))
 
@@ -62,6 +64,11 @@ def trace(initial, blocks, dt, seed, physical):
             other = ratio - raw[:, 2] + parts[:, 2]
             alternate = np.asarray(decisions(keys, np.exp(np.minimum(0.0, other))))
             changed += int(np.sum(take != alternate))
+            changes["gained"] += int(np.sum(take & ~alternate))
+            changes["lost"] += int(np.sum(~take & alternate))
+            energy.extend(other.tolist())
+            jumps.extend((raw[:, 2] - parts[:, 2]).tolist())
+            motion.extend((np.sum((y - q) ** 2, axis=-1) * take).tolist())
             trials += len(take)
             accepts += int(take.sum())
             probabilities.extend(prob.tolist())
@@ -81,6 +88,11 @@ def trace(initial, blocks, dt, seed, physical):
         acceptances=accepts,
         mean_probability=float(np.mean(probabilities)),
         changed_without_lowE=changed,
+        effect_of_including_lowE=changes,
+        smooth_log_ratio_rms=float(np.sqrt(np.mean(np.square(energy)))),
+        lowE_change_rms=float(np.sqrt(np.mean(np.square(jumps)))),
+        mean_squared_jump_in_z=float(np.mean(motion)),
+        final_force_sha256=sha256(np.ascontiguousarray(force).tobytes()).hexdigest(),
         maximum_abs_log_ratio=max_delta,
         errors=errors,
     )
@@ -130,6 +142,11 @@ def audit(folder, samples):
         for _ in range(report["completed"]):
             key = jax.random.split(key, 3)[0]
         np.testing.assert_array_equal(ckpt["key"], key)
+        if (
+            sha256(np.ascontiguousarray(ckpt["force"]).tobytes()).hexdigest()
+            != result["final_force_sha256"]
+        ):
+            raise ValueError("Checkpoint force does not match the last accepted state")
         for target, field in (("z", "z"), ("value", "logp"), ("parts", "retained")):
             np.testing.assert_array_equal(ckpt[target], last[field][-1])
     clocks = report["series"]

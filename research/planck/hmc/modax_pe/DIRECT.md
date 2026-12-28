@@ -84,6 +84,29 @@ in the numerical spectra used for the endpoint score. This argument
 makes no smoothness assumption on SimAll. It does not justify using
 an arbitrary modified force with NUTS.
 
+## An exactly integrable control
+
+[The CPU control](check_jump.py) uses the same compiled block, the
+independent-row spectrum transformation and six normal coordinates.
+It replaces the likelihood by a standard normal density multiplied by
+$h$ when $x_1\ge0$. The force is always $-x$. The jump is evaluated
+only in the true score. For $h=4$ the exact positive mass is
+$h/(1+h)=0.8$, the mean is $\sqrt{2/\pi}(h-1)/(h+1)$ and the second
+moment is one.
+
+[Four chains](jump-control.json) of 8,192 retained transitions after
+512 discarded transitions each gave positive mass $0.80334\pm0.00373$,
+mean $0.48524\pm0.00800$ and second moment $1.00695\pm0.01069$.
+Errors are estimated from non-overlapping blocks of 128 draws.
+Removing the jump from the target while keeping the same force and
+seed yielded $0.50571\pm0.00332$ for the positive mass. This checks
+the transition with a known discontinuity. It cannot certify the
+physical score or the number of Planck samples needed for inference.
+
+```bash
+JAX_PLATFORMS=cpu MODAX_TARGET=cpu JAX_ENABLE_X64=true python -m modax_pe.check_jump analytic.json
+```
+
 ## Run and replay
 
 Follow [the environment and data instructions](README.md) through
@@ -127,7 +150,12 @@ x contains the retained physical positions. The replay reconstructs
 the integrator, checks the decisions and evaluates a counterfactual
 with the same uniforms but no lowE correction. This counts changed
 decisions at the actual proposals, without generating an alternate
-chain. The verifier does not differentiate the cosmology again.
+chain. It separates the RMS smooth log ratio from the RMS change
+of raw SimAll, checks both directions of the decision change and
+matches the checkpoint force to the final retained state, including
+when the last proposal was rejected. The reported mean squared jump
+uses all sampled coordinates in z and counts rejections as zero.
+The verifier does not differentiate the cosmology again.
 
 One round advances both chains once. It reuses the previous endpoint
 force and performs three new batched direct evaluations for the settings

@@ -91,6 +91,16 @@ def test_joint_derivative_and_scan(wrapper):
     )
     assert info["decisions"] == 10
     assert info["acceptances"] == int(log["accepted"].sum())
+    assert sum(info["effect_of_including_lowE"].values()) == info["changed_without_lowE"]
+    diffs = np.diff(np.concatenate((z[None], log["z"])), axis=0)
+    np.testing.assert_allclose(info["mean_squared_jump_in_z"], np.mean(np.sum(diffs**2, axis=-1)))
+    previous_e = np.concatenate((parts[None, :, 2], log["retained"][:-1, :, 2]), axis=0)
+    jumps = log["parts"][:, -1, :, 2] - previous_e
+    np.testing.assert_allclose(info["lowE_change_rms"], np.sqrt(np.mean(jumps**2)))
+    smooth = log["delta"] - jumps
+    np.testing.assert_allclose(
+        info["smooth_log_ratio_rms"], np.sqrt(np.mean(smooth**2)), atol=1e-12
+    )
     # Independent, explicit updates and a reconstruction of each MH ratio.
     current = z
     previous = value

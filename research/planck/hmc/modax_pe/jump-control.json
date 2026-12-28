@@ -1,0 +1,60 @@
+{
+  "seed": 369137,
+  "chains": 4,
+  "dimensions": 6,
+  "burn": 512,
+  "retained_per_chain": 8192,
+  "batch": 128,
+  "dt": 0.45,
+  "steps": 3,
+  "with_jump": {
+    "height": 4.0,
+    "acceptance": 0.71142578125,
+    "by_chain": [
+      0.8084716796875,
+      0.8089599609375,
+      0.791748046875,
+      0.80419921875
+    ],
+    "positive": {
+      "expected": 0.8,
+      "observed": 0.8033447265625,
+      "batch_mcse": 0.0037327474893454906
+    },
+    "mean": {
+      "expected": 0.47873073648171927,
+      "observed": 0.48524092179750056,
+      "batch_mcse": 0.007998463807935079
+    },
+    "second_moment": {
+      "expected": 1.0,
+      "observed": 1.006954410048044,
+      "batch_mcse": 0.010689147137378474
+    }
+  },
+  "without_jump": {
+    "height": 1.0,
+    "acceptance": 0.952911376953125,
+    "by_chain": [
+      0.5184326171875,
+      0.49755859375,
+      0.4923095703125,
+      0.5145263671875
+    ],
+    "positive": {
+      "expected": 0.5,
+      "observed": 0.505706787109375,
+      "batch_mcse": 0.0033230150173521036
+    },
+    "mean": {
+      "expected": 0.0,
+      "observed": 0.011482180405167606,
+      "batch_mcse": 0.007060415997532072
+    },
+    "second_moment": {
+      "expected": 1.0,
+      "observed": 1.002979890100952,
+      "batch_mcse": 0.008639759746676632
+    }
+  }
+}
