@@ -71,12 +71,12 @@ def run(out, data, report_path=None):
         return s.sum(-1) + logj, grad, s[:, 2]
 
     rows = []
-    for label in ("hmc", "rw"):
+    for label in ("hmc", "native", "rw"):
         if not any(r["label"] == label for r in meta["moves"]):
             continue
         key = jax.random.PRNGKey(meta["seed"] + int(label == "rw"))
         z = start["z"]
-        if label == "hmc":
+        if label in ("hmc", "native"):
             val, grad, low = evaluate(
                 z, ref["x"], ref["c"], ref["parts"], ref["ld"], ref["jac"], ref["force"]
             )
@@ -97,7 +97,7 @@ def run(out, data, report_path=None):
                     for k in jax.random.split(pk, chains)
                 ]
             )
-            if label == "hmc":
+            if label in ("hmc", "native"):
                 check("momentum", p0, d["p0"])
                 v, p, gg = z.copy(), p0.copy(), grad
                 for j in range(L):
@@ -139,7 +139,7 @@ def run(out, data, report_path=None):
             z = np.where(take[:, None], v, z)
             val = np.where(take, trial, val)
             low = np.where(take, triallow, low)
-            if label == "hmc":
+            if label in ("hmc", "native"):
                 grad = np.where(take[:, None], gg, grad)
                 check("grad", grad, d["grad"])
             check("z", z, d["z"])

@@ -103,11 +103,19 @@ def refresh(key, q, value, force):
     return key, jax.random.split(akey, len(q)), bi.IntegratorState(q, p, value, force)
 
 
-def transition(step, state, key, dt, n):
-    key, keys, initial = refresh(key, *state)
+def trajectory(step, initial, dt, n, interior_step=None):
+    """Use the native endpoint force on both sides of the symmetric kick sequence."""
+    if n < 1:
+        raise ValueError("At least one integration step is required")
     s = initial
-    for _ in range(n):
-        s = step(s, dt)
+    for _ in range(n - 1):
+        s = (step if interior_step is None else interior_step)(s, dt)
+    return step(s, dt)
+
+
+def transition(step, state, key, dt, n, *, interior_step=None):
+    key, keys, initial = refresh(key, *state)
+    s = trajectory(step, initial, dt, n, interior_step)
     chosen, accept, prob, ratio = decide(keys, initial, s)
     nxt = (chosen.position, chosen.logdensity, chosen.logdensity_grad)
     return (

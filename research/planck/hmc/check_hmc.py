@@ -9,12 +9,12 @@ import numpy as np
 from blackjax.mcmc import integrators as bi
 from blackjax.mcmc.hmc import flip_momentum
 from diagnostics import stats
-from dynamics import coordinates, integrator, refresh, transition
+from dynamics import coordinates, integrator, refresh, trajectory, transition
 
 from target import COSMO
 
 
-def run():
+def run(interior=False):
     # First check the split integrator against BlackJAX's own velocity Verlet.
     q = jnp.array([[-0.6, 0.4], [0.3, -1.8]])
     grad = -q
@@ -33,12 +33,21 @@ def run():
         return -0.5 * (z * z).sum(-1) + jnp.where(z[:, 0] >= 0, jnp.log(4.0), 0.0), f
 
     step = integrator(vf)
+    # The interior energy is deliberately unrelated to the target. The
+    # momentum kicks still use a deterministic function of position.
+    alternate = None
+    if interior:
+        alternate = integrator(lambda z: (500. * (z * z).sum(-1), -0.91 * z))
+
+    end = trajectory(step, bi.IntegratorState(q, s.momentum, *vf(q)), 0.41, 4, alternate)
+    density, force = vf(end.position)
+    np.testing.assert_array_equal(end.logdensity, density)
+    np.testing.assert_array_equal(end.logdensity_grad, force)
 
     def prop(x):
         z, v = x[:2][None, :], x[2:][None, :]
         t = bi.IntegratorState(z, v, *vf(z))
-        for _ in range(4):
-            t = step(t, 0.41)
+        t = trajectory(step, t, 0.41, 4, alternate)
         t = flip_momentum(t)
         return jnp.concatenate([t.position[0], t.momentum[0]])
 
@@ -50,7 +59,7 @@ def run():
     @jax.jit
     def sample(z, key):
         def iteration(st, _):
-            t, k, info = transition(step, st[0], st[1], 0.41, 4)
+            t, k, info = transition(step, st[0], st[1], 0.41, 4, interior_step=alternate)
             return (t, k), (t[0], info["accept"])
 
         return jax.lax.scan(iteration, ((z, *vf(z)), key), None, length=12288)[1]
@@ -96,6 +105,7 @@ if __name__ == "__main__":
     check_coordinates(
         json.loads(Path(__file__).resolve().parents[1].joinpath("nuisance.json").read_text())
     )
-    result = run()
-    print(result)
-    Path("kernel.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    for name, interior in [("kernel", False), ("interior", True)]:
+        result = run(interior)
+        print(name, result)
+        Path(name + ".json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

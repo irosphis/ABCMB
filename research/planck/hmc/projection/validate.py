@@ -30,7 +30,7 @@ def main(opts):
     out.mkdir(exist_ok=False, parents=True)
     report = dict(device=jax.devices()[0].device_kind, jax=jax.__version__,
                   scale=scale.tolist(), stream=opts.stream, block=opts.block,
-                  host_background=opts.host, repeats=opts.repeats, events={}, peak_MiB={})
+                  low=opts.low, taper=opts.taper, host_background=opts.host, repeats=opts.repeats, events={}, peak_MiB={})
 
     def timed(label, fn, *args):
         jax.block_until_ready(args)
@@ -78,7 +78,7 @@ def main(opts):
     if not opts.skip_native:
         measure("native", native)
     build, project, unlensed, lensed = projector(
-        model.SS, block=opts.block, stream=opts.stream, split=True)
+        model.SS, block=opts.block, stream=opts.stream, split=True, low=opts.low, taper=opts.taper)
     for mode in opts.tables:
         grid = timed(mode + "_build", build, z, pt, getattr(jnp, mode))
         report[mode + "_table_MiB"] = 0 if opts.stream else grid[-1].nbytes / 2**20
@@ -101,6 +101,9 @@ if __name__ == "__main__":
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--host", action="store_true")
+    parser.add_argument("--taper", action="store_true", help="Restore physical long wave numbers")
+    parser.add_argument("--low", type=int, default=0,
+                        help="Use transposed radial interpolation for the first N long waves")
     parser.add_argument("--block", type=int, default=32)
     parser.add_argument("--split-forward", action="store_true",
                         help="Time the first radial table and lensing separately")

@@ -8,10 +8,10 @@ import numpy as np
 
 from abcmb.utils import bessel
 from abcmb.utils.batching import jvp_stage, pad_directions
-from operator_table import radial_grid, transform
+from projection.operator_table import radial_grid, transform
 
 
-def projector(ss, block=32, stream=False, split=False):
+def projector(ss, block=32, stream=False, split=False, low=0, taper=False):
     """Build once per reference grid. Pass the large table as a dynamic argument."""
     if not ss.use_bessel_tables or block < 1 or ss.k_axis_transfer.size % block:
         raise ValueError("A tabulated grid with a whole number of k blocks is required")
@@ -42,9 +42,12 @@ def projector(ss, block=32, stream=False, split=False):
 
     def unlensed(grid, pt, bg, p):
         ref, measure, table = grid
-        channels, _, tau, _, tau0 = jax.vmap(ss._transfer_sources)(pt, bg, p)
-        source, k = jax.vmap(transform, in_axes=(0, 0, None, None, None))(
-            jnp.stack(channels, axis=1), tau0[:, None] - tau, ss.k_axis_transfer, ref, measure)
+        channels, ah, tau, w, tau0 = jax.vmap(ss._transfer_sources)(pt, bg, p)
+
+        def resample(fields, chi, physical_weights):
+            return transform(fields, chi, ss.k_axis_transfer, ref, measure, physical_weights, low, taper)
+
+        source, k = jax.vmap(resample)(jnp.stack(channels, axis=1), tau0[:, None] - tau, w / ah)
         # Keep the table in its original layout. Each k and each channel
         # defines one small matrix multiplication across all cosmologies.
         fields = source.reshape(len(k), 4, -1, block, ref.size).transpose(2, 1, 3, 0, 4)

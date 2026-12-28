@@ -78,6 +78,9 @@ def run(args):
         compact_history=args.compact_history,
         host_background=args.host_background,
         linear_precision=args.linear_precision,
+        interior_table=args.interior_table,
+        paired_interior=args.paired_interior,
+        endpoint_projection="native",
         row_major=args.row_major,
         indexed_saves=indexed_saves,
         implicit_jvp=args.implicit_mode or args.paired_implicit or indexed_saves,
@@ -168,13 +171,32 @@ def run(args):
         print("Computing background and its tangents on CPU", flush=True)
         background = host_background(background, dev)
 
-    def compute(rows, diff, tag):
+    grid = None
+    if args.interior_table:
+        from projection.lensed import projector
+        build_grid, cached = projector(model.SS)
+
+    def compute(rows, diff, tag, *, interior=False):
+        nonlocal grid
         z, dz, dp = clock(tag + "_bg", background, rows, diff)
         pt, dpt = clock(tag + "_pe", evolve, z, dz)
+        if args.interior_table and tag == "init_g":
+            # Freeze the reference before drawing any momentum. Warm the
+            # approximate force on the same perturbations as the native seed.
+            grid = clock("radial_build", build_grid, z, pt, getattr(jnp, args.interior_table))
+            report["radial_table_MiB"] = grid[-1].nbytes / 2**20
+            warm = clock("radial_first", cached, grid, z, dz, dp, pt, dpt)
+            if not all(bool(jnp.isfinite(a).all()) for a in warm):
+                raise FloatingPointError("Non-finite cached projection at the seeds")
+            del warm
+        if interior:
+            if grid is None:
+                raise RuntimeError("Missing fixed table for an interior force")
+            return clock(tag + "_cls", cached, grid, z, dz, dp, pt, dpt)
         return clock(tag + "_cls", project, z, dz, dp, pt, dpt)
 
-    def gradients(x, tag):
-        c, jac = compute(x[:, :6], True, tag)
+    def gradients(x, tag, *, interior=False):
+        c, jac = compute(x[:, :6], True, tag, interior=interior)
         assert c.shape == (len(x), 4, 2509) and jac.shape == (6, len(x), 4, 2509)
         components, gx, gc = clock(tag + "_score", force, x, c)
         g = clock(tag + "_pullback", pullback, gx, gc, jac)
@@ -203,13 +225,16 @@ def run(args):
     save("start", z=z0, x=x0, logp=logp0, grad=grad0)
     cache = []
 
-    def value_force(z):
+    def value_force(z, *, interior=False):
         x, ld, dx, dld = unpack(z)
-        c, j, parts, g = gradients(x, "g")
+        c, j, parts, g = gradients(x, "interior" if interior else "g", interior=interior)
         cache.append((x, c, j, parts, g, ld))
         return to_state(parts, ld, g, dx, dld)
 
     verlet = integrator(value_force)
+    interior_verlet = None
+    if args.interior_table:
+        interior_verlet = integrator(lambda z: value_force(z, interior=True))
     key = jax.random.PRNGKey(report["seed"])
     state = (z0, logp0, grad0)
 
@@ -229,19 +254,34 @@ def run(args):
         write()
         print("move", label, i, round(elapsed, 2), row["accept"], row["prob"], flush=True)
 
-    def hmc_move(i):
+    def hmc_move(i, label="hmc"):
         nonlocal key, state
         cache.clear()
+        interior = None if label == "native" else interior_verlet
         t = time.perf_counter()
         state, key, info = jax.block_until_ready(
-            transition(verlet, state, key, args.dt, args.steps)
+            transition(verlet, state, key, args.dt, args.steps, interior_step=interior)
         )
         elapsed = time.perf_counter() - t
         extra = dict(grad=state[2])
         for k, values in enumerate(cache):
             for name, a in zip(("x", "c", "jac", "parts", "force", "ld"), values):
                 extra[f"{name}_step{k}"] = a
-        record("hmc", i, elapsed, state, key, info, extra)
+        if len(cache) != args.steps:
+            raise RuntimeError("The number of evaluated forces changed")
+        record(label, i, elapsed, state, key, info, extra)
+
+    if args.paired_interior:
+        # Matched random draws and metric, separate states. Alternate the
+        # execution order to reduce the effect of device clock drift.
+        controls = {name: (key, state) for name in ("native", "hmc")}
+        for i in range(args.rounds):
+            order = ("native", "hmc") if i % 2 == 0 else ("hmc", "native")
+            for label in order:
+                key, state = controls[label]
+                hmc_move(i, label)
+                controls[label] = (key, state)
+        return
 
     hmc_move(0)
     if report["implicit_jvp"]:
@@ -360,6 +400,14 @@ def parse_args(argv=None):
         type=Path,
         help="After HMC, evaluate the recorded substeps of a previous paired run",
     )
+    p.add_argument(
+        "--interior-table", choices=("float32", "float64"),
+        help="Use a frozen radial table only for intermediate HMC forces. Keep native endpoints.",
+    )
+    p.add_argument(
+        "--paired-interior", action="store_true",
+        help="Alternate cached HMC and native controls with matched random draws",
+    )
     p.add_argument("--rounds", type=int, default=4)
     p.add_argument("--rw-rounds", type=int, default=8)
     p.add_argument("--fd", type=int, default=6)
@@ -370,6 +418,11 @@ def parse_args(argv=None):
     if a.node_design is not None and a.grid != "sparse":
         p.error("--node-design requires --grid sparse")
     standalone = a.implicit_mode or a.indexed_saves
+    if a.paired_interior and (not a.interior_table or a.positions_from):
+        p.error("--paired-interior requires --interior-table without --positions-from")
+    if a.interior_table and (a.steps < 2 or a.match_only or a.paired_implicit or a.paired_saves
+                             or not standalone or a.grid != "sparse" or a.node_design):
+        p.error("--interior-table needs unpaired sparse HMC with at least two integration steps")
     if a.match_only and not a.positions_from:
         p.error("--match-only needs --positions-from")
     if a.chains != 2 and (not standalone or a.paired_saves or a.paired_implicit):
