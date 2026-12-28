@@ -1,6 +1,6 @@
 # Active equations in the ABCMB scalar hierarchy
 
-[Four-source matrix and step tests](FEEDBACK.md) · [Step census](regimes.json) · [Matrix audit](rows.json) · [JAX reduction](active.py)
+[Four-source matrix and step tests](FEEDBACK.md) · [Step census](regimes.json) · [Matrix audit](rows.json) · [JAX reduction](active.py) · [Fused CUDA trajectory](TRAJECTORY.md)
 
 On the two Planck seeds, **44.69% of accepted implicit stages** had
 at most 34 active equations. The current JAX solver still carries

@@ -1,6 +1,6 @@
 # Four global sources in the scalar perturbation equations
 
-[Assembly and solve](feedback.py) · [Matrix checks](feedback-matrices.json) · [Stage benchmark](feedback_bench.py)
+[Assembly and solve](feedback.py) · [Matrix checks](feedback-matrices.json) · [Stage benchmark](feedback_bench.py) · [Fused CUDA trajectory](TRAJECTORY.md)
 
 For the 103-variable scalar LCDM configuration in this fork, each
 implicit linear system admits a tridiagonal part, a correction from

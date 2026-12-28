@@ -1,6 +1,6 @@
 # What separates ABCMB from DISCO on a Tesla T4?
 
-[Best combined forward result](forward/CHORD.md) · [Independent CLASS comparison](forward/COMBINED.md) · [Solver profile](forward/README.md) · [Four-source prototype](operator/FEEDBACK.md) · [HMC comparison](projection/INTERIOR.md)
+[Best combined forward result](forward/CHORD.md) · [Independent CLASS comparison](forward/COMBINED.md) · [Solver profile](forward/README.md) · [Four-source prototype](operator/FEEDBACK.md) · [CUDA trajectory](operator/TRAJECTORY.md) · [HMC comparison](projection/INTERIOR.md)
 
 **The fastest measured ABCMB forward path still takes 89.2 times as
 long as DISCO for two cosmologies.** In the latest paired T4 session
@@ -113,6 +113,18 @@ and 1.67 times on repeat. The controller estimates differed. We
 have no end-to-end GPU gain for this decomposition and keep it in
 the research directory.
 
+We also [implemented a fused CUDA trajectory](operator/TRAJECTORY.md)
+on a fixed early grid. Using the same physical coefficients, 400
+modes and twelve steps, JAX replay took 23.09 ms, twelve CUDA
+launches took 7.71 ms and one launch took 7.56 ms. The launch count
+across steps explained little of this difference. Rebuilding the
+stage operators and their factors for each call raised the CUDA path
+to 220.88 ms against 172.79 ms for the native shared steps. The
+prototype is slower overall. Preparing those factors separately
+needed 211.49 ms and stored 588.43 MiB. The scripted comparison
+checks every state and stage increment but does not run an adaptive
+controller or differentiate the CuPy kernel.
+
 The optimized forward experiment leaves 94.7% of the absolute
 split-stage gap before projection. Even eliminating perturbations
 entirely would leave 0.648 s of background and projection, over eight
@@ -122,13 +134,14 @@ same-batch gap.
 
 ## Remaining work in ABCMB
 
-The highest priority is a fused device implementation of a complete
-adaptive trajectory. The first comparison should use the same fixed
-physical sources, tolerances, switch crossings and saved times as the
-existing solver. Measure memory traffic and actual kernel count, then
+The highest priority is to assemble the sparse stage coefficients
+inside the device program, reduce them locally, and consume the factors
+before writing them to global memory. The early fixed-grid experiment
+sets a measured break-even cost of about 165 ms for preparation alone.
+A useful full solver must also handle adaptive trials, switch crossings
+and saved times. Measure memory traffic and actual kernel count, then
 check the implicit JVP, controller, spectra and full Planck score before
-using the new path in HMC. The current experiments give the necessary
-controls. They provide no measured speedup for a fused trajectory.
+using the new path in HMC.
 
 1. **Reduce repeated work in early perturbations.** The cached HMC
    round still spends 33.47 s on perturbations. The [accepted-stage
