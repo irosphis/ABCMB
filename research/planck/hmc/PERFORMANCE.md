@@ -1,6 +1,6 @@
 # What separates ABCMB from DISCO on a Tesla T4?
 
-[Best combined forward result](forward/CHORD.md) · [Independent CLASS comparison](forward/COMBINED.md) · [Solver profile](forward/README.md) · [Four-source prototype](operator/FEEDBACK.md) · [CUDA trajectory](operator/TRAJECTORY.md) · [HMC comparison](projection/INTERIOR.md)
+[Best combined forward result](forward/CHORD.md) · [Independent CLASS comparison](forward/COMBINED.md) · [Solver profile](forward/README.md) · [Four-source prototype](operator/FEEDBACK.md) · [Local CUDA factorization](operator/LOCAL.md) · [HMC comparison](projection/INTERIOR.md)
 
 **The fastest measured ABCMB forward path still takes 89.2 times as
 long as DISCO for two cosmologies.** In the latest paired T4 session
@@ -47,6 +47,13 @@ last CLASS refinement. The largest change from the ABCMB control to
 the fastest path was 0.001565. All ten SimAll scores were unchanged
 by that optimization. This is a local check. A speed ratio at equal
 inference error remains unknown.
+
+The [spectrum-by-spectrum comparison](forward/CONTRAST.md) uses the
+full Plik covariance. ABCMB is closer to tight CLASS at all ten points
+for TT, EE and TE separately. For the full Planck log likelihood,
+ABCMB is closer on 37 of 45 pairwise differences. These are dependent
+comparisons from two short trajectories. The ranking survives changing
+the CLASS grid and removing any one batch from the centered RMS.
 
 The [DISCO kernel](https://github.com/cosmo-sims/DISCO-EB/blob/adb5458e68d74031578db55fc96005b789fc0e00/src/discoeb/solver/_kernel.py#L519-L547)
 uses modax to advance a trajectory's adaptive time loop inside a GPU
@@ -120,7 +127,7 @@ launches took 7.71 ms and one launch took 7.56 ms. The launch count
 across steps explained little of this difference. Rebuilding the
 stage operators and their factors for each call raised the CUDA path
 to 220.88 ms against 172.79 ms for the native shared steps. The
-prototype is slower overall. Preparing those factors separately
+original prototype was slower overall. Preparing those factors separately
 needed 211.49 ms and stored 588.43 MiB. The scripted comparison
 checks every state and stage increment but does not run an adaptive
 controller or differentiate the CuPy kernel.
@@ -134,10 +141,14 @@ same-batch gap.
 
 ## Remaining work in ABCMB
 
-The highest priority is to assemble the sparse stage coefficients
-inside the device program, reduce them locally, and consume the factors
-before writing them to global memory. The early fixed-grid experiment
-sets a measured break-even cost of about 165 ms for preparation alone.
+[CUDA block-local factorization](operator/LOCAL.md) eliminated global
+factor storage. For the same early segment it reduced time, including
+field generation, to 64.54 ms against 170.61 ms for the shared ABCMB
+solver in the same session. All 12 pairs improved. This is a fixed
+schedule, and the embedded estimate differed by up to 8.36% relative.
+Generating 11 physical fields in JAX still takes 42.19 ms. The next
+step is to generate those fields on demand from the physical background
+inside the block, without storing a time grid of operators.
 A useful full solver must also handle adaptive trials, switch crossings
 and saved times. Measure memory traffic and actual kernel count, then
 check the implicit JVP, controller, spectra and full Planck score before

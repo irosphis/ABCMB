@@ -1,6 +1,6 @@
 # Fusing the early ABCMB trajectory on a Tesla T4
 
-[Interleaved GPU measurements](trajectory-balanced.json) · [Initial GPU measurements](trajectory-t4.json) · [CPU comparison](trajectory-cpu.json) · [CUDA kernel](trajectory_cuda.py) · [JAX driver](trajectory.py)
+[Follow-up with local factorization](LOCAL.md) · [Interleaved GPU measurements](trajectory-balanced.json) · [Initial GPU measurements](trajectory-t4.json) · [CPU comparison](trajectory-cpu.json) · [CUDA kernel](trajectory_cuda.py) · [JAX driver](trajectory.py)
 
 **The fused CUDA kernel took 7.56 ms to advance 400 modes over 12 steps.
 Generating the operators and then advancing the same modes took 220.88 ms.**
