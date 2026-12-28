@@ -69,3 +69,29 @@ This check holds the background and projection implementation fixed.
 It evaluates the complete Planck target with the original lowE lookup.
 The force excludes lowE. Do not use a comparison of two points to infer
 a bound on parameter bias or a speedup.
+
+## Results on the CPU
+
+[Raw comparison](measurements.json) · [Tested source](https://github.com/irosphis/ABCMB/commit/8080a00877cb94064bb974bc3ea23a8038cd1c51)
+
+The check ran on an AMD EPYC 9V74 host with a four-core quota, JAX 0.8.1,
+200 perturbation modes, 2,496 transfer modes, FP64 background and lensed
+TT, EE, BB and TE through 2,508. Both cosmologies were evaluated with the
+27-parameter Planck target. Each row reports the maximum over the pair.
+Relative L2 errors of spectral derivatives are taken per parameter and
+spectrum, over multipoles. Relative force errors compare the six components
+after multiplying by the fixed input scales.
+
+| Schur arithmetic | Absolute Planck log likelihood shift | Relative L2 spectral derivative error | Relative L2 force error |
+|---|---:|---:|---:|
+| Mixed | 8.66e-6 | 2.40e-6 | 3.44e-6 |
+| FP32 | 5.64e-6 | 2.16e-3 | 4.35e-6 |
+
+The worst FP32 derivative is TE with respect to the physical cold dark
+matter density in the first cosmology. Its largest absolute deviation is
+at multipole 2. The maximum relative L2 error in TE derivatives above
+multipole 29 is 6.94e-5. Neither low-multipole likelihood reads TE.
+The SimAll lookup was unchanged in both runs. This is one reason to
+check all derivatives in addition to the scalar likelihood. Retain FP64
+as the reference and prefer mixed over single precision for further
+gradient benchmarks. These CPU data do not establish GPU performance.
