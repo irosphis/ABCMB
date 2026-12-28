@@ -1,6 +1,6 @@
 # Shared stage matrices on the forward path
 
-[Full numerical report](combined.json) · [Forward driver](combined.py) · [Independent CLASS inputs](class_anchor.py) · [Earlier controls](README.md)
+[Single-factor forward result](CHORD.md) · [Full numerical report](combined.json) · [Forward driver](combined.py) · [Independent CLASS inputs](class_anchor.py) · [Earlier controls](README.md)
 
 **Building the five implicit matrices eagerly costs more in a forward
 call than it saves.** On one Tesla T4, the ABCMB control took 14.61 s

@@ -1,28 +1,52 @@
 # What separates ABCMB from DISCO on a Tesla T4?
 
-[Combined T4 tests and CLASS accuracy](forward/COMBINED.md) · [Forward benchmark](forward/README.md) · [Perturbation solver](shared/README.md) · [Radial cache](projection/README.md) · [HMC comparison](projection/INTERIOR.md) · [Stage algebra](operator/README.md)
+[Best combined forward result](forward/CHORD.md) · [Independent CLASS comparison](forward/COMBINED.md) · [Solver profile](forward/README.md) · [Four-source prototype](operator/FEEDBACK.md) · [HMC comparison](projection/INTERIOR.md)
 
-**The largest gap is already visible before sampling.** The matched
-forward benchmark took 14.57 s in ABCMB and 0.0797 s in DISCO for two
-cosmologies on the same T4. This is a factor of 183 at those settings.
-The optimized pilot still takes 49.67 s for a two-chain HMC round.
-These are different units of work. A [new comparison](forward/COMBINED.md)
-measured 13.79 s per pair with shared stage factors, CPU background
-and cached projection versus 14.61 s for the control on that device.
-The shared method helps gradients more than pure forward calls.
+**The fastest measured ABCMB forward path still takes 89.2 times as
+long as DISCO for two cosmologies.** In the latest paired T4 session
+ABCMB improved from 14.122 to 7.036 s and DISCO took 0.07888 s.
+This is a 2.01-fold ABCMB speedup. The [full Planck HMC pilot](projection/INTERIOR.md)
+took 49.67 s per two-chain round in an earlier run. That round
+includes two new batched evaluations with derivatives and a Metropolis
+decision per chain. The new forward timing cannot predict its speed.
+
+![ABCMB forward costs and Planck accuracy on the same physical inputs](forward/chord.png)
+
+## Where the time went
+
+| Seconds per pair | ABCMB control | Fastest ABCMB | DISCO |
+|---|---:|---:|---:|
+| Background and transfers | 3.401 | 0.268 | Included with evolution |
+| Perturbations | 7.793 | 6.387 | 0.0625 including background |
+| Projection and lensing | 2.929 | 0.380 | 0.00883 |
+| Forward | 14.122 | 7.036 | 0.07888 fused |
+
+ABCMB's three stage calls were synchronized. DISCO's total was timed
+separately from its split stages. The fastest ABCMB variant kept the
+single chord preconditioner, moved the background to CPU, used FP32
+Schur solves and reused the six-part FP32 radial table. Its equations,
+controller and lensing stayed in FP64. Keeping FP64 linear solves and
+the same cache took 8.384 s. All timings exclude compilation, which is
+reported with [the four raw warm pairs](forward/CHORD.md).
+
+The first [matched session](forward/README.md) had a 183-fold gap.
+The [shared stage experiment](forward/COMBINED.md) cut the forward
+time from 14.61 to 13.79 s in a different session. The 2.01-fold gain
+above uses a fresh control on the same card as the single-factor run.
+Combining ratios from different sessions would overstate the gain.
 
 ## What the comparison establishes
 
-The forward benchmark evaluated lensed spectra only. In separately
-timed stages, background plus perturbations account for 79.1% of
-the absolute gap and projection plus lensing for 20.9%. The ten
-physical inputs match. DISCO was given ABCMB's derived reionization
-redshift and skipped that inversion. The two programs use different
-precision, grids, recombination and neutrino treatments and numerical
-approximations. Rescoring identical nuisance parameters with the full
-Planck target gave differences between -2.050 and +0.894 in log
-likelihood. These runs establish neither equal accuracy nor a speed
-ratio at fixed inference error.
+The ten physical inputs match. DISCO received ABCMB's derived
+reionization redshift and skipped the inversion. The codes differ
+in precision, grids, recombination and neutrino treatments and
+numerical approximations. In [the common CLASS check](forward/CHORD.md#numerical-impact)
+the centered RMS of Planck log likelihood differences was 0.267
+for the fastest ABCMB variant, 0.662 for DISCO and 0.0225 for the
+last CLASS refinement. The largest change from the ABCMB control to
+the fastest path was 0.001565. All ten SimAll scores were unchanged
+by that optimization. This is a local check. A speed ratio at equal
+inference error remains unknown.
 
 The [DISCO kernel](https://github.com/cosmo-sims/DISCO-EB/blob/adb5458e68d74031578db55fc96005b789fc0e00/src/discoeb/solver/_kernel.py#L519-L547)
 uses modax to advance a trajectory's adaptive time loop inside a GPU
@@ -77,7 +101,34 @@ Two rounds per variant demonstrate execution and permit replay of
 the decisions. They cannot establish ESS, parameter constraints,
 convergence or a speedup to a fixed posterior uncertainty.
 
+## What the evidence rules out
+
+The [four-source decomposition](operator/FEEDBACK.md) reduces the
+dense part of the scalar solve from 25 variables to four. For 2,000
+stage matrices and five columns, the shared solver took 12.77 ms on
+T4, the colored solver 17.35 ms and four sources 21.80 ms. On CPU
+the ranking reversed. Grouping the derivative sources accelerated an
+isolated CPU step with four cosmological derivatives by 1.35 times
+and 1.67 times on repeat. The controller estimates differed. We
+have no end-to-end GPU gain for this decomposition and keep it in
+the research directory.
+
+The optimized forward experiment leaves 94.7% of the absolute
+split-stage gap before projection. Even eliminating perturbations
+entirely would leave 0.648 s of background and projection, over eight
+times the fused DISCO budget. Replacing a dense inverse, increasing
+chain count, or changing sampler alone cannot account for the measured
+same-batch gap.
+
 ## Remaining work in ABCMB
+
+The highest priority is a fused device implementation of a complete
+adaptive trajectory. The first comparison should use the same fixed
+physical sources, tolerances, switch crossings and saved times as the
+existing solver. Measure memory traffic and actual kernel count, then
+check the implicit JVP, controller, spectra and full Planck score before
+using the new path in HMC. The current experiments give the necessary
+controls. They provide no measured speedup for a fused trajectory.
 
 1. **Reduce repeated work in early perturbations.** The cached HMC
    round still spends 33.47 s on perturbations. The [accepted-stage
