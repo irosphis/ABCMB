@@ -73,7 +73,7 @@ def advance(x, implicit, rolled=True, precision="fp64"):
 
 @pytest.mark.parametrize(
     "mode, rolled", [(True, False), (True, True), ("packed", False), ("banded", True),
-                     ("joint", False), ("cyclic", False)]
+                     ("joint", False), ("cyclic", False), ("shared", False)]
 )
 def test_implicit_tangents_all_inputs(mode, rolled):
     def paired(x):

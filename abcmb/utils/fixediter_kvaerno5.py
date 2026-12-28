@@ -236,7 +236,7 @@ def cyclic_inverse(T):
     Each round eliminates the two neighbours at distance stride from
     every row. Solve against all unit vectors in parallel. The caller
     checks tridiagonality. Reject unsafe pivots instead of silently
-    propagating nonfinite entries. Only used for tangent stage solves.
+    propagating nonfinite entries. Used for tangents and shared linear stages.
     """
     n = T.shape[-1]
     diag = jnp.diagonal(T, axis1=-2, axis2=-1)
@@ -389,7 +389,7 @@ def _implicit_slopes_jvp(primals, tangents, *, tails, mode, precision):
     # For the supported linear scalar hierarchy F(t,y)=A(t)y. The first
     # factor is already available. Nodes 5 and 6 coincide, so just four
     # more factorizations are needed, independent of the direction count.
-    if mode == "joint":
+    if mode in ("joint", "shared"):
         first, extra = first
     elif mode in ("banded", "packed"):
         def factor(t):
@@ -522,7 +522,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             minv = inverses[0]
         else:
             minv = None
-        if self.implicit_jvp == "joint":
+        if self.implicit_jvp in ("joint", "shared"):
             # The linear scalar hierarchy has a state-independent Jacobian.
             # Nodes 5 and 6 coincide. Batch all five distinct matrices before
             # the first chord iteration, then reuse them in the tangent rule.
@@ -531,12 +531,15 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
                 return jnp.eye(y0.size, dtype=y0.dtype) - gdt * J
 
             matrices = jax.vmap(matrix)(ts[1:6])
-            idx = np.flatnonzero(hierarchy_dropped(y0.size, self.schur_tails))
+            dropped = hierarchy_dropped(y0.size, self.schur_tails)
+            if self.implicit_jvp == "shared":
+                dropped |= ~coloring(y0.size, self.schur_tails)[1]
+            idx = np.flatnonzero(dropped)
             if idx.size:
                 defect = jnp.max(jnp.abs(matrices.reshape(5, -1)[:, idx]))
                 solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, defect))
             factors = jax.vmap(lambda m: hierarchy_factor(
-                m, self.schur_tails, precision=self.linear_precision
+                m, self.schur_tails, cyclic=self.implicit_jvp == "shared", precision=self.linear_precision
             ))(matrices)
             minv = jax.tree.map(lambda a: a[0], factors)
             extra = jax.tree.map(lambda a: a[1:], factors)
@@ -544,6 +547,19 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
         conv = 0.0
         for i in range(1, len(tab.c) + 1):
             ypart = y0 + dt * sum(a * fj for a, fj in zip(tab.a_lower[i - 1], f))
+            if self.implicit_jvp == "shared":
+                # For a linear scalar hierarchy the same stage factors solve
+                # both (I - gdt A_i) f_i = F_i(ypart) and the tangent equations.
+                # Correct the residual with the original physical RHS and
+                # retain that correction in the controller's error estimate.
+                block = minv if i == 1 else jax.tree.map(lambda a: a[min(i - 2, 3)], extra)
+                fi = hierarchy_apply(block, vf(ts[i], ypart, args), self.schur_tails)
+                residual = fi - vf(ts[i], ypart + gdt * fi, args)
+                dfi = hierarchy_apply(block, residual, self.schur_tails)
+                fi = fi - dfi
+                conv = conv + jnp.abs(gdt * dfi)
+                f.append(fi)
+                continue
             fi = sum(p * fj for p, fj in zip(tab.a_predictor[i - 1], f))
             if minv is None:
                 y_jac, a_jac = jax.lax.stop_gradient((ypart + gdt * fi, args))
@@ -600,7 +616,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             conv = conv + jnp.abs(gdt * dfi)
             f.append(fi)
         if self.implicit_jvp:
-            factors = (minv, extra) if self.implicit_jvp == "joint" else minv
+            factors = (minv, extra) if self.implicit_jvp in ("joint", "shared") else minv
             f = _implicit_slopes(*inputs, tuple(f), factors, tails=self.schur_tails,
                                  mode=self.implicit_jvp, precision=self.linear_precision)
             _, _, dt, y0, _ = inputs

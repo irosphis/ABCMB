@@ -346,7 +346,7 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--implicit-mode",
-        choices=("banded", "packed", "joint", "cyclic"),
+        choices=("banded", "packed", "joint", "cyclic", "shared"),
         help="Select an experimental implicit JVP. Add --paired-implicit for matched reference solves.",
     )
     p.add_argument(

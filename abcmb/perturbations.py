@@ -108,11 +108,13 @@ class PerturbationEvolver(eqx.Module):
         precision = specs.get("linear_precision", "fp64")
         if precision not in ("fp64", "mixed", "fp32"):
             raise ValueError("Expected linear_precision='fp64', 'mixed' or 'fp32'")
+        if precision != "fp64" and specs.get("implicit_jvp") == "shared":
+            raise ValueError("Shared implicit stages require FP64 linear solves")
         if precision != "fp64":
             if not compact or specs.get("implicit_jvp") in ("banded", "packed"):
                 raise ValueError("Reduced linear precision requires Schur solves without banded or packed JVP")
-        if specs.get('implicit_jvp', False) not in (False, True, "banded", "packed", "joint", "cyclic"):
-            raise ValueError("Expected implicit_jvp=False, True, 'banded', 'packed', 'joint' or 'cyclic'")
+        if specs.get('implicit_jvp', False) not in (False, True, "banded", "packed", "joint", "cyclic", "shared"):
+            raise ValueError("Expected implicit_jvp=False, True, 'banded', 'packed', 'joint', 'cyclic' or 'shared'")
         if specs.get('implicit_jvp', False) and not compact:
             raise ValueError('implicit_jvp requires hierarchy_schur=True')
         if compact and (mode != 'chord' or compressed):

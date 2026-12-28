@@ -23,11 +23,11 @@ def summarize(steps):
     return summary
 
 
-def measure():
+def measure(mode="cyclic"):
     fixture = Path(__file__).resolve().parents[1] / "stage" / "points.json"
     rows = jnp.asarray(json.loads(fixture.read_text())["seed_x"])[:, :6]
     assert rows.dtype == jnp.float64
-    model = prepare(rows, grid="sparse", indexed_saves=True, implicit_jvp="cyclic",
+    model = prepare(rows, grid="sparse", indexed_saves=True, implicit_jvp=mode,
                     compact_history=True, row_major=True)
     pe = model.PE
     _, (background, _, _) = stages(model)
@@ -58,7 +58,9 @@ def measure():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--implicit-mode", choices=("cyclic", "shared"), default="cyclic")
     args = parser.parse_args()
-    result = measure()
+    result = measure(args.implicit_mode)
+    result["implicit_mode"] = args.implicit_mode
     args.output.write_text(json.dumps(result, allow_nan=False) + "\n")
     print(result["groups"])
