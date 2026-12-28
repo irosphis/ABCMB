@@ -44,6 +44,10 @@ mcmd() (
     fi
     run "$key" "$budget" python -m modax_pe.benchmark_modax "out/$key" scratch --name "$key" "$@"
 )
+if [ "${3:-full}" = widths ]; then
+    source "$here/widths.sh"
+    exit $?
+fi
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2
 JAX_PLATFORMS=cpu run thresholds 180 python -m modax_pe.check_events \

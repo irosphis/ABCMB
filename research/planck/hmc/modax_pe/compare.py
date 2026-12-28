@@ -107,6 +107,16 @@ def summary(row, samples):
     }
     if "launch" in row:
         stats["launch"] = row["launch"]
+        launch = row["launch"]
+        if "grid" in launch:
+            lanes = int(np.prod(launch["grid"]) * np.prod(launch["block"]))
+            capacity = launch["multiprocessors"] * launch["threads_per_sm"]
+            stats["threads_in_grid"] = lanes
+            stats["threads_over_sm_capacity"] = lanes / capacity
+        if row.get("attempts") is not None:
+            stats["attempts_including_copies"] = int(
+                row["attempts"] * launch.get("copies_per_mode", 1)
+            )
     if "encode" in row:
         stats["encode_s"] = row["encode"].get("median_s")
     return stats
@@ -163,7 +173,11 @@ def audit(root):
             "jax": d["jax"],
             "completed": "end" in d,
             "output_labels": sorted(files),
+            "options": d.get("options", d.get("evolution", d.get("settings"))),
         }
+        for key in ("reverse", "move_boundaries", "move_saves"):
+            if key in d:
+                record[key] = d[key]
         if "scaling" in d:
             sizes = record["scaling"] = {}
             for key, v in d["scaling"].items():
@@ -203,7 +217,61 @@ def audit(root):
             output["pairs"][f"{baseline}_to_{name}"] = change
             if baseline in ("tight", "upstream"):
                 print(baseline, name, change[shared[0]]["delta_loglike"])
+    if any(root.glob("live*/summary.json")):
+        output["live"] = live(root, samples, scales, all_files)
     return output
+
+
+def live(root, samples, scales, stages):
+    """Match direct Planck evaluations with the corresponding serialized controls."""
+    result = {"methods": {}, "pairs": {}}
+    sources = {}
+    names = {1: "solo", 2: "pair", 4: "capped"}
+    for path in sorted(root.glob("live*/summary.json")):
+        folder = path.parent
+        d = json.loads(path.read_text())
+        np.testing.assert_array_equal(d["scales"], scales)
+        method = d["backend"]
+        if method == "modax":
+            opt = d["options"]
+            method = "drop" if opt["drop_frozen"] else names[opt["max_directions_per_thread"]]
+        direct = result["methods"][folder.name] = {
+            "label": method,
+            "options": d["options"],
+            "device": d["device"],
+            "setup_s": d["setup_s"],
+            "complete": "end" in d,
+            "calls": {},
+        }
+        for key, call in d["calls"].items():
+            clock, mode = key.split("_")
+            with np.load(folder / (key + ".npz"), allow_pickle=False) as a:
+                data = dict(a)
+            if not all(np.isfinite(x).all() for x in data.values()):
+                raise ArithmeticError("Invalid direct endpoint")
+            sources[folder.name, clock, mode] = data
+            record = direct["calls"][key] = dict(
+                timing=summary(dict(call, evolution=call["total"]), samples),
+                steps=call.get("clock_steps"),
+                parts=call["parts"],
+                last_stages_s=call["last_stages_s"],
+            )
+            if clock == "native" and mode in stages.get(method, {}):
+                record["vs_serialized"] = pair(stages[method][mode], data, scales)
+            if mode == "dual":
+                record["scaled_smooth_force"] = (data["grad"] * scales).tolist()
+    for (name, clock, mode), a in sources.items():
+
+        def check(label, other, source_clock):
+            b = sources.get((other, source_clock, mode))
+            if b is not None:
+                result["pairs"][label] = pair(b, a, scales)
+
+        if clock == "shared":
+            check(f"{name}_native_to_shared_{mode}", name, "native")
+        if name != "livecuda":
+            check(f"livecuda_to_{name}_{clock}_{mode}", "livecuda", clock)
+    return result
 
 
 if __name__ == "__main__":

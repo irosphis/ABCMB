@@ -55,7 +55,10 @@ def compress(original, rate):
 
 def pack(table, rate):
     """Differentiate the chart along the actual ABCMB parameter directions."""
-    fun = lambda a: compress(a, rate)
+
+    def fun(a):
+        return compress(a, rate)
+
     if table.shape[0] == 1:
         return tuple(x[None] for x in fun(table[0]))
     values, tangents = jax.vmap(lambda t: jax.jvp(fun, (table[0],), (t,)), out_axes=(None, 0))(

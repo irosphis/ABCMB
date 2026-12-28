@@ -294,3 +294,52 @@ derivatives and deliberate failures of the copy agreement test.
 MODAX_TARGET=cpu JAX_PLATFORMS=cpu JAX_ENABLE_X64=true \
     python -m pytest -q "$HMC"/modax_pe/test_*.py
 ```
+
+## End-to-end and thread layout controls
+
+A second suite runs from a new working directory with the same
+dependencies, upstream archive and external 250 ms telemetry as above.
+Pass `widths` as the third argument to [suite.sh](suite.sh). Move the
+telemetry file into the output directory before invoking the comparison.
+
+```bash
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" widths
+JAX_PLATFORMS=cpu python -m modax_pe.compare out widths.json
+```
+
+[The width comparison](widths.sh) uses the same pinned modax code with
+the 0.03 ceiling for every layout. The number of physical directions per
+thread changes from four to two to one. Only the joint solves are
+different. The single-value runs for those layouts are repeats. The
+lowest successful warmed median at two cosmologies determines the width
+for one more test that omits frozen late variables. The cost of that
+test must be compared with the same width on the full hierarchy. A
+timing-based selection on three trials is exploratory. The independent
+direct run checks the selected layout again.
+
+[The direct measurement](benchmark_live.py) takes two rows of 27 physical
+parameters, evaluates the CPU background and recombination, evolves the
+perturbations and projects lensed spectra on the GPU, then evaluates the
+Planck likelihood and prior. The derivative path returns all 27 smooth
+score components. The SimAll value remains in the posterior. A timed
+call includes host/device transfers, finite solver status inspection
+where available and device synchronization. It excludes model construction,
+writing files and the separate numerical audit. The upstream evolution
+does not return its step counters. Its input and output grids are read
+directly from the pinned ABCMB implementation. Each method runs in a
+separate process. The same machine can also have warmed compiler caches.
+A first-call time is neither a pure compile time nor necessarily a cold
+installation time.
+
+[The shared-clock path](clock_pipeline.py) builds the parameter dictionary
+and the six physical directions once on CPU. One modax Tsit5 producer per
+cosmology constructs the conformal-time table with the four active
+directions, then sends it to ABCMB for CPU HyRex and visibility assembly.
+The original clock remains the baseline in all three controls. The second
+path on the two Rodas5P implementations varies only the clock producer.
+The time today follows ABCMB's clipped Hermite endpoint convention. The
+consumer reads the assembled fields through the same table adapter as in
+the staged measurement. The returned step counts check the number of clock
+integrations. This sequence includes a synchronization at each transfer.
+It does not overlap independent CPU and GPU work. The original sampler
+retains the native ABCMB clock.

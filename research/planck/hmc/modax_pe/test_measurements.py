@@ -1,0 +1,90 @@
+"""Check launch multiplicities, selector exclusions, and linked direct runs."""
+
+import json
+
+import numpy as np
+import pytest
+
+from .choose import choose
+from .compare import live, summary
+
+
+def timing():
+    return dict(start=1.0, end=2.0, first_s=0.5, median_s=0.3, warm_s=[0.3], peak_bytes=1024**2)
+
+
+def telemetry():
+    return np.array([[0.0, 99.0], [1.2, 12.0], [1.8, 24.0], [3.0, 120.0]])
+
+
+def test_count_copies_without_counting_padding_as_trajectories():
+    launch = dict(
+        grid=(25, 1, 1),
+        block=(32, 1, 1),
+        multiprocessors=40,
+        threads_per_sm=1024,
+        copies_per_mode=2,
+    )
+    result = summary(dict(evolution=timing(), launch=launch, attempts=158), telemetry())
+    assert result["attempts_including_copies"] == 316
+    assert result["threads_in_grid"] == 800
+    assert result["threads_over_sm_capacity"] == 800 / 40960
+    assert result["board_peak_sample_MiB"] == 24.0
+    assert result["jax_peak_so_far_MiB"] == 1.0
+
+
+def test_skip_incomplete_or_failed_launches(tmp_path):
+    names = ["short", "bad", "ok", "slower", "no_data"]
+    for key, width, elapsed in zip(
+        names, [1, 2, 2, 4, 1], [0.01, 0.1, 0.7, 1.1, 0.08], strict=True
+    ):
+        folder = tmp_path / key
+        folder.mkdir()
+        d = dict(
+            options=dict(compact=True, drop_frozen=False, max_directions_per_thread=width),
+            precision="double",
+            kernel=dict(max_step=0.03),
+            calls=dict(dual=dict(evolution=dict(median_s=elapsed))),
+        )
+        if key != "short":
+            d.update(end=1.0)
+        if key == "bad":
+            d["calls"]["dual"]["invalid"] = [[1, 3]]
+        if key != "no_data":
+            np.savez(folder / "dual.npz", status=np.array([0]))
+        (folder / "summary.json").write_text(json.dumps(d))
+    assert choose(tmp_path, names) == 2
+    with pytest.raises(RuntimeError, match="successful"):
+        choose(tmp_path, names[:2])
+
+
+def test_match_clocks_and_staged_runs(tmp_path):
+    rows = np.zeros((2, 27))
+    cube = np.ones((2, 4, 2509))
+    baseline = dict(parts=np.zeros((2, 4)), rows=rows, c=cube)
+    for name, backend, shift in [("livecuda", "cuda", 0.0), ("livemodax", "modax", 0.05)]:
+        folder = tmp_path / name
+        folder.mkdir()
+        d = dict(
+            backend=backend,
+            device="test",
+            options=dict(drop_frozen=False, max_directions_per_thread=2),
+            scales=np.ones(27).tolist(),
+            setup_s=1.0,
+            calls={},
+        )
+        for key, change in [("native_value", 0.0), ("shared_value", 0.1)]:
+            values = dict(baseline)
+            values["parts"] = np.zeros((2, 4))
+            values["parts"][:, 1] = shift + change
+            d["calls"][key] = dict(
+                total=timing(), last_stages_s=[0.1] * 3, parts=values["parts"].tolist()
+            )
+            np.savez(folder / (key + ".npz"), **values)
+        (folder / "summary.json").write_text(json.dumps(d))
+    a = live(tmp_path, telemetry(), np.ones(27), {"pair": {"value": baseline}})
+    c = a["methods"]["livemodax"]["calls"]["native_value"]
+    np.testing.assert_allclose(c["vs_serialized"]["delta_loglike"], 0.05)
+    for key, v in a["pairs"].items():
+        np.testing.assert_allclose(v["delta_loglike"], 0.1 if "native_to_shared" in key else 0.05)
+    assert len(a["pairs"]) == 4

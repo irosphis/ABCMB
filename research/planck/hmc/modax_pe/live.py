@@ -4,7 +4,7 @@ HyRex stays on the CPU. No arrays are serialized between the background,
 Enzyme integration, projection and Planck stages in this path.
 """
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from importlib.metadata import version
 
 import jax
@@ -61,8 +61,22 @@ def evolution(pe, options):
 class ModaxEndpoint(Endpoint):
     """Same inputs, validation, spectral projection and derivatives as Endpoint."""
 
-    def __init__(self, rows, rate, variant, projection, atomic_rates=False):
-        self.options = settings(variant, rate)
+    def __init__(
+        self,
+        rows,
+        rate,
+        variant,
+        projection,
+        atomic_rates=False,
+        *,
+        max_directions_per_thread=None,
+        drop_frozen=False,
+    ):
+        self.options = replace(
+            settings(variant, rate),
+            max_directions_per_thread=max_directions_per_thread,
+            drop_frozen=drop_frozen,
+        )
         super().__init__(rows, rate, projection=projection, atomic_rates=atomic_rates)
 
     def bind(self, diff):
