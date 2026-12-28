@@ -8,6 +8,17 @@ from .compare_wide import contrast, load
 from .wide import archive, block, join
 
 
+def test_platform_never_queries_pool_stats(monkeypatch):
+    from . import wide
+
+    def unavailable():
+        raise AssertionError("The platform allocator bypasses the JAX memory pool")
+
+    monkeypatch.setenv("XLA_PYTHON_CLIENT_ALLOCATOR", "platform")
+    monkeypatch.setattr(wide.jax, "devices", unavailable)
+    assert wide.allocator_peak() is None
+
+
 def test_batches_and_history_selection():
     ids = jnp.arange(4, dtype=jnp.int8)
     rows = jnp.repeat(ids[:, None], 27, 1)

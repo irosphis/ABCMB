@@ -256,3 +256,38 @@ source "$1"
         assert again.is_file() == (mode == "restart" and name in ("cuda", "modax"))
         if again.is_file():
             assert again.read_text() == (tmp_path / f"live{name}.path").read_text()
+
+
+@pytest.mark.parametrize("fault", ["", "widecuda", "widemodax"])
+def test_wide_recovery_preserves_both_allocator_pairs(tmp_path, fault):
+    suite = Path(__file__).with_name("wide.sh").resolve()
+    script = """
+set -eu
+root=$PWD
+PLANCK_DATA=test
+printf data > positions.npz
+python() { test "$2" = modax_pe.step_limit; }
+run() {
+    echo "$XLA_PYTHON_CLIENT_ALLOCATOR" >"$1.mode"
+    if [[ $1 = "$fault" || $1 = probe ]]; then
+        echo 139 > "$1.exit"
+    else
+        echo 0 > "$1.exit"
+    fi
+}
+fault=$2
+source "$1"
+"""
+    subprocess.run(
+        ["bash", "-c", script, "test", str(suite), fault, "wide", "positions.npz", "probe"],
+        cwd=tmp_path,
+        check=True,
+    )
+    assert (tmp_path / "probe.exit").read_text().strip() == "139"
+    assert (tmp_path / "widecuda.mode").read_text().strip() == "platform"
+    assert (tmp_path / "widemodax.mode").exists() == (fault != "widecuda")
+    for backend in ("cuda", "modax"):
+        path = tmp_path / f"pooled{backend}.mode"
+        assert path.exists() == bool(fault)
+        if path.exists():
+            assert path.read_text().strip() == "bfc"

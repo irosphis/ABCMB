@@ -56,7 +56,15 @@ def instrument(fn, profile):
     return run
 
 
-def block(rows, dual, prepare, evolve, project):
+def allocator_peak():
+    """Platform allocations have no JAX pool. Use board samples for those runs."""
+    if os.environ.get("XLA_PYTHON_CLIENT_ALLOCATOR") == "platform":
+        return None
+    stats = jax.devices()[0].memory_stats() or {}
+    return stats.get("peak_bytes_in_use")
+
+
+def block(rows, dual, prepare, evolve, project, *, progress=None):
     """Retain the full output history for the batch until all pairs consume it."""
     if len(rows) % 2 or rows.ndim != 2 or rows.shape[1] != 27 or len(rows) < 2:
         raise ValueError("Use a nonempty even number of full parameter rows")
@@ -71,6 +79,8 @@ def block(rows, dual, prepare, evolve, project):
     if history.shape != (5 if dual else 1, len(rows), 200, 500, 25):
         raise ValueError("Expected all times and retained fields for a single wide batch")
     checks = np.asarray(counters)
+    if progress:
+        progress("synchronized evolution")
     if (
         checks.shape != (len(rows), 200, 4)
         or np.any(checks[..., 0])
@@ -82,9 +92,12 @@ def block(rows, dual, prepare, evolve, project):
         h = jax.lax.slice_in_dim(history, 2 * n, 2 * n + 2, axis=1)
         result = jax.block_until_ready(project(x, h, params[-1], *bg))
         results.append(result)
+        if progress:
+            progress(f"synchronized pair {n + 1}")
     result = jax.block_until_ready(join(results))
     finish = time.perf_counter()
-    stats = jax.devices()[0].memory_stats() or {}
+    if progress:
+        progress("joined all pairs")
     timing = dict(
         total_s=finish - start,
         prepare_s=before - start,
@@ -93,7 +106,7 @@ def block(rows, dual, prepare, evolve, project):
         attempts=int(checks[..., 1].sum()),
         rejected=int(checks[..., 2].sum()),
         history_bytes=int(history.nbytes),
-        peak_bytes=stats.get("peak_bytes_in_use"),
+        peak_bytes=allocator_peak(),
     )
     return dict(**result, rows=rows, stats=checks), timing
 
@@ -184,8 +197,14 @@ def pipeline(data, args):
             layout = {}
             fn = instrument(fn, layout)
             values = []
+
+            def progress(line):
+                print("Wide first", args.backend, tag, line, flush=True)
+
             for i in range(1 + args.warm):
-                result, cost = block(rows[:count], dual, prepare, fn, project)
+                result, cost = block(
+                    rows[:count], dual, prepare, fn, project, progress=progress if i == 0 else None
+                )
                 if any(t.devices() != {solver.gpu} for t in result.values()):
                     raise RuntimeError("Expected all projected values on GPU")
                 if i == 0:

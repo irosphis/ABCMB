@@ -89,12 +89,15 @@ def contrast(a, b, scale):
     return result
 
 
-def measure(root):
+def measure(root, prefix="wide"):
     data = {}
     record = {}
     gpu = telemetry(root / "gpu_samples.csv")
     for name in ("widecuda", "widemodax"):
-        record[name], data[name] = read(root / name, gpu)
+        folder = root / (prefix + name[4:])
+        record[name], data[name] = read(folder, gpu)
+        if record[name]["metadata"]["name"] != name[4:]:
+            raise ValueError(f"Unexpected backend in {folder}")
     a, b = (v["metadata"] for v in record.values())
     for k in (
         "device",
@@ -123,15 +126,18 @@ def measure(root):
     for tag, u in data["widecuda"].items():
         if tag in data["widemodax"]:
             changes[f"cuda_to_modax_{tag}"] = contrast(u, data["widemodax"][tag], scale)
-    return dict(measurements=record, changes=changes, spectra=["TT", "EE", "BB", "TE"])
+    return dict(
+        folders=prefix, measurements=record, changes=changes, spectra=["TT", "EE", "BB", "TE"]
+    )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--prefix", choices=("wide", "pooled"), default="wide")
     args = parser.parse_args()
-    report = measure(args.root)
+    report = measure(args.root, args.prefix)
     args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     for method, record in report["measurements"].items():
         print(method, record["complete"], record["missing"])

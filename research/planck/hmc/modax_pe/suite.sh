@@ -45,13 +45,14 @@ mcmd() (
     run "$key" "$budget" python -m modax_pe.benchmark_modax "out/$key" scratch --name "$key" "$@"
 )
 case "${3:-full}" in
+    wide) source "$here/wide.sh"; exit $? ;;
     live) source "$here/live.sh"; exit $? ;;
     precision) source "$here/precision.sh"; exit $? ;;
     widths) source "$here/widths.sh"; exit $? ;;
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, or live"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2

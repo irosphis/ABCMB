@@ -65,6 +65,25 @@ cp gpu_samples.csv out/
 JAX_PLATFORMS=cpu python -m modax_pe.compare_wide out wide.json
 ```
 
+To run only the physical batch comparison after the two-chain scan,
+use the [standalone driver](wide.sh) with the same telemetry sampler
+and a fresh directory.
+
+```bash
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" wide "$WORK/positions.npz"
+```
+
+The default uses a phase scan, one column per thread and reduced late
+systems. The platform allocator releases buffers after each use. The
+benchmark does not query JAX pool statistics in that configuration.
+If a solver process exits with a segmentation fault, the standalone
+driver retains its data and tries both methods with the BFC allocator
+in separate folders. In that case run the analysis with
+`--prefix pooled` and check the corresponding exit files. The optional
+last argument `probe` isolates a call to the JAX device statistics
+method in a dedicated process before running either solver. The probe
+can fail at the native runtime level. It does not enter timing.
+
 The [comparison](compare_wide.py) restores the four-row files that
 were written after timing. It checks the input row order across methods,
 compares full scores and also checks the common rows after changing
