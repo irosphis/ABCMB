@@ -22,7 +22,7 @@ width solo 1 2000 --no-fd --scale-time 1920 --reverse
 best=$(python -m modax_pe.choose out capped pair solo)
 echo "Lowest successful two-row joint median uses $best directions per thread."
 # Compare against the very same grouping without eliminating late variables.
-width drop "$best" 2040 --scale-time 1960 --reverse
+width drop "$best" 2040 --drop-frozen --scale-time 1960 --reverse
 # Match the ceiling, full state, column grouping and input cosmologies of
 # capped. Precision is process-wide. Keep the two compiler caches separate.
 if (( SECONDS < 9950 )); then

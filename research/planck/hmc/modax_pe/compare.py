@@ -182,6 +182,8 @@ def audit(root):
         name = file.parent.name
         if d["device"] != meta["device"] or d["name"] != name:
             raise RuntimeError(f"Unexpected backend {name}")
+        if name == "drop" and not d["options"]["drop_frozen"]:
+            raise ValueError("The reduced late-time control ran the full hierarchy")
         files = read(folder, name)
         all_files[name] = files
         series = {

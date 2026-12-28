@@ -1,6 +1,8 @@
 """Check launch multiplicities, selector exclusions, and linked direct runs."""
 
 import json
+import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -15,6 +17,35 @@ def timing():
 
 def telemetry():
     return np.array([[0.0, 99.0], [1.2, 12.0], [1.8, 24.0], [3.0, 120.0]])
+
+
+def test_width_suite_selects_matching_late_control(tmp_path):
+    """Record launch arguments without starting an integration or using a GPU."""
+    suite = Path(__file__).with_name("widths.sh").resolve()
+    script = """
+set -eu
+root=$PWD
+upstream=test
+PLANCK_DATA=test
+mkdir -p scratch/packed out/drop out/score out/livemodax
+printf data >scratch/packed/dual.npz
+printf data >out/drop/dual.npz
+printf data >out/score/drop_dual.npz
+printf data >out/livemodax/shared_dual.npz
+native() { echo 0 >"$1.exit"; }
+python() { if [[ "$2" = modax_pe.choose ]]; then echo 2; fi; }
+run() { echo 0 >"$1.exit"; echo "$@" >"$1.args"; }
+source "$1"
+"""
+    subprocess.run(["bash", "-c", script, "test", str(suite)], cwd=tmp_path, check=True)
+    for key, count in (("capped", 4), ("pair", 2), ("solo", 1), ("drop", 2), ("cap32", 4)):
+        args = (tmp_path / f"{key}.args").read_text().split()
+        assert int(args[args.index("--max-directions-per-thread") + 1]) == count
+        assert ("--drop-frozen" in args) == (key == "drop")
+        assert ("single" in args) == (key == "cap32")
+    live_args = (tmp_path / "livemodax.args").read_text().split()
+    assert "--drop-frozen" in live_args
+    assert live_args[live_args.index("--width") + 1] == "2"
 
 
 def test_count_copies_without_counting_padding_as_trajectories():
