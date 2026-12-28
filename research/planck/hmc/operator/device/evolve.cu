@@ -9,9 +9,14 @@ struct BackgroundInput {
 };
 
 @EVENTS@
+// A forward trial needs at most 64+4*N entries for the response
+// matrix, or 2*WIDTH+4*N+8 to differentiate A(t)y in Rodas5P.
+constexpr int SCRATCH = !REGISTER_FACTORS || NC>1 ? 7*WIDTH :
+                        RODAS ? 2*WIDTH+4*N+8 : 64+4*N;
+static_assert(SCRATCH >= 64+4*N, "Factor scratch is too small");
 struct Work {
-    double node[26*N];
-    double scratch[7*WIDTH];
+    double node[(REGISTER_FACTORS?11:26)*N];
+    double scratch[SCRATCH];
     double coeff[(NC+RODAS)*STRIDE];
 #if RODAS
     double leading[4*19];
@@ -64,13 +69,20 @@ __device__ __noinline__ void assemble(
         a[7*N] = r.vh; a[8*N] = r.veta; a[9*N] = r.vdrag; a[10*N] = r.vpol;
     }
     __syncthreads();
-    if (scale != 0.) {
+    if (!REGISTER_FACTORS && scale != 0.) {
         if (WARP) warp_factor(scale, w.node, w.scratch, &w.invalid);
         else factor_node(w.node, scale, w.node, w.scratch, &w.invalid);
     }
 }
 
-__device__ __noinline__ double evaluate(Work& w, double k, double x) {
+__device__ __forceinline__ void assemble_stage(
+    Work& w, const BackgroundInput& bg, double t, double wt, double scale, WarpFactors& local
+) {
+    assemble(w,bg,t,wt,scale);
+    if (REGISTER_FACTORS) warp_factor(scale,w.node,w.scratch,&w.invalid,&local);
+}
+
+__device__ FACTOR_INLINE double evaluate(Work& w, double k, double x) {
     const int i = WARP ? physical_row() : threadIdx.x;
     double* state = w.scratch;
     const double* a = w.node;
@@ -84,8 +96,8 @@ __device__ __noinline__ double evaluate(Work& w, double k, double x) {
     return rhs + coupled(a, x, 3, state+WIDTH);
 }
 
-__device__ __noinline__ double solve_stage(Work& w, double rhs) {
-    if (WARP) return warp_solve(w.node, rhs, w.scratch);
+__device__ FACTOR_INLINE double solve_stage(Work& w, double rhs, const WarpFactors& local) {
+    if (WARP) return warp_solve(w.node, rhs, w.scratch, local);
     return inverse(w.node, rhs, w.scratch, w.scratch+WIDTH);
 }
 
@@ -305,10 +317,11 @@ extern "C" __global__ void evolve(
         for (int c = 1; c < NC; ++c)
             f[c][0] = direction(w, k, t>cut, c, y[0], y[c]);
         double penalty = 0.;
+        WarpFactors local;
         #pragma unroll
         for (int stage = 0; stage < 6; ++stage) {
             const double node = t+C_STAGE[stage]*dt;
-            if (stage < 5) assemble(w, bg, node, wt+C_STAGE[stage]*dw, scale);
+            if (stage < 5) assemble_stage(w, bg, node, wt+C_STAGE[stage]*dw, scale, local);
             double transport[NC];
             #pragma unroll
             for (int c = 0; c < NC; ++c) {
@@ -318,9 +331,9 @@ extern "C" __global__ void evolve(
                     if (j <= stage) transport[c] += LOWER[6*stage+j]*f[c][j];
             }
             const double base = y[0] + dt*transport[0];
-            double u = solve_stage(w, evaluate(w, k, base));
+            double u = solve_stage(w, evaluate(w, k, base), local);
             double residual = u - evaluate(w, k, base+scale*u);
-            double correction = solve_stage(w, residual);
+            double correction = solve_stage(w, residual, local);
             penalty += fabs(scale*correction);
             f[0][stage+1] = u-correction;
             result[0] = base + scale*f[0][stage+1];
@@ -331,7 +344,7 @@ extern "C" __global__ void evolve(
                 double db = y[c] + dt*transport[c]
                             + (ALIGN_EVENTS ? bg.step[c] : dw*bg.dstart[c])*(transport[0]+GAMMA*f[0][stage+1]);
                 double rhs = direction(w, k, node>cut, c, result[0], db);
-                f[c][stage+1] = solve_stage(w, rhs);
+                f[c][stage+1] = solve_stage(w, rhs, local);
                 result[c] = db + scale*f[c][stage+1];
             }
         }

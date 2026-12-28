@@ -21,8 +21,10 @@ METHODS = {
     "baseline": Evolution(),
     "ordered": Evolution(descending=True),
     "events": Evolution(align_events=True, descending=True),
+    "events_local": Evolution(align_events=True, descending=True, register_factors=True),
     "rodas": Evolution("rodas5p", descending=True),
     "combined": Evolution("rodas5p", align_events=True, descending=True),
+    "combined_local": Evolution("rodas5p", align_events=True, descending=True, register_factors=True),
 }
 
 
@@ -59,6 +61,7 @@ def integrate(out, rate, differences):
             args, encode_s = measured(encode, z, dz)
             timing = dict(name=tag, background_s=background_s, encode_s=encode_s, methods={})
             control = None
+            paired = {}
             for key in keys:
                 (history, status), elapsed = measured(kernels[key], *args, pe.k_axis_perturbations)
                 stats = np.asarray(status)
@@ -74,6 +77,16 @@ def integrate(out, rate, differences):
                     if key == "ordered":
                         timing["methods"][key] = dict(kernel_s=elapsed)
                         continue
+                pair = key.removesuffix("_local")
+                if pair in ("events", "combined") and not tag.startswith("fd_"):
+                    if pair in paired:
+                        previous, prev_status = paired.pop(pair)
+                        timing.setdefault("local", {})[pair] = dict(
+                            equal_history=bool(jnp.array_equal(previous, history)),
+                            max_history_shift=float(jnp.max(jnp.abs(previous-history))),
+                            changed_modes=int(np.any(prev_status != stats, axis=-1).sum()))
+                    else:
+                        paired[pair] = history, stats
                 (pt, dpt), decode_s = measured(decode, history, args[-1], z, dz)
                 (c, jac), projection_s = measured(project, solver.table, z, dz, dp, pt, dpt,
                                                   solver.angular)

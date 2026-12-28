@@ -27,7 +27,6 @@ def generate(out, compute):
 
 def analyze(source, seed, data):
     import jax
-    import jax.numpy as jnp
     from target import build_target
 
     assert jax.default_backend() == "cpu" and jax.config.x64_enabled
@@ -39,6 +38,21 @@ def analyze(source, seed, data):
         c = d["c"]
         force = d["force"]
 
+    with np.load(source/"fused_0.npz") as a:
+        primal = a["c"]
+
+    def read(i, j):
+        with np.load(source/f"diff_{i}_{j}.npz") as d:
+            assert float(d["step"]) == STEPS[j] and (d["status"][..., 0] == 0).all()
+            return d["x"], d["c"]
+
+    return checks(x, jac, c, force, primal, read, score, names, scale)
+
+
+def checks(x, jac, c, force, primal, read, score, names, scale):
+    import jax
+    import jax.numpy as jnp
+
     @jax.jit
     def directional(y, spectra, dx, dc):
         return jax.jvp(score, (y, spectra), (dx, dc))[1]
@@ -46,9 +60,7 @@ def analyze(source, seed, data):
     ell = np.arange(2509)
     weight = ell*(ell+1)/(2.*np.pi)
     result = {}
-    with np.load(source/"fused_0.npz") as a:
-        diff = a["c"] - c
-        primal_shift = float(np.max(abs(diff*weight)))
+    primal_shift = float(np.max(abs((primal-c)*weight)))
     for i, name in enumerate(names[:6]):
         dx = np.zeros_like(x)
         dx[:, i] = scale[i]
@@ -58,11 +70,9 @@ def analyze(source, seed, data):
         np.testing.assert_allclose(ad[[0, 1, 3]].sum(), gold, rtol=1.e-8, atol=1.e-8)
         rows = []
         for j, step in enumerate(STEPS):
-            with np.load(source/f"diff_{i}_{j}.npz") as d:
-                y, spectra = d["x"], d["c"]
-                assert float(d["step"]) == step and (d["status"][..., 0] == 0).all()
-                expected = x[0] + np.array([[1.], [-1.]])*dx[0]*step
-                np.testing.assert_allclose(y, expected, rtol=0., atol=1.e-12)
+            y, spectra = read(i, j)
+            expected = x[0] + np.array([[1.], [-1.]])*dx[0]*step
+            np.testing.assert_allclose(y, expected, rtol=0., atol=1.e-12)
             parts = np.asarray(score(y, spectra))
             fd = (parts[0]-parts[1])/(2.*step)
             discrepancy = fd-ad

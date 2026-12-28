@@ -48,7 +48,7 @@ def hierarchy_source():
 
 
 def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
-                  align_events=False, descending=False, method="kvaerno5"):
+                  align_events=False, descending=False, method="kvaerno5", register_factors=False):
     import diffrax
     from ..trajectory_cuda import COMMON, tableau
     validate(pe)
@@ -60,6 +60,8 @@ def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
         raise ValueError("Rodas5P requires adaptive steps with the warp-local solver")
     if align_events and (fixed or pe.specs.get("rsa_ktau_trigger", 0.) < 31.):
         raise ValueError("Aligned events require adaptive steps and ordered switching times")
+    if register_factors and not warp:
+        raise ValueError("Register factors require the warp solver")
     tab = diffrax.Kvaerno5.tableau
     conventional = dict(pcoeff_PE=.25, icoeff_PE=.8, dcoeff_PE=0., dtmax_PE=.03)
     if any(pe.specs[key] != value for key, value in conventional.items()):
@@ -82,6 +84,7 @@ def kernel_source(pe, grid, directions=0, *, fixed=False, warp=False,
         floats["LIMBER"] = np.finfo(float).max
     ros = method == "rodas5p"
     header += f"\n#define RODAS {int(ros)}"
+    header += f"\n#define REGISTER_FACTORS {int(register_factors)}"
     if ros:
         data = json.loads((HERE / "rodas5p.json").read_text())
         floats["GAMMA"] = data["gamma"]

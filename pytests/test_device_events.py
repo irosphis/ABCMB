@@ -24,6 +24,11 @@ def test_new_options_are_explicit():
         Evolution.parse(parser.parse_args(cmd+["--cuda-evolution"]), parser)
     opts = parser.parse_args(cmd+["--cuda-evolution", "--warp-evolution"])
     assert Evolution.parse(opts, parser) == Evolution("rodas5p", True, True)
+    with pytest.raises(SystemExit):
+        Evolution.parse(parser.parse_args(["--cuda-evolution", "--register-factors"]), parser)
+    cfg = Evolution.parse(parser.parse_args(
+        ["--cuda-evolution", "--warp-evolution", "--register-factors"]), parser)
+    assert cfg.register_factors and cfg.method == "kvaerno5" and not cfg.align_events
 
 
 def event_library(tmp_path):

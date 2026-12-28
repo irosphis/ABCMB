@@ -10,7 +10,8 @@ struct RosenbrockStep {
     ) {
         const double wave=bg.k, scale=GAMMA*dt;
         const int th=threadIdx.x;
-        assemble(w,bg,t,wt,scale);
+        WarpFactors local;
+        assemble_stage(w,bg,t,wt,scale,local);
         if (th<76) {
             int channel=th/19, j=feedback_row(th%19);
             w.leading[th]=w.node[(7+channel)*N+j];
@@ -49,7 +50,7 @@ struct RosenbrockStep {
             double sum=0.;
             #pragma unroll
             for(int j=0;j<7;++j) if (j<s) sum+=R_C[8*s+j]*k[0][j];
-            k[0][s]=warp_solve(w.node,scale*rhs+GAMMA*sum,w.scratch,w.leading);
+            k[0][s]=warp_solve(w.node,scale*rhs+GAMMA*sum,w.scratch,local,w.leading);
 
             // Differentiate M k = r as M dk = dr + gamma d(h A0) k.
             // Use the primal equation to combine the two d(h) terms.
@@ -68,7 +69,7 @@ struct RosenbrockStep {
                 #pragma unroll
                 for(int j=0;j<7;++j) if (j<s) dsum+=R_C[8*s+j]*k[c][j];
                 double dr=scale*field+GAMMA*dsum+(dh/dt)*(k[0][s]-GAMMA*sum);
-                k[c][s]=warp_solve(w.node,dr,w.scratch,w.leading);
+                k[c][s]=warp_solve(w.node,dr,w.scratch,local,w.leading);
             }
         }
         #pragma unroll
