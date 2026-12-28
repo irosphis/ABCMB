@@ -2,14 +2,19 @@
 
 from dataclasses import asdict, dataclass
 
+from .support import BANDS
+
 
 @dataclass(frozen=True)
 class Projection:
     radial: str | None = None
     fraction: float | None = None
     angular: str = "float64"
+    support: str = "full"
 
     def __post_init__(self):
+        if self.support != "full" and self.support not in BANDS:
+            raise ValueError("Unknown radial support")
         if self.radial not in (None, "float64", "float32") or self.angular not in ("float64", "float32"):
             raise ValueError("Use float64 or float32 for each selected operator")
         if self.fraction is None and self.angular != "float64":
@@ -18,12 +23,17 @@ class Projection:
             raise ValueError("The angular fraction must be in (0, 1]")
 
     def options(self):
-        return asdict(self)
+        opts = asdict(self)
+        if self.support == "full":
+            del opts["support"]
+        return opts
 
     @staticmethod
     def arguments(parser):
         parser.add_argument("--local-radial", choices=("float64", "float32"),
                             help="Integrate the oscillatory Bessel tail from nearby half-integers")
+        parser.add_argument("--radial-support", choices=("full", *BANDS), default="full",
+                            help="Optional high-k band and smooth late-time source cutoff")
         parser.add_argument("--angle-fraction", type=float,
                             help="Project the lensing correction through this fraction of pi")
         parser.add_argument("--angle-precision", choices=("float64", "float32"), default="float64",
@@ -32,6 +42,6 @@ class Projection:
     @classmethod
     def parse(cls, args, parser):
         try:
-            return cls(args.local_radial, args.angle_fraction, args.angle_precision)
+            return cls(args.local_radial, args.angle_fraction, args.angle_precision, args.radial_support)
         except ValueError as e:
             parser.error(str(e))

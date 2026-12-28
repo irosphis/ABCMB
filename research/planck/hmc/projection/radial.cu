@@ -73,6 +73,9 @@ extern "C" __global__ void radial(
 #if LOCAL_DEGREE
     const LocalReal* __restrict__ samples,
 #endif
+#ifdef BAND_HIGH
+    const int* __restrict__ ends,
+#endif
     double* __restrict__ transfers,
     int batch, int nk, int nt, int nl, int size
 ) {
@@ -89,7 +92,14 @@ extern "C" __global__ void radial(
     double k = waves[ik];
     const int slab = nt*nk, row = nl*nk;
     double tt[COLS] = {}, ee[COLS] = {};
-    for (int t = 0; t < nt; ++t) {
+    int end = nt;
+#ifdef BAND_HIGH
+    // The band uses a constant reference distance only to select work.
+    // The moving cosmology-dependent distances still set every Bessel phase.
+    if (k*BAND_DISTANCE > spec[0]+BAND_HIGH) end = 0;
+    else if (k >= BAND_LATE && ends[ib] < end) end = ends[ib];
+#endif
+    for (int t = 0; t < end; ++t) {
         const int at = ib*nt+t;
         const double x = k*distances[at];
 #if LOCAL_DEGREE

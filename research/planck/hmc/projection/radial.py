@@ -12,6 +12,7 @@ from abcmb.utils.batching import jvp_stage, pad_directions
 from research.planck.hmc.operator.device.binding import cuda_unit, register
 from .angular import from_nodes
 from .local import initial_values, KNOTS
+from .support import lengths, macros, window
 
 HERE = Path(__file__).resolve().parent
 
@@ -31,12 +32,13 @@ def radial_data(ss, precision=None):
     return specs, values, samples
 
 
-def radial_source(columns, precision=None):
+def radial_source(columns, precision=None, support="full"):
     if columns not in (1, 5):
         raise ValueError("Use one primal column with zero or four tangent columns")
     kernel = f"constexpr int COLS = {columns};\n" + (HERE/"radial.cu").read_text()
+    prefix = macros(support)
     if precision is None:
-        return kernel, ""
+        return prefix+kernel, prefix
     if precision not in ("float32", "float64"):
         raise ValueError("Expected float32 or float64 local Bessel precision")
     single = precision == "float32"
@@ -45,19 +47,20 @@ def radial_source(columns, precision=None):
     dtype = "F32" if single else "F64"
     binding = defines+f"constexpr auto local_type = ffi::DataType::{dtype};\n"
     local = (HERE/"local.cu").read_text()
-    return header+kernel.replace("#ifndef HOST_CHECK", local+"\n#ifndef HOST_CHECK"), binding
+    kernel = kernel.replace("#ifndef HOST_CHECK", local+"\n#ifndef HOST_CHECK")
+    return prefix+header+kernel, prefix+binding
 
 
-def translation_unit(columns, precision=None):
-    kernel, binding = radial_source(columns, precision)
+def translation_unit(columns, precision=None, support="full"):
+    kernel, binding = radial_source(columns, precision, support)
     handler = (HERE/"radial.cc").read_text().replace("@COLS@", str(columns))
     return cuda_unit("radial", kernel, binding+handler)
 
 
-def make_call(columns, precision=None):
-    target = register(translation_unit(columns, precision))
+def make_call(columns, precision=None, support="full"):
+    target = register(translation_unit(columns, precision, support))
 
-    def launch(fields, chi, waves, specs, table, *samples):
+    def launch(fields, chi, waves, specs, table, *samples, ends=None):
         args = fields, chi, waves, specs, table
         if any(a.dtype != jnp.float64 for a in args):
             raise TypeError("Use only FP64 inputs with the native CUDA projection")
@@ -74,9 +77,20 @@ def make_call(columns, precision=None):
               or samples[0].dtype != jnp.dtype(precision)):
             raise ValueError("Invalid local radial data")
         dest = jax.ShapeDtypeStruct((columns, batch, 2, levels, width), fields.dtype)
-        out = jax.ffi.ffi_call(target, dest, vmap_method="sequential")(*args, *samples)
+        if support == "full":
+            if ends is not None:
+                raise ValueError("The full projection has no late-time cutoff")
+            extra = ()
+        else:
+            if ends is None or ends.shape != (batch,) or ends.dtype != jnp.int32:
+                raise ValueError("Expected int32 time limits per cosmology")
+            extra = (ends,)
+        out = jax.ffi.ffi_call(target, dest, vmap_method="sequential")(*args, *samples, *extra)
         if samples:
             valid = jnp.all(chi[0, :, 1:] <= chi[0, :, :-1], axis=1)
+            out = jnp.where(valid[None, :, None, None, None], out, jnp.nan)
+        if ends is not None:
+            valid = (0 <= ends) & (ends <= times)
             out = jnp.where(valid[None, :, None, None, None], out, jnp.nan)
         return out
 
@@ -95,13 +109,17 @@ def node_spectra(ss, transfers, p):
     return jnp.trapezoid(jnp.stack((tt*tt, tt*ee, ee*ee))*power, k, axis=-1)
 
 
-def projector(ss, diff, precision=None):
+def projector(ss, diff, precision=None, support="full"):
     """Project on the moving grid. Supply precomputed radial and angular geometry."""
-    launch = make_call(5 if diff else 1, precision)
+    launch = make_call(5 if diff else 1, precision, support)
     active = np.array([True]*4 + [False]*2)
 
     def sources(pt, bg, params):
-        return jax.vmap(lambda a, b, c: weighted(ss, a, b, c))(pt, bg, params)
+        values, chi = jax.vmap(lambda a, b, c: weighted(ss, a, b, c))(pt, bg, params)
+        if support != "full":
+            weights = jax.vmap(lambda t: window(t, ss.k_axis_transfer, support))(pt.lna[:, :-1])
+            values = values*weights[:, None, :, :]
+        return values, chi
 
     @eqx.filter_jit
     def project(data, z, dz, dp, pt, dpt, angular):
@@ -113,7 +131,8 @@ def projector(ss, diff, precision=None):
         else:
             inputs = tuple(jnp.concatenate((a[None], da), axis=0)
                            for a, da in zip(args, dots, strict=True))
-        tr = launch(*inputs, ss.k_axis_transfer, *data)
+        ends = None if support == "full" else lengths(pt.lna[:, :-1])
+        tr = launch(*inputs, ss.k_axis_transfer, *data, ends=ends)
 
         def lens(transfer, table, bg, params):
             raw = node_spectra(ss, transfer, params)

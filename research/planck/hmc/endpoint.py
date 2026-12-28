@@ -51,7 +51,7 @@ class Endpoint:
         model = self.model
         evolve = cuda_evolution(model.PE, Grid(self.rate), 4 if diff else 0, True,
                                 self.evolution)
-        project = projector(model.SS, diff, self.projection.radial)
+        project = projector(model.SS, diff, self.projection.radial, self.projection.support)
         self.stages[diff] = evolve, project
 
     def compute(self, x, diff=False):

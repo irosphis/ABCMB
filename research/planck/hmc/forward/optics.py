@@ -22,6 +22,8 @@ CHOICES = {
     "eighth": Projection(None, .125),
     "mixed": Projection("float32", .125, "float32"),
     "mixed16": Projection("float32", .0625, "float32"),
+    "extended": Projection("float32", .125, "float32", "extended"),
+    "compact": Projection("float32", .125, "float32", "compact"),
 }
 
 
@@ -59,9 +61,10 @@ def run(out, rate, evolution, points=None, forward_only=False):
         projs = {}
         current = dict(batches=[], bindings={})
         report["passes"][label] = current
-        for precision in radial:
-            projs[precision], current["bindings"][str(precision)] = measured(
-                projector, ss, diff, precision)
+        for opt in CHOICES.values():
+            pair = opt.radial, opt.support
+            if pair not in projs:
+                projs[pair], current["bindings"][str(pair)] = measured(projector, ss, diff, *pair)
         for i, x in enumerate(rows):
             (z, dz, dp), bg_s = measured(solver.background, jnp.asarray(x[:, :6]), diff)
             (pt, dpt, status), pe_s = measured(evolve, z, dz)
@@ -72,7 +75,7 @@ def run(out, rate, evolution, points=None, forward_only=False):
             for key in choices if i % 2 == 0 else choices[::-1]:
                 opt = CHOICES[key]
                 (c, jac), elapsed = measured(
-                    projs[opt.radial], radial[opt.radial], z, dz, dp, pt, dpt,
+                    projs[opt.radial, opt.support], radial[opt.radial], z, dz, dp, pt, dpt,
                     angles[opt.fraction, opt.angular])
                 if c.devices() != {dev} or (diff and jac.devices() != {dev}):
                     raise RuntimeError("Unexpected spectrum device")

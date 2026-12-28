@@ -3,6 +3,9 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
 #if LOCAL_DEGREE
                ffi::Buffer<local_type,3> samples,
 #endif
+#ifdef BAND_HIGH
+               ffi::Buffer<ffi::DataType::S32,1> ends,
+#endif
                ffi::ResultBuffer<fp,5> transfers) {
     constexpr int cols = @COLS@;
     const auto batch = fields.dimensions()[1];
@@ -27,6 +30,11 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
         samples.dimensions()[2] != 2 || samples.element_count() > INT32_MAX)
         return ffi::Error::InvalidArgument("Invalid local radial samples");
 #endif
+#ifdef BAND_HIGH
+    if (ends.dimensions()[0] != batch)
+        return ffi::Error::InvalidArgument("Unexpected radial time limits");
+    auto limits = ends.typed_data();
+#endif
     CUfunction fn;
     auto result = kernel(&fn);
     if (result.failure()) return result;
@@ -35,10 +43,15 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
     int nb = batch, nw = nk, ns = nt, n = nl, m = size;
 #if LOCAL_DEGREE
     auto points = samples.typed_data();
-    void* args[] = {&a,&b,&c,&d,&e,&points,&f,&nb,&nw,&ns,&n,&m};
-#else
-    void* args[] = {&a,&b,&c,&d,&e,&f,&nb,&nw,&ns,&n,&m};
 #endif
+    void* args[] = {&a, &b, &c, &d, &e,
+#if LOCAL_DEGREE
+                    &points,
+#endif
+#ifdef BAND_HIGH
+                    &limits,
+#endif
+                    &f, &nb, &nw, &ns, &n, &m};
     constexpr int threads = 128;
     CUDA_CHECK(cuLaunchKernel(fn, (nw+threads-1)/threads, n, nb, threads, 1, 1,
                               0, stream, args, nullptr));
@@ -52,5 +65,8 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(
         .Arg<ffi::Buffer<fp,2>>().Arg<ffi::Buffer<fp,3>>()
 #if LOCAL_DEGREE
         .Arg<ffi::Buffer<local_type,3>>()
+#endif
+#ifdef BAND_HIGH
+        .Arg<ffi::Buffer<ffi::DataType::S32,1>>()
 #endif
         .Ret<ffi::Buffer<fp,5>>()));
