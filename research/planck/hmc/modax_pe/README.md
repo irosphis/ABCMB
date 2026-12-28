@@ -11,6 +11,10 @@ Planck scores, physical force tests and two clock implementations. See
 the [switch analysis](SWITCHES.md) for the event definitions and the
 discrete RSA controls.
 
+[Direct HMC](DIRECT.md) explains how to put BlackJAX and a fresh physical
+spectrum and Jacobian at each drift inside a compiled scan while leaving
+HyRex on CPU. It also describes the independent replay of SimAll decisions.
+
 ## What is shared
 
 1. The native ABCMB model supplies the species, thermal history, initial

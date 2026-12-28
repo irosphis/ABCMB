@@ -1,0 +1,165 @@
+"""Reconstruct every Verlet substep and BlackJAX acceptance test on CPU."""
+
+import argparse
+import json
+from hashlib import sha256
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from dynamics import coordinates, refresh
+from reference.cost import telemetry
+
+
+def trace(initial, blocks, dt, seed, physical):
+    """Use only stored forces and components, without rerunning the solver."""
+    q = initial["z"]
+    force = initial["force"]
+    parts = initial["parts"]
+    lp = parts.sum(-1) + initial["ld"]
+    np.testing.assert_allclose(lp, initial["value"], rtol=0.0, atol=1.0e-10)
+    key = jax.random.PRNGKey(seed)
+    errors = {}
+    accepts = changed = trials = 0
+    probabilities = []
+    max_delta = 0.0
+    decisions = jax.jit(jax.vmap(jax.random.bernoulli))
+
+    def check(label, actual, ref, tol=5.0e-10):
+        actual, ref = np.asarray(actual), np.asarray(ref)
+        if not np.isfinite(actual).all() or not np.isfinite(ref).all():
+            raise ArithmeticError(f"Nonfinite {label}")
+        err = float(np.max(abs(actual - ref)))
+        errors[label] = max(errors.get(label, 0.0), err)
+        np.testing.assert_allclose(actual, ref, atol=tol, rtol=1.0e-12, err_msg=label)
+
+    for record in blocks:
+        for i in range(len(record["p0"])):
+            key, keys, start = refresh(key, jnp.asarray(q), jnp.asarray(lp), jnp.asarray(force))
+            np.testing.assert_array_equal(keys, record["keys"][i])
+            p = np.asarray(start.momentum)
+            check("momentum", record["p0"][i], p)
+            y, g = q, force
+            for step in range(record["position"].shape[1]):
+                p = p + 0.5 * dt * g
+                y = y + dt * p
+                check("drift", record["position"][i, step], y)
+                x, ld = physical(y)
+                check("inputs", record["trial"][i, step], x)
+                check("log_jacobian", record["ld"][i, step], ld)
+                g = record["force"][i, step]
+                p = p + 0.5 * dt * g
+            check("kick", record["p1"][i], p)
+            raw = record["parts"][i, -1]
+            proposed = raw.sum(-1) + ld
+            ratio = proposed - lp + 0.5 * np.sum(np.asarray(start.momentum) ** 2 - p**2, axis=-1)
+            check("ratio", record["delta"][i], ratio)
+            prob = np.exp(np.minimum(0.0, ratio))
+            check("probability", record["prob"][i], prob)
+            take = np.asarray(decisions(keys, prob))
+            np.testing.assert_array_equal(take, record["accepted"][i])
+            other = ratio - raw[:, 2] + parts[:, 2]
+            alternate = np.asarray(decisions(keys, np.exp(np.minimum(0.0, other))))
+            changed += int(np.sum(take != alternate))
+            trials += len(take)
+            accepts += int(take.sum())
+            probabilities.extend(prob.tolist())
+            max_delta = max(max_delta, float(np.max(abs(ratio))))
+            q = np.where(take[:, None], y, q)
+            force = np.where(take[:, None], g, force)
+            parts = np.where(take[:, None], raw, parts)
+            lp = np.where(take, proposed, lp)
+            check("retained_position", record["z"][i], q)
+            check("retained_physical", record["x"][i], physical(q)[0])
+            check("retained_parts", record["retained"][i], parts)
+            check("retained_logp", record["logp"][i], lp)
+    if trials == 0:
+        raise ValueError("No completed decisions")
+    return dict(
+        decisions=trials,
+        acceptances=accepts,
+        mean_probability=float(np.mean(probabilities)),
+        changed_without_lowE=changed,
+        maximum_abs_log_ratio=max_delta,
+        errors=errors,
+    )
+
+
+def audit(folder, samples):
+    report = json.loads((folder / "summary.json").read_text())
+    if report["completed"] != report["block"] * report["blocks"] or "end" not in report:
+        raise ValueError("Incomplete direct benchmark")
+    names = report["names"]
+    spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
+    _, decode = coordinates(names, np.asarray(report["center"]), np.asarray(report["scales"]), spec)
+    with np.load(folder / "metric.npz", allow_pickle=False) as f:
+        shift, root = f["shift"], f["root"]
+
+    if sha256(np.ascontiguousarray(root).tobytes()).hexdigest() != report["metric_sha256"]:
+        raise ValueError("The preconditioner differs from the recorded metric")
+    if len(report["series"]) != report["blocks"]:
+        raise ValueError("Missing performance record")
+
+    @jax.jit
+    def physical(q):
+        return decode(q @ root.T + shift)[:2]
+
+    def blocks():
+        for i in range(report["blocks"]):
+            with np.load(folder / f"block_{i:04d}.npz", allow_pickle=False) as f:
+                data = dict(f)
+                if data["z"].shape != (report["block"], report["chains"], len(names)):
+                    raise ValueError("Unexpected scan length")
+                if data["c"].shape != (report["block"], report["steps"], report["chains"], 4, 2509):
+                    raise ValueError("Expected spectra at every actual drift")
+                if not all(np.isfinite(x).all() for x in data.values()):
+                    raise ArithmeticError("Invalid saved trajectory")
+                if data["accepted"].sum() != report["series"][i]["accept"]:
+                    raise ValueError("Recorded acceptance count differs from the scan")
+                yield data
+
+    with np.load(folder / "initial.npz", allow_pickle=False) as f:
+        result = trace(dict(f), blocks(), report["dt"], report["seed"], physical)
+    with (
+        np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,
+        np.load(folder / f"block_{report['blocks'] - 1:04d}.npz", allow_pickle=False) as last,
+    ):
+        np.testing.assert_equal(int(ckpt["block"]), report["blocks"] - 1)
+        key = jax.random.PRNGKey(report["seed"])
+        for _ in range(report["completed"]):
+            key = jax.random.split(key, 3)[0]
+        np.testing.assert_array_equal(ckpt["key"], key)
+        for target, field in (("z", "z"), ("value", "logp"), ("parts", "retained")):
+            np.testing.assert_array_equal(ckpt[target], last[field][-1])
+    clocks = report["series"]
+    t = np.array([a["first_s"] for a in clocks])
+    first, last = clocks[0]["start"], clocks[-1]["end"]
+    peak = samples[(samples[:, 0] >= first) & (samples[:, 0] <= last), 1]
+    result.update(
+        block_times_s=t.tolist(),
+        block_transitions=report["block"],
+        chains=report["chains"],
+        per_round_s=float(np.median(t[1:]) / report["block"]) if len(t) > 1 else None,
+        batch_drifts=report["completed"] * report["steps"],
+        jax_peak_so_far_MiB=(
+            max(a["peak_bytes"] for a in clocks) / 2**20
+            if all(a["peak_bytes"] is not None for a in clocks)
+            else None
+        ),
+        scan_board_sample_MiB=float(peak.max()) if len(peak) else None,
+    )
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("telemetry", type=Path)
+    parser.add_argument("output", type=Path)
+    a = parser.parse_args()
+    if jax.default_backend() != "cpu" or not jax.config.x64_enabled:
+        raise RuntimeError("Use an independent x64 CPU process")
+    result = audit(a.folder, telemetry(a.telemetry))
+    a.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    print(result)
