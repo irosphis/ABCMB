@@ -83,3 +83,80 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 python hmc/operator/regimes.py regimes.json
 python hmc/operator/check_rows.py rows.json
 ```
+
+## Assembling the late system directly from ABCMB
+
+[Single linear solve](late.json) · [Complete Kvaerno5 step](step.json) · [Step code](late_step.py)
+
+The full matrix need never exist when a whole stage has a known mask.
+Let $P$ select active rows and $E=P^T$ inject them into the full state.
+At a given stage the exact active operator is $B=P F(E)$, where the
+linear field acts on each column separately. For active increments $u$,
+
+$$
+P F(y_0+E u) = P F(y_0) + B u .
+$$
+
+After all three late switches, seven unit probes and one evaluation
+at the full initial state suffice per distinct implicit time.
+The intercept carries the effects of all frozen columns. For a
+Kvaerno5 stage the right-hand side is
+
+$$
+(I-\gamma h B_i) f_i =
+P F_i(y_0) + B_i h\sum_{j<i}a_{ij}f_j .
+$$
+
+We reuse the last pair of coincident nodes and return all seven
+full-width slope vectors for dense output. The [standalone solver](active.py)
+also handles arbitrary incoming right-hand sides, using the frozen
+portion of that right-hand side in its eighth probe.
+
+### CPU timing and limitations
+
+We used JAX 0.8.1 in FP64 on an AMD EPYC 9V74 host with a four-CPU
+quota. At $\ln a=-0.1$ both Planck backgrounds have all three switches
+active for the same 97 selected modes. The selection is frozen for
+this measurement. It covers 194 systems. The right-hand sides and input
+states were generated once from a standard Gaussian with seed 381.
+Four parameter directions differentiate the physical backgrounds and
+coefficients at fixed input states. This is a local algebra benchmark.
+It does not test trajectories initialized from primordial perturbations.
+
+| Operation | Control | Seven rows | Median warm ratio |
+|---|---:|---:|---:|
+| Construct and solve one stage matrix | 32.45 ms cyclic | 2.73 ms | 11.9 |
+| One Kvaerno5 step with four JVPs | 273.82 ms shared | 66.04 ms | 4.15 |
+
+Each median uses ten synchronized calls after the first call. The full
+step ranged from 0.213 to 0.540 s for the shared path and from 0.057
+to 0.124 s for the reduced one. The first calls took 42.04 s and
+65.56 s respectively. Compilation cost and CPU variability matter.
+The single-solve comparison to dense algebra had a maximum relative
+difference of 7.93e-16 for the primal and 2.43e-14 for its JVPs.
+
+For the full step the largest relative differences in the final state
+and its four JVPs were 8.29e-16 and 5.27e-15.
+The reduced solver evaluates the residual using the active matrix
+and intercept, and differentiates that formula directly. The shared
+control evaluates the physical field again and uses the implicit
+tangent rule. The controller errors therefore deserve a separate
+check. Their largest absolute difference was 1.62e-8, with a relative
+L2 difference of 2.49e-7. The largest per-system relative error in
+the estimate reached 0.592 and in its derivative reached 57.0 where
+the denominator was small. The impact on accepted step sizes remains
+open. We keep this path separate from production sampling.
+
+Only 16.03% of the accepted implicit stages in the census are in this
+regime. Even with uniform stage cost and free regrouping, accelerating
+only that fraction by 4.15 would imply a factor of about 1.14 for
+the stage work. That conditional estimate excludes rejected steps and
+gives no GPU prediction. Closing the large gap to DISCO requires
+addressing the earlier hierarchy as well.
+
+From `research/planck` with the CPU settings above, run
+
+```sh
+python hmc/operator/late.py late.json
+python hmc/operator/step_check.py step.json
+```
