@@ -11,7 +11,7 @@ from boltzmann import host_background, prepare, stages
 from common import fixture, measured, save, snapshot
 
 
-def run(out, profile, host):
+def run(out, profile, host, control_only):
     assert jax.default_backend() == "gpu" and jax.config.x64_enabled
     rows = fixture()
     batches = [jax.device_put(p[:, :6]) for p in rows]
@@ -38,6 +38,8 @@ def run(out, profile, host):
         data["batches"].append(timing)
         snapshot(out, data)
     save(out, "inputs", rows=rows, z_reion=np.asarray(redshifts))
+    if control_only:
+        return
     for mode in ("mixed", "fp32"):
         variant = eqx.tree_at(lambda obj: obj.PE.specs["linear_precision"], model, mode)
         _, (_, integrate, _) = stages(variant)
@@ -75,5 +77,6 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--host", action="store_true")
+    parser.add_argument("--control-only", action="store_true", help="Run the FP64 GPU baseline only")
     opts = parser.parse_args()
-    run(opts.out, opts.profile, opts.host)
+    run(opts.out, opts.profile, opts.host, opts.control_only)

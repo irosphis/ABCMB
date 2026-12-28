@@ -1,0 +1,309 @@
+{
+  "count": 542184,
+  "busy_s": 7.8991636879925435,
+  "span_s": 8.960577103000002,
+  "total_device_s": 7.899163687999975,
+  "under_5us": 249918,
+  "top": [
+    {
+      "name": "input_reduce_fusion_37",
+      "count": 54432,
+      "seconds": 1.2835634429999812
+    },
+    {
+      "name": "void batch_trsm_left_kernel<double, 64, 4, 3, false, false, true>(cublasTrsmBatchParams2<double>, double, double const*, int)",
+      "count": 3024,
+      "seconds": 1.0328915129999994
+    },
+    {
+      "name": "loop_add_subtract_fusion_19",
+      "count": 30240,
+      "seconds": 0.6790980069999955
+    },
+    {
+      "name": "input_reduce_fusion_4",
+      "count": 1512,
+      "seconds": 0.5590896830000002
+    },
+    {
+      "name": "loop_add_divide_multiply_subtract_fusion_28",
+      "count": 22680,
+      "seconds": 0.34077030099999683
+    },
+    {
+      "name": "loop_add_subtract_fusion_28",
+      "count": 13608,
+      "seconds": 0.31231987700000136
+    },
+    {
+      "name": "loop_add_divide_multiply_subtract_fusion_11",
+      "count": 16632,
+      "seconds": 0.21343457999999974
+    },
+    {
+      "name": "loop_concatenate_fusion_5",
+      "count": 22680,
+      "seconds": 0.19070590900000423
+    },
+    {
+      "name": "loop_select_fusion_5",
+      "count": 1512,
+      "seconds": 0.1723375099999999
+    },
+    {
+      "name": "loop_concatenate_fusion_23",
+      "count": 18144,
+      "seconds": 0.15919038999999913
+    },
+    {
+      "name": "input_subtract_transpose_fusion_4",
+      "count": 7560,
+      "seconds": 0.15816914800000015
+    },
+    {
+      "name": "loop_select_fusion_9",
+      "count": 1512,
+      "seconds": 0.15711695299999986
+    },
+    {
+      "name": "void batch_trsm_left_kernel<double, 64, 4, 3, false, false, false>(cublasTrsmBatchParams2<double>, double, double const*, int)",
+      "count": 3024,
+      "seconds": 0.15617249699999972
+    },
+    {
+      "name": "loop_add_divide_multiply_subtract_fusion_29",
+      "count": 4536,
+      "seconds": 0.13382921099999986
+    },
+    {
+      "name": "void getrf_kernelWarp<double, double, true>(cublasLuParams, double* const*)",
+      "count": 1512,
+      "seconds": 0.12508628700000007
+    },
+    {
+      "name": "void getrf_semiwarp<double, double, 4, 0, true>(int, double* const*, int, int*, int*, int)",
+      "count": 1512,
+      "seconds": 0.11544630600000012
+    },
+    {
+      "name": "loop_add_compare_divide_exponential_multiply_sqrt_fusion",
+      "count": 4536,
+      "seconds": 0.10838406000000017
+    },
+    {
+      "name": "input_transpose_fusion_33",
+      "count": 45360,
+      "seconds": 0.10734836199998952
+    },
+    {
+      "name": "loop_add_divide_multiply_subtract_fusion_34",
+      "count": 7560,
+      "seconds": 0.10628222099999987
+    },
+    {
+      "name": "loop_select_fusion_12",
+      "count": 1512,
+      "seconds": 0.09022665999999983
+    },
+    {
+      "name": "loop_multiply_fusion_19",
+      "count": 22680,
+      "seconds": 0.0848076960000065
+    },
+    {
+      "name": "loop_multiply_fusion_14",
+      "count": 24192,
+      "seconds": 0.08411204600000273
+    },
+    {
+      "name": "MemcpyD2D",
+      "count": 26996,
+      "seconds": 0.07420380700000091
+    },
+    {
+      "name": "input_add_divide_transpose_fusion",
+      "count": 1512,
+      "seconds": 0.07010328899999989
+    },
+    {
+      "name": "loop_gather_fusion_5",
+      "count": 3024,
+      "seconds": 0.06543324099999984
+    },
+    {
+      "name": "loop_multiply_fusion_9",
+      "count": 7560,
+      "seconds": 0.06424537800000013
+    },
+    {
+      "name": "loop_add_compare_divide_exponential_multiply_select_sqrt_fusion",
+      "count": 1512,
+      "seconds": 0.06324219700000001
+    },
+    {
+      "name": "loop_add_subtract_fusion_29",
+      "count": 1512,
+      "seconds": 0.05964440399999989
+    },
+    {
+      "name": "loop_add_divide_multiply_subtract_fusion",
+      "count": 1512,
+      "seconds": 0.047241242
+    },
+    {
+      "name": "loop_gather_fusion_4",
+      "count": 1512,
+      "seconds": 0.04493196500000002
+    },
+    {
+      "name": "loop_gather_fusion_2",
+      "count": 1512,
+      "seconds": 0.04405489000000005
+    },
+    {
+      "name": "loop_add_compare_divide_multiply_negate_subtract_fusion",
+      "count": 1512,
+      "seconds": 0.042029769999999876
+    },
+    {
+      "name": "loop_concatenate_fusion_10",
+      "count": 4536,
+      "seconds": 0.038262058000000265
+    },
+    {
+      "name": "loop_compare_divide_exponential_multiply_sqrt_fusion",
+      "count": 1512,
+      "seconds": 0.03706228000000002
+    },
+    {
+      "name": "loop_concatenate_gather_subtract_fusion",
+      "count": 1512,
+      "seconds": 0.03626153899999998
+    },
+    {
+      "name": "loop_clamp_divide_exponential_multiply_subtract_fusion",
+      "count": 1512,
+      "seconds": 0.03543633200000002
+    },
+    {
+      "name": "jax::cuda::(anonymous namespace)::LuPivotsToPermutationKernel(int const*, int*, long, int, int)",
+      "count": 3024,
+      "seconds": 0.03541700900000005
+    },
+    {
+      "name": "loop_add_gather_fusion",
+      "count": 1512,
+      "seconds": 0.035012448999999966
+    },
+    {
+      "name": "loop_compare_gather_fusion",
+      "count": 1512,
+      "seconds": 0.03368682299999996
+    },
+    {
+      "name": "loop_gather_subtract_fusion",
+      "count": 1512,
+      "seconds": 0.03289979200000001
+    },
+    {
+      "name": "loop_concatenate_fusion_1",
+      "count": 1512,
+      "seconds": 0.031031958999999998
+    },
+    {
+      "name": "loop_add_divide_multiply_slice_subtract_fusion",
+      "count": 1512,
+      "seconds": 0.03080895699999995
+    },
+    {
+      "name": "loop_multiply_fusion_3",
+      "count": 9072,
+      "seconds": 0.02919808999999966
+    },
+    {
+      "name": "loop_add_compare_divide_multiply_subtract_fusion",
+      "count": 1512,
+      "seconds": 0.026305772999999897
+    },
+    {
+      "name": "loop_compare_divide_multiply_fusion",
+      "count": 1512,
+      "seconds": 0.02608669399999996
+    },
+    {
+      "name": "loop_gather_fusion_3",
+      "count": 1512,
+      "seconds": 0.025787730999999925
+    },
+    {
+      "name": "loop_and_select_fusion",
+      "count": 1512,
+      "seconds": 0.020272857999999977
+    },
+    {
+      "name": "loop_transpose_fusion_4",
+      "count": 1512,
+      "seconds": 0.018831428999999986
+    },
+    {
+      "name": "loop_concatenate_fusion_3",
+      "count": 1512,
+      "seconds": 0.01724960799999997
+    },
+    {
+      "name": "loop_select_fusion_7",
+      "count": 1512,
+      "seconds": 0.016526236000000014
+    },
+    {
+      "name": "input_transpose_fusion_3",
+      "count": 1512,
+      "seconds": 0.016518327999999975
+    },
+    {
+      "name": "loop_concatenate_fusion_2",
+      "count": 1512,
+      "seconds": 0.016018159000000018
+    },
+    {
+      "name": "input_reduce_fusion_41",
+      "count": 1512,
+      "seconds": 0.015512390000000003
+    },
+    {
+      "name": "stream_executor::cuda::(anonymous namespace)::MakeBatchPointers(char*, unsigned long, unsigned long, void**)",
+      "count": 12096,
+      "seconds": 0.014150777999998995
+    },
+    {
+      "name": "loop_divide_fusion_5",
+      "count": 6048,
+      "seconds": 0.013925454999999793
+    },
+    {
+      "name": "loop_divide_fusion_1",
+      "count": 6048,
+      "seconds": 0.013696330000000029
+    },
+    {
+      "name": "loop_concatenate_fusion_4",
+      "count": 1512,
+      "seconds": 0.01352594200000003
+    },
+    {
+      "name": "loop_concatenate_fusion",
+      "count": 1512,
+      "seconds": 0.013192037000000018
+    },
+    {
+      "name": "input_reduce_fusion_2",
+      "count": 4894,
+      "seconds": 0.012774052000000253
+    },
+    {
+      "name": "loop_multiply_fusion_1",
+      "count": 1512,
+      "seconds": 0.012452990000000013
+    }
+  ]
+}

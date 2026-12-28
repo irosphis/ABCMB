@@ -4,4 +4,4 @@ modax-solvers==0.9.0
 numba-enzyme-cuda==0.5.0
 numba==0.61.2
 numpy==2.2.6
-jax[cuda12]==0.10.2
+jax[cuda13]==0.10.2
