@@ -131,7 +131,8 @@ def source(tab):
     return SOURCE.replace("@LOWER@", values(lower)).replace("@ERROR@", values(tab.b_error))
 
 
-def benchmark(coeff, initial, dt, tab):
+def benchmark(coeff, initial, dt, tab, controls):
+    import jax
     import cupy as cp
 
     # DLPack shares immutable JAX input buffers. All writes use CuPy output.
@@ -142,14 +143,14 @@ def benchmark(coeff, initial, dt, tab):
     kernel = cp.RawKernel(source(tab), "advance", options=("--std=c++17",))
     dest = cp.empty((steps, batch, 9, 103), dtype=cp.float64)
     stream = cp.cuda.get_current_stream()
-    args = (c, y, dest, np.float64(dt), np.float64(dt * tab.a_diagonal[1]))
+    args = (y, dest, np.float64(dt), np.float64(dt * tab.a_diagonal[1]))
 
-    def execute(split):
+    def execute(split, data=c):
         stream.synchronize()
         start = time.perf_counter()
         stride = 1 if split else steps
         for first in range(0, steps, stride):
-            kernel((batch,), (128,), args + (np.int32(first), np.int32(stride)))
+            kernel((batch,), (128,), (data, *args, np.int32(first), np.int32(stride)))
         stream.synchronize()
         return time.perf_counter()-start
 
@@ -157,13 +158,47 @@ def benchmark(coeff, initial, dt, tab):
     reference = dest.copy()
     split_first = execute(True)
     if not bool(cp.array_equal(reference, dest)):
-        raise ArithmeticError("One-block and split CUDA replay disagree")
-    samples = {"fused": [], "split": []}
+        raise ArithmeticError("One-launch and split CUDA replay disagree")
+
+    def pipeline():
+        # Regenerate the physical coefficients and factors every time.
+        data, invalid = jax.block_until_ready(controls["prepare"]())
+        if np.any(invalid):
+            raise ArithmeticError("Invalid trajectory input")
+        execute(False, cp.from_dlpack(data))
+
+    def control(key):
+        start = time.perf_counter()
+        if key == "pipeline":
+            pipeline()
+        else:
+            jax.block_until_ready(controls[key]())
+        return time.perf_counter()-start
+
+    # Keep the card busy before collecting samples. Interleave both CUDA
+    # calls with the JAX methods, reversing order after each repetition.
+    start = time.perf_counter()
+    warm_pairs = 0
+    while time.perf_counter() - start < 2.:
+        execute(False)
+        execute(True)
+        warm_pairs += 1
+    pipeline()
+    if not bool(cp.array_equal(reference, dest)):
+        raise ArithmeticError("Regenerating the input changed the CUDA result")
+    names = (*controls, "pipeline")
+    samples = {key: [] for key in (*names, "fused", "split")}
     for i in range(12):
+        if i % 2 == 0:
+            for key in names:
+                samples[key].append(control(key))
         for split in ((False, True) if i % 2 else (True, False)):
             samples["split" if split else "fused"].append(execute(split))
+        if i % 2:
+            for key in reversed(names):
+                samples[key].append(control(key))
     report = dict(cupy=cp.__version__, first_s=first, split_first_s=split_first, warm_s=samples,
-                  median_s={k: float(np.median(v)) for k, v in samples.items()},
+                  warmup_pairs=warm_pairs, median_s={k: float(np.median(v)) for k, v in samples.items()},
                   registers=kernel.num_regs, local_bytes=kernel.local_size_bytes,
                   shared_bytes=kernel.shared_size_bytes)
     return cp.asnumpy(dest), report

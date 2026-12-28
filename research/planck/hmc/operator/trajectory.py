@@ -12,7 +12,6 @@ import jax.numpy as jnp
 import numpy as np
 
 from abcmb.utils.fixediter_kvaerno5 import FixedIterKvaerno5
-from boltzmann import prepare, stages
 from research.planck.hmc.operator.feedback import assemble, layout, reduce_columns
 from research.planck.hmc.operator.feedback_step import factor
 
@@ -33,18 +32,27 @@ def initial(pe, bg, p, k):
     return jax.jit(jax.vmap(wave, in_axes=(None, 0, 0)))(k, bg, p)
 
 
-def operators(pe, count):
+def pack(a, data):
+    """Arrange one early operator and its factors for the two replay backends."""
+    weights = [v for pair in data.sweeps for v in pair]
+    packed = jnp.concatenate((jnp.stack([a.lower, a.diagonal, a.upper]), a.response.T,
+                              a.channels, jnp.stack(weights), data.inverse_diagonal[None],
+                              data.response.T))
+    assert packed.shape == (26, SIZE)
+    return packed
+
+
+def operators(pe, count, *, fields_only=False):
     indices = layout(pe)
     nodes = jnp.asarray([0., *TAB.c[:5]])
 
     def node(t, q, bg, params, switch):
         a = assemble(pe, t, q, switch, bg, params)
-        data = factor(a, SCALE, indices)
-        weights = [v for pair in data.sweeps for v in pair]
-        packed = jnp.concatenate((jnp.stack([a.lower, a.diagonal, a.upper]), a.response.T,
-                                  a.channels, jnp.stack(weights), data.inverse_diagonal[None],
-                                  data.response.T))
-        assert packed.shape == (26, SIZE)
+        if fields_only:
+            packed = jnp.concatenate((jnp.stack([a.lower, a.diagonal, a.upper]), a.response.T,
+                                      a.channels))
+        else:
+            packed = pack(a, factor(a, SCALE, indices))
         # The time window precedes all switches. Do not discard C silently.
         invalid = (jnp.any(a.frozen != 0.) | (t > switch) |
                    (q * bg.tau(t) >= min(pe.specs["ufa_ktau_trigger"], pe.specs["3efa_ktau_trigger"])))
@@ -61,7 +69,7 @@ def operators(pe, count):
     def build(t0, k, bg, params, cuts):
         def step(i):
             packed, invalid = batch(t0 + STEP*i, k, bg, params, cuts)
-            return packed.reshape(-1, 6, 26, SIZE), jnp.any(invalid) | ~jnp.all(jnp.isfinite(packed))
+            return packed.reshape(-1, 6, 11 if fields_only else 26, SIZE), jnp.any(invalid) | ~jnp.all(jnp.isfinite(packed))
         return jax.lax.map(step, jnp.arange(count))
     return build
 
@@ -145,6 +153,8 @@ def compare(candidate, reference):
 
 
 def run(out, count, width):
+    from boltzmann import prepare, stages
+
     if count < 1 or not 0 < width <= 200:
         raise ValueError("Select a positive count and between one and 200 modes")
     out.mkdir(parents=True, exist_ok=True)
@@ -168,7 +178,8 @@ def run(out, count, width):
     args = t0, k, bg, params, cuts
     gpu = jax.default_backend() == "gpu"
     repeats = 5 if gpu else 1
-    (coeff, invalid), timing = evaluate(operators(pe, count), args, repeats)
+    build = operators(pe, count)
+    (coeff, invalid), timing = evaluate(build, args, repeats)
     if np.any(invalid):
         raise ArithmeticError("Nonfinite coefficients or an approximation switch inside the segment")
     report["coefficient_MiB"] = coeff.nbytes/2**20
@@ -177,16 +188,23 @@ def run(out, count, width):
     result, timing = evaluate(replay, inputs, repeats)
     record("jax_replay", timing)
     result = np.asarray(result)
-    if gpu:
-        from trajectory_cuda import benchmark
-        fused, timing = benchmark(coeff, inputs[1], STEP, TAB)
-        record("cuda", timing)
-        record("cuda_vs_jax", compare(fused, result))
-    expected, timing = evaluate(native(pe, count), (*args, y), repeats)
+    original = native(pe, count)
+    expected, timing = evaluate(original, (*args, y), repeats)
     record("native", timing)
     expected = np.asarray(expected)
     record("jax_vs_native", compare(result, expected))
     if gpu:
+        from research.planck.hmc.operator.trajectory_cuda import benchmark
+        fields = operators(pe, count, fields_only=True)
+        (_, bad), timing = evaluate(fields, args, 1)
+        if np.any(bad):
+            raise ArithmeticError("Invalid unscaled source coefficients")
+        record("fields_only", timing)
+        controls = dict(native=lambda: original(*args, y), jax=lambda: replay(*inputs),
+                        prepare=lambda: build(*args), fields=lambda: fields(*args))
+        fused, timing = benchmark(coeff, inputs[1], STEP, TAB, controls)
+        record("cuda", timing)
+        record("cuda_vs_jax", compare(fused, result))
         record("cuda_vs_native", compare(fused, expected))
         record("peak_jax_MiB", jax.devices()[0].memory_stats()["peak_bytes_in_use"]/2**20)
     np.savez(out / "last.npz", t0=np.asarray(t0), k=np.asarray(k), initial=np.asarray(y),
