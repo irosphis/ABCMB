@@ -73,7 +73,7 @@ def advance(x, implicit, rolled=True, precision="fp64"):
 
 @pytest.mark.parametrize(
     "mode, rolled", [(True, False), (True, True), ("packed", False), ("banded", True),
-                     ("joint", False), ("cyclic", False), ("shared", False)]
+                     ("joint", False), ("cyclic", False), ("shared", False), ("colored", False)]
 )
 def test_implicit_tangents_all_inputs(mode, rolled):
     def paired(x):
@@ -140,8 +140,9 @@ def test_grouped_schur_batched_directions(packed):
     np.testing.assert_allclose(got, want.transpose(0, 2, 1), atol=2e-12, rtol=1e-11)
 
 
-def test_grouping_rejects_nonlocal_tail_entry():
-    solver = FixedIterKvaerno5(structure=(), schur_tails=TAILS, implicit_jvp="packed")
+@pytest.mark.parametrize("mode", ["packed", "colored"])
+def test_grouping_rejects_nonlocal_tail_entry(mode):
+    solver = FixedIterKvaerno5(structure=(), schur_tails=TAILS, implicit_jvp=mode)
     A = -jnp.eye(N).at[2, 4].set(0.2)
     term = diffrax.ODETerm(lambda t, y, args: A @ y)
     y = jnp.ones(N)

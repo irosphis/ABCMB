@@ -108,13 +108,13 @@ class PerturbationEvolver(eqx.Module):
         precision = specs.get("linear_precision", "fp64")
         if precision not in ("fp64", "mixed", "fp32"):
             raise ValueError("Expected linear_precision='fp64', 'mixed' or 'fp32'")
-        if precision != "fp64" and specs.get("implicit_jvp") == "shared":
+        if precision != "fp64" and specs.get("implicit_jvp") in ("shared", "colored"):
             raise ValueError("Shared implicit stages require FP64 linear solves")
         if precision != "fp64":
             if not compact or specs.get("implicit_jvp") in ("banded", "packed"):
                 raise ValueError("Reduced linear precision requires Schur solves without banded or packed JVP")
-        if specs.get('implicit_jvp', False) not in (False, True, "banded", "packed", "joint", "cyclic", "shared"):
-            raise ValueError("Expected implicit_jvp=False, True, 'banded', 'packed', 'joint', 'cyclic' or 'shared'")
+        if specs.get('implicit_jvp', False) not in (False, True, "banded", "packed", "joint", "cyclic", "shared", "colored"):
+            raise ValueError("Expected implicit_jvp=False, True, 'banded', 'packed', 'joint', 'cyclic', 'shared' or 'colored'")
         if specs.get('implicit_jvp', False) and not compact:
             raise ValueError('implicit_jvp requires hierarchy_schur=True')
         if compact and (mode != 'chord' or compressed):
@@ -707,7 +707,7 @@ class PerturbationEvolver(eqx.Module):
             "or use PE_solver='kvaerno5'.")
         if self.schur_tails and np.any(pattern & hierarchy_dropped(len(pattern), self.schur_tails)):
             raise ValueError('Unexpected coupling between the core and multipole tails.')
-        if self.jac_tails or self.specs.get("implicit_jvp") in ("banded", "packed", "cyclic"):
+        if self.jac_tails or self.specs.get("implicit_jvp") in ("banded", "packed", "cyclic", "colored"):
             colors, allowed = coloring(len(pattern), self.jac_tails or self.schur_tails)
             if np.any(pattern & ~allowed) or np.any(allowed @ np.eye(colors.max()+1)[colors] > 1):
                 raise ValueError('Invalid coupling pattern for grouped JVP')

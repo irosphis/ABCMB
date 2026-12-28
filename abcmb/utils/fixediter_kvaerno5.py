@@ -305,18 +305,37 @@ def hierarchy_apply(factors, rhs, tails):
     return jnp.concatenate((x, y.reshape(-1).astype(x.dtype)))[pos].astype(rhs.dtype)
 
 
-def banded_factor(fun, y, scale, tails, packed):
-    """Assemble only the Schur core, ports and three diagonals of each tail."""
+def banded_factor(fun, y, scale, tails, packed, *, checked_cyclic=False):
+    """Assemble only the Schur core, ports and three diagonals of each tail.
+
+    The checked cyclic path also returns a scaled consistency defect.
+    It is used for the linear scalar hierarchy after structural probing.
+    """
     n = y.size
     core, block, valid, ports, _ = hierarchy_layout(n, tails)
-    colors, _ = coloring(n, tails)
+    colors, allowed = coloring(n, tails)
     seeds = np.eye(colors.max() + 1)[colors].T
+    if checked_cyclic:
+        if not packed:
+            raise ValueError("Cyclic factors require the packed representation")
+        # A separate probe catches incompatible couplings without restoring
+        # the full matrix. It is a diagnostic, not a proof of sparsity.
+        witness = np.cos(1. + np.arange(n) * np.sqrt(2.))
+        allowed &= ~hierarchy_dropped(n, tails)
+        weights = (allowed * witness[None]) @ seeds.T
+        seeds = np.concatenate((seeds, witness[None]))
     directions = jax.lax.optimization_barrier(jnp.asarray(seeds, y.dtype))
 
     def push(direction):
         return jax.jvp(fun, (y,), (direction,))[1]
 
     cols = -scale * jax.vmap(push, out_axes=1)(directions)
+    if checked_cyclic:
+        cols, observed = cols[:, :-1], cols[:, -1]
+        terms = cols * jnp.asarray(weights, dtype=cols.dtype)
+        residual = jnp.abs(observed - terms.sum(axis=1))
+        defect = jnp.max(residual / (1. + jnp.abs(terms).sum(axis=1)))
+        defect = jnp.where(jnp.isfinite(defect), defect, jnp.inf)
     first = block[:, 0]
     u = cols[core[ports], colors[first]]
     v = cols[first, ports]
@@ -332,7 +351,7 @@ def banded_factor(fun, y, scale, tails, packed):
         tri = jnp.where(k[:, None] == k[None, :], center[:, :, None], 0.)
         tri += jnp.where(k[:, None] == k[None, :] + 1, diags[0][:, :, None], 0.)
         tri += jnp.where(k[:, None] + 1 == k[None, :], diags[2][:, :, None], 0.)
-        Ti = jnp.linalg.inv(tri)
+        Ti = cyclic_inverse(tri) if checked_cyclic else jnp.linalg.inv(tri)
         W = Ti[:, :, 0] * v[:, None]
         S = jnp.eye(core.size, dtype=y.dtype) + cols[core, :core.size]
         S = S.at[ports, ports].add(-u * W[:, 0])
@@ -340,7 +359,8 @@ def banded_factor(fun, y, scale, tails, packed):
         Z = Ti[:, 0, :] * u[:, None]
         AZ = (A[:, ports, None] * Z[None, :, :]).reshape(core.size, -1)
         pos = hierarchy_layout(n, tails)[-1]
-        return jnp.concatenate((A, -AZ), axis=1)[:, pos], Ti, W
+        factors = jnp.concatenate((A, -AZ), axis=1)[:, pos], Ti, W
+        return (factors, defect) if checked_cyclic else factors
     V = jnp.zeros_like(center).at[:, 0].set(v)
     W = jax.lax.linalg.tridiagonal_solve(*diags, V[..., None])[..., 0]
     S = jnp.eye(core.size, dtype=y.dtype) + cols[core, :core.size]
@@ -389,7 +409,7 @@ def _implicit_slopes_jvp(primals, tangents, *, tails, mode, precision):
     # For the supported linear scalar hierarchy F(t,y)=A(t)y. The first
     # factor is already available. Nodes 5 and 6 coincide, so just four
     # more factorizations are needed, independent of the direction count.
-    if mode in ("joint", "shared"):
+    if mode in ("joint", "shared", "colored"):
         first, extra = first
     elif mode in ("banded", "packed"):
         def factor(t):
@@ -522,7 +542,21 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             minv = inverses[0]
         else:
             minv = None
-        if self.implicit_jvp in ("joint", "shared"):
+        if self.implicit_jvp == "colored":
+            # Five distinct nodes, 25 individual core columns and three
+            # tail colors in the standard hierarchy. The extra direction
+            # checks the assumed sparsity for each node at runtime.
+            if self.linear_precision != "fp64":
+                raise ValueError("Colored shared stages require FP64")
+            def grouped(t):
+                return banded_factor(lambda y: vf(t, y, args), jnp.zeros_like(y0),
+                                     gdt, self.schur_tails, True, checked_cyclic=True)
+
+            factors, defects = jax.vmap(grouped)(ts[1:6])
+            solver_state = jax.lax.stop_gradient(jnp.maximum(solver_state, jnp.max(defects)))
+            minv = jax.tree.map(lambda a: a[0], factors)
+            extra = jax.tree.map(lambda a: a[1:], factors)
+        elif self.implicit_jvp in ("joint", "shared"):
             # The linear scalar hierarchy has a state-independent Jacobian.
             # Nodes 5 and 6 coincide. Batch all five distinct matrices before
             # the first chord iteration, then reuse them in the tangent rule.
@@ -547,7 +581,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
         conv = 0.0
         for i in range(1, len(tab.c) + 1):
             ypart = y0 + dt * sum(a * fj for a, fj in zip(tab.a_lower[i - 1], f))
-            if self.implicit_jvp == "shared":
+            if self.implicit_jvp in ("shared", "colored"):
                 # For a linear scalar hierarchy the same stage factors solve
                 # both (I - gdt A_i) f_i = F_i(ypart) and the tangent equations.
                 # Correct the residual with the original physical RHS and
@@ -616,7 +650,7 @@ class FixedIterKvaerno5(diffrax.AbstractSolver):
             conv = conv + jnp.abs(gdt * dfi)
             f.append(fi)
         if self.implicit_jvp:
-            factors = (minv, extra) if self.implicit_jvp in ("joint", "shared") else minv
+            factors = (minv, extra) if self.implicit_jvp in ("joint", "shared", "colored") else minv
             f = _implicit_slopes(*inputs, tuple(f), factors, tails=self.schur_tails,
                                  mode=self.implicit_jvp, precision=self.linear_precision)
             _, _, dt, y0, _ = inputs
