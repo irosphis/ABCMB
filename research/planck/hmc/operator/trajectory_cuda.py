@@ -1,0 +1,169 @@
+"""Optional FP64 CUDA replay. One block advances a complete 103-component mode."""
+
+import time
+
+import numpy as np
+
+# Each active lane owns one row. Inactive lanes participate in all warp
+# reductions and block barriers. The shared buffers are reused only after
+# all readers have completed. No CUDA dependency is needed for CPU runs.
+SOURCE = r"""
+constexpr int N = 103;
+constexpr int WIDTH = 128;
+__constant__ double LOWER[36] = { @LOWER@ };
+__constant__ double ERROR[7] = { @ERROR@ };
+
+__device__ __forceinline__ double entry(const double* a, int row, int i) {
+    return i < N ? a[row*N+i] : 0.;
+}
+
+__device__ __forceinline__ double coupled(
+    const double* a, double x, int offset, double* scratch
+) {
+    const int i = threadIdx.x;
+    #pragma unroll
+    for (int c = 0; c < 4; ++c) {
+        double v = entry(a, 7+c, i)*x;
+        #pragma unroll
+        for (int stride = 16; stride; stride >>= 1)
+            v += __shfl_down_sync(0xffffffff, v, stride);
+        if ((i & 31) == 0) scratch[4*c+(i >> 5)] = v;
+    }
+    __syncthreads();
+    double y = 0.;
+    #pragma unroll
+    for (int c = 0; c < 4; ++c) {
+        const double* p = scratch+4*c;
+        y += entry(a, offset+c, i)*((p[0]+p[1])+(p[2]+p[3]));
+    }
+    __syncthreads();
+    return y;
+}
+
+__device__ __forceinline__ double field(
+    const double* a, double x, double* state, double* scratch
+) {
+    const int i = threadIdx.x;
+    state[i] = x;
+    __syncthreads();
+    double result = entry(a, 1, i)*x;
+    if (i > 0 && i < N) result += entry(a, 0, i)*state[i-1];
+    if (i+1 < N) result += entry(a, 2, i)*state[i+1];
+    return result + coupled(a, x, 3, scratch);
+}
+
+__device__ __forceinline__ double inverse(
+    const double* a, double x, double* state, double* scratch
+) {
+    const int i = threadIdx.x;
+    #pragma unroll
+    for (int level = 0; level < 5; ++level) {
+        const int stride = 1 << level;
+        state[i] = x;
+        __syncthreads();
+        if (i >= stride && i < N) x += entry(a, 11+2*level, i)*state[i-stride];
+        if (i+stride < N) x += entry(a, 12+2*level, i)*state[i+stride];
+        __syncthreads();
+    }
+    x *= entry(a, 21, i);
+    return x + coupled(a, x, 22, scratch);
+}
+
+extern "C" __global__ void advance(
+    const double* __restrict__ coeff, const double* __restrict__ initial,
+    double* __restrict__ output, double dt, double scale, int first, int count
+) {
+    __shared__ double state[WIDTH];
+    __shared__ double scratch[16];
+    const int i = threadIdx.x;
+    const int b = blockIdx.x;
+    const int batch = gridDim.x;
+    const double* start = first == 0 ? initial + b*N
+        : output + ((first-1)*batch+b)*9*N;
+    double y = i < N ? start[i] : 0.;
+    for (int step = first; step < first+count; ++step) {
+        const int index = step*batch+b;
+        const double* table = coeff + index*6*26*N;
+        double* dest = output + index*9*N;
+        double f[7];
+        f[0] = field(table, y, state, scratch);
+        double base = y;
+        double penalty = 0.;
+        #pragma unroll
+        for (int s = 0; s < 6; ++s) {
+            const double* a = table + (s < 5 ? s+1 : 5)*26*N;
+            double transport = 0.;
+            #pragma unroll
+            for (int j = 0; j < 6; ++j)
+                if (j <= s) transport += LOWER[6*s+j]*f[j];
+            base = y + dt*transport;
+            double rhs = field(a, base, state, scratch);
+            double u = inverse(a, rhs, state, scratch);
+            double residual = u - field(a, base+scale*u, state, scratch);
+            double update = inverse(a, residual, state, scratch);
+            f[s+1] = u-update;
+            penalty += fabs(scale*update);
+        }
+        y = base + scale*f[6];
+        double error = 0.;
+        #pragma unroll
+        for (int j = 0; j < 7; ++j) {
+            error += ERROR[j]*f[j];
+            if (i < N) dest[(2+j)*N+i] = dt*f[j];
+        }
+        if (i < N) {
+            dest[i] = y;
+            dest[N+i] = fabs(dt*error)+100.*penalty;
+        }
+    }
+}
+"""
+
+
+def source(tab):
+    lower = np.zeros((6, 6))
+    for i, row in enumerate(tab.a_lower):
+        lower[i, :i+1] = row
+
+    def values(a):
+        return ", ".join(format(float(x), ".17g") for x in a.ravel())
+
+    return SOURCE.replace("@LOWER@", values(lower)).replace("@ERROR@", values(tab.b_error))
+
+
+def benchmark(coeff, initial, dt, tab):
+    import cupy as cp
+
+    # DLPack shares immutable JAX input buffers. All writes use CuPy output.
+    c, y = cp.from_dlpack(coeff), cp.from_dlpack(initial)
+    steps, batch = c.shape[:2]
+    assert c.shape == (steps, batch, 6, 26, 103) and y.shape == (batch, 103)
+    assert c.dtype == y.dtype == cp.float64 and c.flags.c_contiguous and y.flags.c_contiguous
+    kernel = cp.RawKernel(source(tab), "advance", options=("--std=c++17",))
+    dest = cp.empty((steps, batch, 9, 103), dtype=cp.float64)
+    stream = cp.cuda.get_current_stream()
+    args = (c, y, dest, np.float64(dt), np.float64(dt * tab.a_diagonal[1]))
+
+    def execute(split):
+        stream.synchronize()
+        start = time.perf_counter()
+        stride = 1 if split else steps
+        for first in range(0, steps, stride):
+            kernel((batch,), (128,), args + (np.int32(first), np.int32(stride)))
+        stream.synchronize()
+        return time.perf_counter()-start
+
+    first = execute(False)
+    reference = dest.copy()
+    split_first = execute(True)
+    if not bool(cp.array_equal(reference, dest)):
+        raise ArithmeticError("One-block and split CUDA replay disagree")
+    samples = {"fused": [], "split": []}
+    for i in range(12):
+        for split in ((False, True) if i % 2 else (True, False)):
+            samples["split" if split else "fused"].append(execute(split))
+    report = dict(cupy=cp.__version__, first_s=first, split_first_s=split_first, warm_s=samples,
+                  median_s={k: float(np.median(v)) for k, v in samples.items()},
+                  registers=kernel.num_regs, local_bytes=kernel.local_size_bytes,
+                  shared_bytes=kernel.shared_size_bytes)
+    return cp.asnumpy(dest), report
