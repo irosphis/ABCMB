@@ -104,7 +104,11 @@ extern "C" __global__ void radial(
         const double x = k*distances[at];
 #if LOCAL_DEGREE
         if (x < low) break;  // This path requires decreasing distances.
+#if PAIR_WIDTH
+        const Radial r = x >= high && x < PAIR_LIMIT
+#else
         const Radial r = x >= high && x <= .5*(LOCAL_KNOTS-1)
+#endif
                        ? local_values<LocalReal, LOCAL_DEGREE>(x,spec,nodes)
                        : values(x,spec,table,size);
 #else

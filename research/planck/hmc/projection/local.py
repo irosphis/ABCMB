@@ -5,13 +5,13 @@ import numpy as np
 KNOTS = 2*8192+1
 
 
-def debye(ell, x):
+def debye(ell, x, *, pi=np.pi):
     """Use the same oscillatory expansion as the native FP64 kernel."""
     nu = ell+.5
     s = np.sqrt(x*x-nu**2)
     c = nu/s
     q = c*c
-    phase = s-nu*(np.pi/2.)+nu*np.arcsin(nu/x)-np.pi/4.
+    phase = s-nu*(pi/2.)+nu*np.arcsin(nu/x)-pi/4.
     even = 1.-q*(81.+q*(462.+385.*q))/1152./nu**2
     odd = (c*(3.+5.*q)/24./nu
            -c*q*(30375.+q*(369603.+q*(765765.+425425.*q)))/414720./nu**3)
@@ -20,6 +20,10 @@ def debye(ell, x):
 
 def initial_values(specs, precision):
     """Compute (u, u') for u=x*j_l(x) once. All node positions are exact."""
+    if precision == "paired64":
+        from .debye_pair import coefficients
+
+        return coefficients(specs)
     if precision not in ("float32", "float64"):
         raise ValueError("Use float32 or float64 for the local radial solution")
     ell = np.asarray(specs, dtype=np.float64)[:, :1]

@@ -244,6 +244,22 @@ def run(args):
                 prior,
                 secant,
             )
+
+        def optical_inputs(y):
+            physical, background = on_device(prepare(y))
+            h, stats, _ = jax.block_until_ready(integrate(*physical))
+            if not bool(jnp.all((stats[..., 0] == 0) & (stats[..., 3] == 500))):
+                raise ArithmeticError("Incomplete histories in optical comparison")
+            return h, physical[-1], background, static, jax.device_put(y, device)
+
+        if dual and args.paired_debye and args.precision == "double":
+            from . import tail_work
+
+            log.setdefault("pipeline_end", time.time())
+            snapshot(args.out, log)
+            full = tail_work.build(ss, decode, solver.table, static[1][1], device)
+            tail_work.compare(args.out, log, x, recorded, optical_inputs, full, target, secant)
+
         if dual and args.optical_work and args.precision == "single":
             from projection import adjoint_sky
 
@@ -252,13 +268,6 @@ def run(args):
             log.setdefault("pipeline_end", time.time())
             project = adjoint_sky.build(ss, log["blocks"], schedule, native_low, force)
             fused = pipeline.projection(decode, project, args.width)
-
-            def optical_inputs(y):
-                physical, background = on_device(prepare(y))
-                h, stats, _ = jax.block_until_ready(integrate(*physical))
-                if not bool(jnp.all((stats[..., 0] == 0) & (stats[..., 3] == 500))):
-                    raise ArithmeticError("Incomplete histories in optical comparison")
-                return h, physical[-1], background, static, jax.device_put(y, device)
 
             @jax.jit
             def columns(history, times, bg, fixed, y):
@@ -332,5 +341,10 @@ if __name__ == "__main__":
         "--dynamics",
         action="store_true",
         help="Apply delayed optical-depth propagation and profile tangent elision and radiation time",
+    )
+    p.add_argument(
+        "--paired-debye",
+        action="store_true",
+        help="Check full-angle FP64 projection with the paired Debye table",
     )
     run(p.parse_args())

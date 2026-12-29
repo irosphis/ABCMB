@@ -15,8 +15,8 @@ class Projection:
     def __post_init__(self):
         if self.support != "full" and self.support not in BANDS:
             raise ValueError("Unknown radial support")
-        if self.radial not in (None, "float64", "float32") or self.angular not in ("float64", "float32"):
-            raise ValueError("Use float64 or float32 for each selected operator")
+        if self.radial not in (None, "float64", "float32", "paired64") or self.angular not in ("float64", "float32"):
+            raise ValueError("Unknown projection precision or radial method")
         if self.fraction is None and self.angular != "float64":
             raise ValueError("Single precision requires the angular correction")
         if self.fraction is not None and not 0. < self.fraction <= 1.:
@@ -30,8 +30,8 @@ class Projection:
 
     @staticmethod
     def arguments(parser):
-        parser.add_argument("--local-radial", choices=("float64", "float32"),
-                            help="Integrate the oscillatory Bessel tail from nearby half-integers")
+        parser.add_argument("--local-radial", choices=("float64", "float32", "paired64"),
+                            help="Evaluate the high-x tail with a local ODE or paired FP64 Debye tables")
         parser.add_argument("--radial-support", choices=("full", *BANDS), default="full",
                             help="Optional high-k band and smooth late-time source cutoff")
         parser.add_argument("--angle-fraction", type=float,

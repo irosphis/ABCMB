@@ -21,13 +21,13 @@ def checked(history, stats, project, args, samples):
     return jnp.where(valid[:, None, None], c, jnp.nan), jac
 
 
-def moving(ss, decode, dual, *, factored=False):
+def moving(ss, decode, dual, *, factored=False, radial=None):
     """Keep the moving native grid and the complete FP64 endpoint."""
     from projection import channels, lens_map
     from projection.radial import projector
 
     kwargs = dict(source=channels.source(ss), lensing=lens_map.from_nodes) if factored else {}
-    call = projector(ss, dual, "float32" if dual else None, "full", **kwargs)
+    call = projector(ss, dual, radial, "full", **kwargs)
 
     def project(table, z, dz, dp, pt, dpt, angular, _):
         return call(table, z, dz, dp, pt, dpt, angular)
@@ -102,7 +102,7 @@ def build(solver, example, args, log):
         log.update(schedule=asdict(schedule), blocks_radial=tiles, radial_width=args.width)
     else:
         linear = args.projection == "linear"
-        optics = moving(ss, decode, True, factored=linear)
+        optics = moving(ss, decode, True, factored=linear, radial=mixed.radial)
         samples = jax.device_put(initial_values(solver.table[0], mixed.radial), solver.gpu)
         ref_arrays = (
             (*solver.table, samples),

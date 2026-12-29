@@ -18,6 +18,10 @@ if [[ ${11:-} == dynamics ]]; then
     extra+=(--dynamics)
     budget=9000
 fi
+if [[ ${12:-} == paired ]]; then
+    extra+=(--paired-debye)
+    budget=9000
+fi
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

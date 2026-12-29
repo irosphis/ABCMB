@@ -276,6 +276,13 @@ def report(out, baseline, mode):
                     np.testing.assert_array_equal(saved.sum((0, 1)), arm["skipped_per_phase"])
                     if not all(arm["same_as_early"].values()):
                         raise ArithmeticError("Eliding exact zeros changed the output")
+    if "tail_work" in d:
+        from .tail_work import summarize as tail_summary
+
+        result = ans["tail_work"] = tail_summary(folder, d)
+        p = d["tail_work"]
+        samples = trace[(trace[:, 0] >= p["start"]) & (trace[:, 0] <= p["end"])]
+        result["peak_board_MiB"] = float(samples[:, 1].max())
     if "optical_work" in d:
         from .optical_work import summarize
 
