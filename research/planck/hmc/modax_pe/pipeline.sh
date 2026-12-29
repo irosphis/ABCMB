@@ -57,6 +57,11 @@ case "${18:-}" in
     ""|off) ;;
     *) echo "Expected affine, rolled, coupled or off"; exit 2 ;;
 esac
+case "${20:-}" in
+    selected) kernel_flags+=(--selected-saves); budget=$((budget + 900)) ;;
+    ""|off) ;;
+    *) echo "Expected selected or off"; exit 2 ;;
+esac
 python -m modax_pe.step_limit "$root/scratch/pipeline-src" --step 0.03 "${kernel_flags[@]}"
 failed=0
 for mode in "${modes[@]}"; do

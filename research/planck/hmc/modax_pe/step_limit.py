@@ -47,6 +47,11 @@ def describe():
     code = source().read_bytes()
     digest = sha256(code).hexdigest()
     tag = {}
+    if b"from modax_pe.selected_saves import" in code:
+        from .selected_saves import transform
+
+        code = transform(code.decode(), undo=True).encode()
+        tag["saves"] = "selection"
     if code.count((COUPLED + STEP).encode()) == 1:
         code = code.replace((COUPLED + STEP).encode(), (ROLLED + STEP).encode())
         tag["coupling"] = "early_channels"
@@ -67,7 +72,7 @@ def describe():
     return {"source_sha256": digest, "max_step": None}
 
 
-def build(destination, step, *, affine=False, rolled=False, coupled=False):
+def build(destination, step, *, affine=False, rolled=False, coupled=False, selected_saves=False):
     current = source()
     body = current.read_text()
     if describe()["max_step"] is not None or body.count(LINE) != 1:
@@ -85,6 +90,10 @@ def build(destination, step, *, affine=False, rolled=False, coupled=False):
         if changed.count(STEP) != 1:
             raise ValueError("Missing modax Rodas5P step")
         changed = changed.replace(STEP, (COUPLED if coupled else ROLLED) + STEP)
+    if selected_saves:
+        from .selected_saves import transform
+
+        changed = transform(changed)
     file = target / current.name
     file.write_text(changed)
     print(file, sha256(file.read_bytes()).hexdigest())
@@ -101,5 +110,17 @@ if __name__ == "__main__":
         action="store_true",
         help="Reuse early matrix derivatives in the shared stage loop",
     )
+    p.add_argument(
+        "--selected-saves",
+        action="store_true",
+        help="Project the continuous extension onto literal state selectors and their tangent columns",
+    )
     args = p.parse_args()
-    build(args.destination, args.step, affine=args.affine, rolled=args.rolled, coupled=args.coupled)
+    build(
+        args.destination,
+        args.step,
+        affine=args.affine,
+        rolled=args.rolled,
+        coupled=args.coupled,
+        selected_saves=args.selected_saves,
+    )

@@ -41,6 +41,7 @@ class Options:
     normalize_growth: bool = False
     colour_control: bool = False
     nested_control: bool = False
+    full_saves_control: bool = False
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
@@ -217,6 +218,7 @@ def _reader(k_host, batch, opts):
                 normalize_growth=opts.normalize_growth and reduced == "early",
                 colour_control=opts.colour_control,
                 nested_control=opts.nested_control,
+                full_saves_control=opts.full_saves_control,
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,

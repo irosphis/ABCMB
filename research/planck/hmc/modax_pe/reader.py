@@ -16,7 +16,8 @@ import numpy as np
 
 from .events import READ
 from .frozen import layout, system_key, thread_limit
-from .hierarchy import KEEP, PATTERN, N, build, compile_callback, keep, rhs
+from .hierarchy import KEEP, PATTERN, N, build, rhs
+from .selected_saves import selector
 
 if version("modax-solvers") != "0.9.0":
     raise ImportError("The tabulated reader requires modax-solvers==0.9.0")
@@ -29,10 +30,8 @@ from modax._solve import (
     normalize_sparsity,
 )
 
-read = compile_callback(
-    "read",
-    "def read(y, t, p, u):\n    return (" + ", ".join(f"y[{i}]" for i in READ) + ")\n",
-)
+read = selector("read", READ)
+keep = selector("pick_primal", KEEP)
 
 
 @lru_cache(None)
@@ -48,6 +47,7 @@ def _specialization(
     normalize_growth=False,
     colour_control=False,
     nested_control=False,
+    full_saves_control=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -64,10 +64,7 @@ def _specialization(
         width += len(sub.frozen)
         columns = tuple(sub.active.index(i) for i in columns if i in sub.active)
         fn = f"keep_{phase}_{int(bool(directions))}"
-        hook = compile_callback(
-            fn,
-            f"def {fn}(y,t,p,u):\n    return (" + ",".join(f"y[{i}]" for i in columns) + ")\n",
-        )
+        hook = selector(fn, columns)
     elif compact:
         from .compact import reduced_rhs
 
@@ -97,6 +94,9 @@ def _specialization(
         from .coupling import nested_callback
 
         callback = nested_callback(callback)
+    if full_saves_control:
+        hook = selector(f"full_{hook.__name__}", columns)
+        del hook._abcmb_selection
     block = modax.Block(
         callback,
         method=method,
@@ -154,6 +154,7 @@ def gpu_resources(config, directions, count, phase=None):
         config.normalize_growth and tag == "early",
         config.colour_control,
         config.nested_control,
+        config.full_saves_control,
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -227,6 +228,7 @@ def segment(
     normalize_growth=False,
     colour_control=False,
     nested_control=False,
+    full_saves_control=False,
     split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -250,6 +252,7 @@ def segment(
         normalize_growth,
         colour_control,
         nested_control,
+        full_saves_control,
     )
     if phase is not None:
         sub = layout(phase, compact)

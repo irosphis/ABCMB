@@ -19,6 +19,10 @@ elif [[ ${1:-} == --rolled ]]; then
     kernel_flags+=(--rolled)
     shift
 fi
+if [[ ${1:-} == --selected-saves ]]; then
+    kernel_flags+=(--selected-saves)
+    shift
+fi
 python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03 "${kernel_flags[@]}"
 export PYTHONPATH="$root/scratch/stream-src:$PYTHONPATH"
 export NUMBA_CACHE_DIR="$root/cache-stream"

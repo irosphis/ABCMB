@@ -40,6 +40,10 @@ def dynamics_options(config):
 
 def order(i, labels):
     """Rotate the first launch, then reverse the second half of a six-batch comparison."""
+    if len(labels) == 5:
+        start = (i // 2) % 3
+        row = labels[start:] + labels[:start]
+        return row if i % 2 == 0 else row[::-1]
     if len(labels) == 4:
         # Each pair of arms appears in each order on three matched batches.
         starts = ((0, 1, 2, 3), (1, 3, 0, 2), (2, 1, 3, 0))
@@ -90,6 +94,8 @@ def profile(
                     raise ValueError("Use the one-direction early system to profile the coupling")
                 choices["coupled"] = choices["rolled"]
                 choices["rolled"] = replace(choices["coupled"], nested_control=True)
+                if log["kernel"].get("saves") == "selection":
+                    choices["full_saves"] = replace(choices["coupled"], full_saves_control=True)
         tag = section = "jacobians"
     if len(x) < 6 or len(x[0]) != 8 or config.wave_tiles != 1:
         raise ValueError("Profile full eight-row batches")

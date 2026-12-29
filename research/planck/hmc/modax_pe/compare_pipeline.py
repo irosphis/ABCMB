@@ -98,6 +98,13 @@ def regime_summary(trace, *, dynamics=False, affine=False):
                 loop["nested_control"] = False
                 if trace["settings"]["coupled"] != loop:
                     raise ValueError("Expected matching stage loops")
+                if "full_saves" in trace["settings"]:
+                    keys += ("full_saves",)
+                    if loop.get("full_saves_control", True) or trace["settings"]["full_saves"] != {
+                        **loop,
+                        "full_saves_control": True,
+                    }:
+                        raise ValueError("Expected one dense-output control")
             if right["stage_loop"] or loop != {
                 **trace["settings"]["direct"],
                 "stage_loop": True,
@@ -125,7 +132,7 @@ def regime_summary(trace, *, dynamics=False, affine=False):
             raise ArithmeticError("Adaptive counts do not match the recorded work")
         other = "early" if dynamics or key == "budget" else "union"
         if affine:
-            other = "coloured"
+            other = "coupled" if key == "full_saves" else "coloured"
         ratio = np.asarray([r[other]["s"] for r in runs]) / t
         output["arms"][key] = dict(
             cold_s=trace["warmup"][key]["evolution_s"],
@@ -309,6 +316,14 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
                 atol=1e-10,
             )
             arm["unchanged"] = {name: np.array_equal(main[name], probe[name]) for name in fields}
+        if source == "jacobians" and "full_saves" in result["arms"]:
+            a, b = [
+                records(folder, [f"jacobians_{key}_{i:03d}" for i in range(6)], fields)
+                for key in ("coupled", "full_saves")
+            ]
+            result["arms"]["full_saves"]["same_as_selected"] = {
+                field: np.array_equal(a[field], b[field]) for field in fields
+            }
         if source == "dynamics":
             early = records(folder, [f"dynamics_early_{i:03d}" for i in range(6)], fields)
             for key, arm in result["arms"].items():
