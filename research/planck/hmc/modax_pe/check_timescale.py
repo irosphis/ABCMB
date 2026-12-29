@@ -11,7 +11,9 @@ import numpy as np
 from . import direct_hmc, kick_groups
 
 
-def run(*, separate=False):
+def run(*, separate=False, pilot=False):
+    if pilot and not separate:
+        raise ValueError("The pilot-response check needs a conditional foreground")
     chains, slow_steps, fast_steps = 16, 1, 1 if separate else 4
     seed, burn, retained = 25071986, 256, 4096
     rho, height = 0.35, 1.2
@@ -56,6 +58,20 @@ def run(*, separate=False):
         separate_foreground=separate,
     )
 
+    if pilot:
+        from .pilot_kicks import fixed_pullback, symmetric
+
+        # Bias the physical response and add a fictitious direction. The
+        # endpoint uses the exact sky, including the discontinuous score.
+        response = jnp.zeros((6, 1, 3)).at[0, 0, 2].set(0.84).at[1, 0, 2].set(-0.36)
+        kick = fixed_pullback(decode, score)
+
+        def evaluate(q, metric, _bias, target):
+            c = value(q @ metric.T, target)
+            return (*kick(q, metric, c, response), c)
+
+        orbit = symmetric(z, evaluate)
+
     def exact_conditional(current, cache, endpoint, accepted, metric, diagnostic, *, columns):
         # A test-only Gibbs step. The first residual has half-normal
         # magnitude with a sign conditional on the retained active state.
@@ -70,6 +86,8 @@ def run(*, separate=False):
         pos = position.at[:, second:].set(residuals)
         x = pos @ metric.T
         parts = score(x, value(x, 0.0))
+        if pilot:
+            force = kick(pos, metric, value(x, 0.0), response)[3]
         return (key, pos, parts.sum(1), force, parts, next_key), {}
 
     kernel = direct_hmc.block(
@@ -123,7 +141,8 @@ def run(*, separate=False):
         metric_shear=shear,
         rho=rho,
         height=height,
-        force_bias=0.16,
+        force_bias=0.16 if not pilot else 0.0,
+        pilot_response=[0.84, -0.36] if pilot else None,
         accepted=int(accept.sum()),
         transitions=int(accept.size),
         platform=jax.default_backend(),
@@ -135,7 +154,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--separate-foreground", action="store_true")
+    parser.add_argument("--pilot-kicks", action="store_true")
     args = parser.parse_args()
     output = args.output
-    result = run(separate=args.separate_foreground)
+    result = run(separate=args.separate_foreground, pilot=args.pilot_kicks)
     output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

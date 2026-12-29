@@ -1,0 +1,98 @@
+"""Build an endpoint-only physical scan with a fixed pilot response."""
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from .direct_hmc import block
+from .measure import digest, save, snapshot, timed
+from .pilot_kicks import fixed_pullback, pilot_response, refreshed, symmetric
+from .run_stream import advance
+
+
+def launch(
+    args,
+    report,
+    device,
+    value,
+    arrays,
+    shift,
+    decode,
+    score,
+    lowe,
+    root,
+    origin,
+    compile_call,
+    jac,
+    after,
+):
+    if after is None or args.steps != 1 or not args.separate_foreground or not args.pilot_kicks:
+        raise ValueError("Pilot kicks require a single nine-coordinate rotation with foreground MH")
+    root = jnp.asarray(root)
+    z = jnp.zeros_like(shift)
+    template = pilot_response(jac)
+    if not bool(jnp.isfinite(template).all()):
+        raise ArithmeticError("Invalid pilot response")
+    report.update(
+        pilot_response_sha256=digest(template),
+        pilot_ode_directions=4,
+        kick_ode_directions=0,
+        response_points=jac.shape[1],
+        proposal_precision="FP64 sky with a fixed mixed-precision pilot response",
+    )
+
+    def physical(q):
+        return decode(q + shift)
+
+    kick = fixed_pullback(physical, score, lowe)
+
+    def endpoint(q, b, table):
+        rows = physical(q @ b.T)[0]
+        c = value(rows[:, :6], table)
+        parts, ld, x, g = kick(q, b, c, template)
+        return parts, ld, x, g, c
+
+    def target(q, b, table):
+        x, ld = physical(q @ b.T)[:2]
+        c = value(x[:, :6], table)
+        return score(x, c), ld, x, c
+
+    inputs = z, root, arrays
+    call, report["target_build"] = compile_call(target, inputs)
+    (parts, ld, x, c), report["target_cost"] = timed(call, inputs, args.warm)
+    del call
+    force_inputs = z, root, c, template
+    call, report["force_build"] = compile_call(kick, force_inputs)
+    (tested, logdet, points, g), report["force"] = timed(call, force_inputs, args.warm)
+    del call
+    np.testing.assert_allclose(points, x, rtol=0, atol=1.0e-12)
+    np.testing.assert_allclose(tested, parts, rtol=0, atol=1.0e-8)
+    np.testing.assert_allclose(logdet, ld, rtol=0, atol=1.0e-12)
+    logp = parts.sum(-1) + ld
+    if not bool(jnp.isfinite(logp).all() & jnp.isfinite(c).all() & jnp.isfinite(g).all()):
+        raise ArithmeticError("Invalid pilot force or FP64 endpoint")
+    save(
+        args.out,
+        "initial",
+        z=z,
+        force=g,
+        value=logp,
+        parts=parts,
+        x=x,
+        c=c,
+        ld=ld,
+        template=template,
+    )
+    state = jax.random.PRNGKey(args.seed), z, logp, g, parts, c, jnp.asarray(0, jnp.int32)
+    snapshot(args.out, report)
+    print(
+        "Pilot pullback and FP64 target seconds",
+        report["force"]["median_s"],
+        report["target_cost"]["median_s"],
+        flush=True,
+    )
+    orbit = symmetric(jnp.asarray(origin), endpoint)
+    kernel = block(
+        None, steps=1, count=args.block, orbit=orbit, after=refreshed(after, kick, template)
+    )
+    advance(args, report, state, (root, arrays), kernel, device, physical, compile_call)

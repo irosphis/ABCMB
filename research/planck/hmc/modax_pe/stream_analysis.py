@@ -98,7 +98,8 @@ def analyze(base, out, controls):
         raise ValueError("Incomplete reverse trajectories")
     write(checked, out / "decisions.json")
     write(backward, out / "reverse.json")
-    if s.get("integrator") == "split":
+    fixed_response = bool(s.get("pilot_kicks"))
+    if s.get("integrator") == "split" and not fixed_response:
         from .reverse_detail import diagnose
 
         write(diagnose(folder), out / "reverse-detail.json")
@@ -129,7 +130,7 @@ def analyze(base, out, controls):
 
     stats, x = summarize(raw["x"], info)
     write(motion(folder, raw, stats), out / "moves.json")
-    if split:
+    if split and not fixed_response:
         from .split_work import profile
 
         write(
@@ -154,11 +155,14 @@ def analyze(base, out, controls):
     perf = dict(
         per_round_s=checked["per_round_s"],
         chains=s["chains"],
-        physical_gradients_per_proposal=0 if s.get("tau_kick") else s["steps"],
+        physical_gradients_per_proposal=0 if s.get("tau_kick") or fixed_response else s["steps"],
+        pilot_kicks=fixed_response,
+        pilot_response_sha256=s.get("pilot_response_sha256"),
+        pilot_points=s.get("response_points"),
         partial_gradients_per_proposal=s["steps"] if s.get("tau_kick") else 0,
         kick_ode_directions=s.get("kick_ode_directions", 4),
         pilot_ode_directions=s.get("pilot_ode_directions", 4),
-        score_kicks_per_proposal=s["steps"] * s.get("inner_steps", 1),
+        score_kicks_per_proposal=2 if fixed_response else s["steps"] * s.get("inner_steps", 1),
         inner_steps=s.get("inner_steps", 1),
         hmc_coordinates=9 if s.get("separate_foreground", False) else len(s["names"]),
         conditional_foreground=checked.get("foreground"),
@@ -189,7 +193,9 @@ def analyze(base, out, controls):
         force_build=s["force_build"],
         force=s["force"]["median_s"],
         scan_build=s["scan_build"],
-        forward_orbit_solutions=s["completed"] * (s["steps"] + int(split)) * s["chains"],
+        forward_orbit_solutions=s["completed"]
+        * (s["steps"] + int(split and not fixed_response))
+        * s["chains"],
         orbits_per_second=s["chains"] / checked["per_round_s"],
         min_cosmology_bulk_per_second=stats["cosmology"]["min_ess_bulk"] / duration,
         min_joint_bulk_per_second=stats["joint"]["min_ess_bulk"] / duration,

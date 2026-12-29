@@ -80,6 +80,8 @@ def check_sky(folder, block, data, skies, report):
             or not np.isfinite(state["retained_c"]).all()
         ):
             raise ValueError("Inconsistent conditional checkpoint")
+        if report.get("pilot_kicks"):
+            np.testing.assert_array_equal(state["force"], data["fg_force"][-1])
         if report.get("retained_columns"):
             jac = state["retained_columns"]
             if jac.shape != (6, *old.shape) or not np.isfinite(jac).all():

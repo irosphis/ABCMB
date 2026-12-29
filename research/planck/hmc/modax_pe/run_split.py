@@ -243,6 +243,7 @@ def _run(args, ahead, finish=None):
         inner_steps=args.inner_steps,
         separate_foreground=args.separate_foreground,
         tau_kick=args.tau_kick,
+        pilot_kicks=args.pilot_kicks,
         block=args.block,
         blocks=args.blocks,
         chains=args.chains,
@@ -292,7 +293,7 @@ def _run(args, ahead, finish=None):
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
         background_bytes_per_round=(
-            args.chain_groups * r["force_host"]["bytes"] * args.steps
+            args.chain_groups * r["force_host"]["bytes"] * (0 if args.pilot_kicks else args.steps)
             + r["value_groups"] * r["value_host"]["bytes"]
         ),
     )
@@ -351,6 +352,25 @@ def _run(args, ahead, finish=None):
     )
     r["metric_sha256"], r["origin_sha256"] = digest(root), digest(origin)
     snapshot(out, r)
+    if args.pilot_kicks:
+        from .pilot_launch import launch as run_pilot
+
+        return run_pilot(
+            args,
+            r,
+            solver.gpu,
+            value,
+            arrays[1],
+            shift,
+            decode,
+            score,
+            lowe,
+            root,
+            origin,
+            compile_call,
+            jac,
+            after,
+        )
     launch(
         args,
         r,
@@ -546,6 +566,11 @@ if __name__ == "__main__":
         help="Move nine whitened coordinates by HMC and refresh the other 18 conditionally",
     )
     p.add_argument(
+        "--pilot-kicks",
+        action="store_true",
+        help="Kick at the two ends with fixed pilot derivatives and one fresh FP64 solve",
+    )
+    p.add_argument(
         "--tau-kick",
         action="store_true",
         help="Advance one tau ODE tangent at the kick and analytically rotate the first three coordinates",
@@ -580,12 +605,23 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
-    if args.separate_foreground and (
-        not args.interleave or args.foreground <= 0 or args.inner_steps != 1
+    if args.pilot_kicks and (
+        not args.separate_foreground
+        or args.steps != 1
+        or args.tau_kick
+        or args.grid_kicks
+        or args.interleave
+        or args.adjoint_sky
+        or args.compare_saves
+        or args.compare_values
     ):
         p.error(
-            "Use --interleave, positive --foreground and one inner step to separate foregrounds"
+            "Pilot kicks require one separate foreground step without interleaving or grid probes"
         )
+    if args.separate_foreground and (
+        not (args.interleave or args.pilot_kicks) or args.foreground <= 0 or args.inner_steps != 1
+    ):
+        p.error("Use --interleave or --pilot-kicks, positive --foreground and one inner step")
     if args.tau_kick and not (
         args.separate_foreground
         and args.join_values
@@ -599,9 +635,12 @@ if __name__ == "__main__":
     if args.foreground < 0:
         p.error("Use a nonnegative conditional foreground count")
     if args.join_values and (
-        args.chain_groups != 4 or args.chains != 16 or not args.interleave or args.groups
+        args.chain_groups != 4
+        or args.chains != 16
+        or not (args.interleave or args.pilot_kicks)
+        or args.groups
     ):
-        p.error("Use four groups of four chains, interleaving and no save windows to join values")
+        p.error("Use four groups of four chains, no save windows and interleaving or pilot kicks")
     if args.interleave and not args.prefetch:
         p.error("Interleaving needs the ordered chain-group producer (--prefetch)")
     if args.prefetch and args.chain_groups == 1:

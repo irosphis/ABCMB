@@ -39,6 +39,7 @@ SEEDS = dict(
     optimized=513289,
     core=970301,
     optical=199759,
+    response=876253,
     direct=821379,
 )
 
@@ -100,7 +101,7 @@ def flags(name, blocks, seed=None):
         ).split()
     # The outer script must see the kernel switches in build order.
     build = "--split --selected-saves"
-    if name in ("optimized", "core"):
+    if name in ("optimized", "core", "response"):
         build += " --stage-storage --source-window --directed"
     if name == "optical":
         build += " --stage-storage --directed"
@@ -110,8 +111,12 @@ def flags(name, blocks, seed=None):
         "nested": "--steps 1 --dt 1.16 --inner-steps 4",
         "optimized": "--steps 1 --dt 1.16 --inner-steps 4",
         "core": "--steps 1 --dt 1.5707963267948966 --separate-foreground",
+        "response": "--steps 1 --dt 1.5707963267948966 --separate-foreground",
         "optical": "--steps 1 --dt 1.5707963267948966 --separate-foreground --tau-kick",
     }[name]
+    schedule = (
+        "--pilot-kicks --prefetch" if name == "response" else "--grid-kicks --prefetch --interleave"
+    )
     pullback = "--group-pullback " if name in ("two", "one") else ""
     return (
         f"{build} --chains 16 {common} {orbit} --seed {seed} "
@@ -119,7 +124,7 @@ def flags(name, blocks, seed=None):
         "--lowe-secant --early-system --late-tau --force-cells 4 --saha-panels "
         "--radial-families 2 --bounded-sky --limber-blocks --angular-response "
         f"--endpoint-sky packed --chain-groups 4 {pullback}--modax-endpoint --merge-saves "
-        "--join-values --foreground 512 --grid-kicks --prefetch --interleave "
+        f"--join-values --foreground 512 {schedule} "
         "--wave-precision float32 --reduce-waves"
     ).split()
 

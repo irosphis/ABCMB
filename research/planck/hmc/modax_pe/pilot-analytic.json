@@ -1,0 +1,53 @@
+{
+  "seed": 25071986,
+  "chains": 16,
+  "discard": 256,
+  "retained_per_chain": 4096,
+  "dt": 1.5707963267948966,
+  "physical_calls": 1,
+  "nuisance_substeps": 1,
+  "hmc_coordinates": 9,
+  "metric_shear": 0.21,
+  "rho": 0.35,
+  "height": 1.2,
+  "force_bias": 0.0,
+  "pilot_response": [
+    0.84,
+    -0.36
+  ],
+  "accepted": 48782,
+  "transitions": 65536,
+  "platform": "cpu",
+  "moments": {
+    "same_sign": {
+      "measured": 0.229949951171875,
+      "expected": 0.23147521650098238,
+      "mcse": 0.0019327853018703258
+    },
+    "cross": {
+      "measured": -0.3486875224969259,
+      "expected": -0.3418963730923973,
+      "mcse": 0.0036072896528235574
+    },
+    "mean_a": {
+      "measured": 0.005542165370350994,
+      "expected": 0.0,
+      "mcse": 0.006345277010877697
+    },
+    "mean_b": {
+      "measured": -0.0037105967282763256,
+      "expected": 0.0,
+      "mcse": 0.004096194141174198
+    },
+    "second_a": {
+      "measured": 1.0081793719676275,
+      "expected": 1.0,
+      "mcse": 0.008887791812522642
+    },
+    "second_b": {
+      "measured": 1.0042460728453269,
+      "expected": 1.0,
+      "mcse": 0.004397222951888415
+    }
+  }
+}

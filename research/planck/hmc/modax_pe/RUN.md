@@ -93,16 +93,22 @@ projection throughout. Each proposal table row counts one chain.
 | optimized | 16 | 1 | 4 | 1 | 1.16 |
 | core | 16 | 1 | 1 | 1 | $\pi/2$ |
 | optical | 16 | 1 partial | 1 | 1 | $\pi/2$ |
+| response | 16 | 0 | 0 | 1 | $\pi/2$ |
 | direct | 8 | 3 | 3 | 0 | 0.40 |
 
 The [nested path](TIMESCALE.md) reuses one spectral Jacobian.
-The optimized and core presets use the [three internal integration
+The optimized, core and response presets use the [three internal integration
 changes](ORDERING.md). The [core orbit](CORE.md) moves nine
 whitened coordinates, with the conditional move covering the
 other 18. The [optical preset](TAU-KICK.md) retains the full metric
 pilot and a single optical-depth tangent in a kick, with amplitude
 and tilt added in the projection. The first three whitened coordinates
-rotate with no residual force. [Verlet](STREAM.md) caches the accepted sky and physical
+rotate with no residual force. The [response preset](PILOT-RESPONSE.md)
+reuses a fixed physical derivative from the pilot in both endpoint kicks.
+The first kick uses the retained force. One score pullback is needed
+for the proposed sky, plus a refresh on the retained sky after foreground MH.
+It does not evaluate a new physical derivative during production.
+[Verlet](STREAM.md) caches the accepted sky and physical
 derivatives for the foreground force refresh. Each run starts from
 its own seed. Changing the schedule or numerical solver can change
 both the floating-point trajectory and the random streams. Use the

@@ -183,6 +183,10 @@ def production_work(report):
         return None
     groups, steps, count = report["chain_groups"], report["steps"], report["block"]
     value_groups = report.get("value_groups", groups)
+    if report.get("pilot_kicks"):
+        if steps != 1 or report.get("interleave"):
+            raise ValueError("A pilot orbit uses one endpoint without midpoint calls")
+        steps = 0
     crossing = report.get("interleave", False)
     result = {"endpoint": {}, "force": {}, "prefetched_blocks": 0}
     for block in report["series"]:
@@ -193,7 +197,7 @@ def production_work(report):
         result["prefetched_blocks"] += int(enabled)
         for name, stats, calls, changes, width in (
             ("endpoint", value, 1, 1, value_groups),
-            ("force", force, steps, steps - 1, groups),
+            ("force", force, steps, max(0, steps - 1), groups),
         ):
             across = changes * count if crossing and enabled else 0
             queued = calls * (width - 1) * count + across if enabled else 0

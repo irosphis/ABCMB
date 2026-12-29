@@ -22,9 +22,10 @@ from .run_stream import advance
 from .split_hmc import KICK_SCALE, grid_force, split
 
 
-@pytest.mark.parametrize("direct,separate", [(False, False), (True, False), (False, True)])
-def test_full_orbit_with_retained_sky(tmp_path, direct, separate):
+@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed"))
+def test_full_orbit_with_retained_sky(tmp_path, mode):
     """Analytic conditional with the real bounds, nonlinear transforms and a discrete score."""
+    direct, separate, fixed = mode == "direct", mode in ("separate", "fixed"), mode == "fixed"
     names = FIXTURE["names"]
     center, scale = map(np.asarray, (FIXTURE["center"], FIXTURE["scale"]))
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
@@ -86,6 +87,21 @@ def test_full_orbit_with_retained_sky(tmp_path, direct, separate):
     if direct:
         evaluate = column_force(joint, score, physical, retain_columns=True)
         sampler = block(evaluate, steps=2, count=5, after=update)
+    elif fixed:
+        from .pilot_kicks import fixed_pullback, pilot_response, refreshed, symmetric
+
+        kick = fixed_pullback(physical, score)
+        reference = joint(physical(jnp.zeros_like(shift))[0])[1]
+        response = pilot_response(reference)
+
+        def evaluate(q, b):
+            c = sky(physical(q @ b.T)[0])
+            return (*kick(q, b, c, response), c)
+
+        orbit = symmetric(jnp.asarray(origin), evaluate)
+        sampler = block(
+            None, steps=1, count=5, orbit=orbit, after=refreshed(update, kick, response)
+        )
     elif separate:
         from .kick_groups import interleave
 
@@ -112,6 +128,8 @@ def test_full_orbit_with_retained_sky(tmp_path, direct, separate):
     parts, ld, x, c = endpoint(q, root)
     lp = parts.sum(1) + ld
     g, jac = (evaluate(q, root)[1], joint(x)[1]) if direct else (q, None)
+    if fixed:
+        g = evaluate(q, root)[3]
     state = (jax.random.PRNGKey(seed), q, lp, g, parts, c, jnp.asarray(0, jnp.int32))
     if direct:
         state = (*state, jac)
@@ -126,7 +144,8 @@ def test_full_orbit_with_retained_sky(tmp_path, direct, separate):
         integrator="verlet" if direct else "split",
         retained_columns=direct,
         separate_foreground=separate,
-        kick_scale=None if direct else KICK_SCALE,
+        kick_scale=None if direct or fixed else KICK_SCALE,
+        pilot_kicks=fixed,
         start=0.0,
         amplitude=True,
         chains=n,
@@ -140,8 +159,10 @@ def test_full_orbit_with_retained_sky(tmp_path, direct, separate):
         blocks=2,
         seed=seed,
         dt=0.45,
-        steps=2,
+        steps=1 if fixed else 2,
     )
+    if fixed:
+        template.update(pilot_response_sha256=digest(response), response_points=n)
 
     def simulate(out, resume=None):
         out.mkdir()
@@ -155,7 +176,10 @@ def test_full_orbit_with_retained_sky(tmp_path, direct, separate):
             blocks=2,
             dt=0.45,
         )
-        save(out, "initial", z=q, force=g, value=lp, parts=parts, x=x, c=c, ld=ld)
+        extra = dict(template=response) if fixed else {}
+        if fixed:
+            save(out, "columns_00", jac=reference)
+        save(out, "initial", z=q, force=g, value=lp, parts=parts, x=x, c=c, ld=ld, **extra)
         save(out, "metric", root=root, shift=shift, origin=origin, pilot_mean=np.zeros(27))
         info = deepcopy(template)
         advance(args, info, state, (root,), sampler, jax.devices()[0], physical, compile_call)
@@ -166,6 +190,12 @@ def test_full_orbit_with_retained_sky(tmp_path, direct, separate):
         assert checked["errors"]["conditional_identity"] < 1e-9
         assert info["reverse"]["max_orbit"] < 1e-10
         assert info["reverse"]["lowE_mismatches"] == 0
+        if fixed:
+            for index in range(2):
+                with np.load(out / f"block_{index:04d}.npz") as path:
+                    assert path["force"].shape == (5, 1, n, 27)
+                    forces = jax.jit(jax.vmap(lambda z: evaluate(z, root)[3]))(path["z"])
+                    np.testing.assert_allclose(path["fg_force"], forces, rtol=2e-11, atol=2e-11)
         if direct:
 
             def objective(position):

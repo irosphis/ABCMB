@@ -26,6 +26,7 @@ def trace(
     inner_steps=1,
     separate_foreground=False,
     tau_kick=False,
+    pilot_kicks=False,
 ):
     """Use only stored forces and components, without rerunning the solver."""
     q = initial["z"]
@@ -49,6 +50,8 @@ def trace(
         raise ValueError("Require conditional foreground moves after a restricted split orbit")
     if tau_kick and not separate_foreground:
         raise ValueError("Only the restricted foreground orbit can omit early residuals")
+    if pilot_kicks and (not separate_foreground or tau_kick or kick_scale is not None):
+        raise ValueError("A pilot response needs one restricted endpoint orbit without probes")
     active = FIXED if separate_foreground else q.shape[1]
     moves = np.arange(q.shape[1]) < active
     stored_q = q
@@ -74,6 +77,8 @@ def trace(
             check("momentum", record["p0"][i], p)
             y, g = q, force
             length = record["position"].shape[1]
+            if pilot_kicks and length != 1:
+                raise ValueError("A pilot orbit has no intermediate solver calls")
             if separate_foreground:
                 fixed = record["position"][i, :, :, active:]
                 np.testing.assert_array_equal(
@@ -93,8 +98,12 @@ def trace(
                     p = p + 0.5 * dt * g
                     y = y + dt * p
                 else:
-                    # Replay adjacent half rotations as one full angle in NumPy.
-                    angle = 0.5 * dt if step in (0, length - 1) else dt
+                    if pilot_kicks:
+                        p = p + np.where(moves, 0.5 * dt * (g + y - origin), 0.0)
+                        angle = dt
+                    else:
+                        # Replay adjacent half rotations as one full angle in NumPy.
+                        angle = 0.5 * dt if step in (0, length - 1) else dt
                     if inner_steps > 1:
                         slow = angle if step % inner_steps == 0 else 0.0
                         angle = np.where(np.arange(y.shape[-1]) < 6, slow, angle / inner_steps)
@@ -119,6 +128,8 @@ def trace(
                 g = record["force"][i, step]
                 if origin is None:
                     p = p + 0.5 * dt * g
+                elif pilot_kicks:
+                    p = p + np.where(moves, 0.5 * dt * (g + y - origin), 0.0)
                 elif step < length - 1:
                     impulse = (dt / inner_steps) * (g + y - origin)
                     if tau_kick:
@@ -155,7 +166,7 @@ def trace(
             lp = np.where(take, proposed, lp)
             if conditional is not None:
                 q, lp, parts = conditional(record, i, (q, lp, parts), take, physical, check)
-                if origin is None:
+                if origin is None or pilot_kicks:
                     refreshed = record["fg_force"][i]
                     unchanged = ~record["fg_accept"][i]
                     np.testing.assert_array_equal(refreshed[unchanged], force[unchanged])
@@ -232,6 +243,27 @@ def audit(folder, samples):
         ):
             raise ValueError("Inconsistent conditional rotation or history layout")
 
+    pilot_kicks = bool(report.get("pilot_kicks"))
+    if pilot_kicks:
+        with np.load(folder / "initial.npz", allow_pickle=False) as f:
+            response = f["template"]
+            if (
+                response.shape != (6, 4, 2509)
+                or not np.isfinite(response).all()
+                or sha256(np.ascontiguousarray(response).tobytes()).hexdigest()
+                != report["pilot_response_sha256"]
+            ):
+                raise ValueError("Invalid fixed pilot spectral response")
+        names_on_disk = sorted(folder.glob("columns_*.npz"))
+        columns = []
+        for path in names_on_disk:
+            with np.load(path, allow_pickle=False) as f:
+                columns.append(f["jac"])
+        reference = np.concatenate(columns, axis=1)
+        if reference.shape[1] != report["response_points"]:
+            raise ValueError("Incomplete derivative pilot")
+        np.testing.assert_allclose(reference.mean(1), response, rtol=5.0e-13, atol=1.0e-11)
+
     def blocks():
         for i in range(report["blocks"]):
             with np.load(folder / f"block_{i:04d}.npz", allow_pickle=False) as f:
@@ -239,7 +271,7 @@ def audit(folder, samples):
                 if data["z"].shape != (report["block"], report["chains"], len(names)):
                     raise ValueError("Unexpected scan length")
                 m = report.get("inner_steps", 1)
-                calls = report["steps"] * m + int(origin is not None)
+                calls = report["steps"] * m + int(origin is not None and not pilot_kicks)
                 shape = (report["block"], calls, report["chains"], 4, 2509)
                 if (
                     data["position"].shape[1] != calls
@@ -281,6 +313,7 @@ def audit(folder, samples):
             inner_steps=report.get("inner_steps", 1),
             separate_foreground=report.get("separate_foreground", False),
             tau_kick=report.get("tau_kick", False),
+            pilot_kicks=pilot_kicks,
         )
     with (
         np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,
