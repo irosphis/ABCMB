@@ -30,9 +30,10 @@ class Schedule:
     radials: int = 3
     bounded: bool = False
     limber_moments: bool = False
+    angular_response: bool = False
 
     def __post_init__(self):
-        if type(self.limber_moments) is not bool:
+        if type(self.limber_moments) is not bool or type(self.angular_response) is not bool:
             raise ValueError("Invalid lensing derivative setting")
         if type(self.bounded) is not bool:
             raise ValueError("Invalid memory schedule")
@@ -285,11 +286,20 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
                     ss, transfer, dict(n_s=p["n_s"], A_s=p["A_s"] * scale ** (1 - p["n_s"]))
                 )
             if use_moments:
-                spectra = lens_map.with_potential(ss, angular, raw, matter)
+                spectra = lens_map.with_potential(
+                    ss, angular, raw, matter, response=settings.angular_response
+                )
             else:
                 t, bg = matter
                 spectra = lens_map.from_nodes(
-                    ss, angular, raw, t, bg, p, bounded=settings.bounded
+                    ss,
+                    angular,
+                    raw,
+                    t,
+                    bg,
+                    p,
+                    bounded=settings.bounded,
+                    response=settings.angular_response,
                 )
             tt, te, ee, _, bb = spectra
             return jnp.pad(jnp.stack((tt, ee, bb, te)), ((0, 0), (2, 0))) * (2.7255e6) ** 2

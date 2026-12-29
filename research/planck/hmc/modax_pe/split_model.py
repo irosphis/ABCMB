@@ -120,11 +120,12 @@ def build(solver, example, args, log, *, projection_force=None):
         schedule = shared_sky.Schedule(
             radials=args.radial_families,
             bounded=args.bounded_sky,
-            limber_moments=args.limber_moments,
+            limber_moments=args.limber_moments or args.limber_blocks,
+            angular_response=args.angular_response,
         )
         tiles, cache = shared_sky.build(ss, chi[0], measure[0], schedule)
         small, low = long_waves.make(ss, cache.chi, schedule)
-        ref_arrays = cache, (angle, lens_map.build(ss)), small
+        ref_arrays = cache, (angle, lens_map.build(ss, compact=args.limber_blocks)), small
         fixed = shared_sky.projector(ss, tiles, schedule, native=low)
         optics = pipeline.projection(decode, fixed, args.width)
         if projection_force is not None:
@@ -132,7 +133,12 @@ def build(solver, example, args, log, *, projection_force=None):
 
             one_bar = adjoint_sky.build(ss, tiles, schedule, low, projection_force)
             projected = pipeline.projection(decode, one_bar, args.width)
-        log.update(schedule=asdict(schedule), blocks_radial=tiles, radial_width=args.width)
+        log.update(
+            schedule=asdict(schedule),
+            blocks_radial=tiles,
+            radial_width=args.width,
+            limber_blocks=args.limber_blocks,
+        )
     else:
         linear = args.projection == "linear"
         optics = moving(ss, decode, True, factored=linear, radial=mixed.radial)

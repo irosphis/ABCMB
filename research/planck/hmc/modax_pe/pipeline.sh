@@ -32,8 +32,14 @@ fi
 if [[ ${15:-} == bounded ]]; then
     extra+=(--bounded-sky)
 fi
-if [[ ${16:-} == moments ]]; then
-    extra+=(--limber-moments)
+case "${16:-}" in
+    moments) extra+=(--limber-moments) ;;
+    panels) extra+=(--limber-blocks) ;;
+    ""|off) ;;
+    *) echo "Expected moments, panels or off"; exit 2 ;;
+esac
+if [[ ${17:-} == response ]]; then
+    extra+=(--angular-response)
 fi
 ulimit -c 0
 test -s "$positions"

@@ -13,6 +13,7 @@ from abcmb.spectrum import SpectrumSolver
 from abcmb.utils import bessel, interpolators
 from scipy.interpolate import CubicSpline
 
+from . import spline_blocks
 from .angular import correlate
 
 
@@ -22,7 +23,7 @@ class Maps(NamedTuple):
     multipoles: jax.Array
 
 
-def build(ss):
+def build(ss, *, compact=False):
     """The two not-a-knot operators do not depend on any sampled parameters."""
     if ss.ksets is None or ss.nonlinear or not ss.use_bessel_tables:
         raise ValueError("Only the sparse, linear and tabulated ABCMB lensing path is supported")
@@ -36,6 +37,8 @@ def build(ss):
     if len(x) < 4 or matrix.shape != (len(x), ss.n_k_cmb) or not np.all(np.diff(x) > 0):
         raise ValueError("Invalid lensing interpolation matrix")
     np.testing.assert_allclose(np.diff(x), np.diff(x)[0], rtol=1.0e-10, atol=0.0)
+    if compact:
+        return spline_blocks.build(ss, jax.device_put(interpolation, ss.lnk_fine.device))
     slopes = CubicSpline(x, matrix, axis=0)(x, 1)
     return Maps(*jax.device_put((matrix, slopes, interpolation), ss.lnk_fine.device))
 
@@ -76,8 +79,11 @@ class LinearLens:
         query = jnp.atleast_1d(k)
         clipped = jnp.clip(query, nodes[0], nodes[-1])
         y = delta[: self.n] / nodes**2
-        values = jnp.dot(self.maps.density, y, precision="highest")
-        slopes = jnp.dot(self.maps.slope, y, precision="highest")
+        if isinstance(self.maps, spline_blocks.Blocks):
+            values, slopes = self.maps.refine(y)
+        else:
+            values = jnp.dot(self.maps.density, y, precision="highest")
+            slopes = jnp.dot(self.maps.slope, y, precision="highest")
         inside = hermite(self.x, values, slopes, jnp.log(clipped)) * clipped**2
         tail = interpolators.loglog_interp(query, PT.k, jnp.abs(delta))
         return jnp.where(query <= nodes[-1], jnp.abs(inside), tail).reshape(jnp.shape(k))
@@ -92,6 +98,10 @@ def potential(lens, ells, pt, bg, params, *, bounded=False, tilt_moment=False):
     """
     if tilt_moment and (not isinstance(lens, LinearLens) or lens.nonlinear):
         raise ValueError("The tilt moment requires ABCMB's linear matter spectrum")
+    if isinstance(getattr(lens, "maps", None), spline_blocks.Blocks):
+        from . import factored_limber
+
+        return factored_limber.potential(lens, ells, pt, bg, params, tilt_moment=tilt_moment)
     if not bounded and not tilt_moment:
         return lens.lensing_Cl(ells, pt, bg, params)
 

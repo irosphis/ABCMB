@@ -3,10 +3,10 @@
 [Implementation](primordial.py) · [Limber quadrature](lens_map.py) ·
 [Six-column regression](test_primordial.py) · [Projection workspace](WORKSPACE.md)
 
-**Status.** Experimental, off by default. An independent finite-difference
-calculation checked the two identities below on synthetic histories.
-The Python/JAX tests, physical Planck replay and GPU timing are pending.
-No sampling speedup is attributed to this change.
+**Status.** Experimental, off by default. The two identities below passed
+finite differences and JAX checks. Two physical histories also pass
+the [linear lensing and Planck replay](LIMBER.md). These are projection
+checks. Sampling speed depends on the full chain.
 
 ## Where the extra work enters
 

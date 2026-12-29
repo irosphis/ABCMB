@@ -76,10 +76,12 @@ def run(args):
     schedule = shared_sky.Schedule(
         radials=args.radial_families,
         bounded=args.bounded_sky,
-        limber_moments=args.limber_moments,
+        limber_moments=args.limber_moments or args.limber_blocks,
+        angular_response=args.angular_response,
     )
     log["wave_sha256"] = digest(k)
     log["schedule"] = asdict(schedule)
+    log["limber_blocks"] = args.limber_blocks
     log["projection"] = optical.options()
     snapshot(args.out, log)
     print("ABCMB model", log["model_s"], flush=True)
@@ -129,7 +131,7 @@ def run(args):
                 stamp = time.perf_counter()
                 chi, measure = pipeline.geometry(ss, background[0], physical[-1])
                 chunks, cache = shared_sky.build(ss, chi[0], measure[0], schedule)
-                maps = lens_map.build(ss)
+                maps = lens_map.build(ss, compact=args.limber_blocks)
                 small, native_low = long_waves.make(ss, cache.chi, schedule)
                 static = jax.block_until_ready((cache, (solver.angular, maps), small))
                 projected = shared_sky.projector(ss, chunks, schedule, native=native_low)
@@ -272,7 +274,9 @@ def run(args):
 
             log.setdefault("pipeline_end", time.time())
             snapshot(args.out, log)
-            full = tail_work.build(ss, decode, solver.table, static[1][1], device)
+            # Keep the exact endpoint control independent of the force spline schedule.
+            full_maps = lens_map.build(ss) if args.limber_blocks else static[1][1]
+            full = tail_work.build(ss, decode, solver.table, full_maps, device)
             tail_work.compare(args.out, log, x, recorded, optical_inputs, full, target, secant)
 
         if dual and args.optical_work and args.precision == "single":
@@ -363,6 +367,16 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("--precision", choices=("double", "single"), required=True)
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
+    p.add_argument(
+        "--limber-blocks",
+        action="store_true",
+        help="Use sparse spline panels and stream the two linear lensing moments",
+    )
+    p.add_argument(
+        "--angular-response",
+        action="store_true",
+        help="Share the two deflection responses across forward spectral columns",
+    )
     p.add_argument(
         "--limber-moments",
         action="store_true",

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from scipy.interpolate import CubicSpline
 
-from . import lens_map, primordial
+from . import lens_map, primordial, spline_blocks
 
 
 class Background(NamedTuple):
@@ -49,8 +49,8 @@ def data(row):
     return pt, (bg, p)
 
 
-@pytest.mark.parametrize("bounded", [False, True])
-def test_matter_columns(bounded):
+@pytest.mark.parametrize("bounded, compact", [(False, False), (True, False), (True, True)])
+def test_matter_columns(bounded, compact):
     rows = jnp.asarray(
         [[0.022, 0.12, 0.68, 0.053, 3.04, 0.964], [0.023, 0.11, 0.70, 0.061, 3.12, 0.985]]
     )
@@ -67,6 +67,10 @@ def test_matter_columns(bounded):
         lensing_ells=jnp.array([2, 11, 75, 217, 440, 826, 2000, 3762]),
     )
     lens = lens_map.LinearLens(ss, maps)
+    trial = maps
+    if compact:
+        edges, weights = spline_blocks.factor(np.asarray(x), np.eye(len(x)), [(4, 4), (7, 7)])
+        trial = spline_blocks.Blocks(*jax.device_put((edges, weights)), maps.multipoles)
 
     def full(t, z):
         return lens.lensing_Cl(ss.lensing_ells, t, *z)
@@ -81,9 +85,16 @@ def test_matter_columns(bounded):
             lambda dt, db: jax.jvp(jax.vmap(full), (pt, z), (dt, db)), out_axes=(None, 0)
         )(dpt, dz)
         early = jax.tree.map(lambda a: a[:4], (dpt, dz))
-        return ref, primordial.columns(ss, maps, pt, z, *early, dz[1], bounded=bounded)
+        result = primordial.columns(ss, trial, pt, z, *early, dz[1], bounded=bounded)
+        check = jax.vmap(
+            lambda t, b, p: lens_map.potential(
+                lens_map.LinearLens(ss, trial), ss.lensing_ells, t, b, p, bounded=bounded
+            )
+        )(pt, *z)
+        return ref, result, check
 
-    (pp, dpp), (test, dtest) = compare(rows)
+    (pp, dpp), (test, dtest), check = compare(rows)
+    np.testing.assert_allclose(check, pp, rtol=1e-12)
     assert np.all(np.isfinite(dtest)) and np.all(pp > 0)
     np.testing.assert_allclose(test, pp, rtol=1e-12)
     np.testing.assert_allclose(dtest / pp, dpp / pp, rtol=5e-12, atol=1e-10)
