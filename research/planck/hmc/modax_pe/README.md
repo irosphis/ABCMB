@@ -11,6 +11,11 @@ numerical work, data movement and scheduling from the timings.
 [Shared radial projection](SKY.md) describes the physical partition,
 phase windows and CPU/GPU pipeline.
 
+[Eight-chain Planck results](PLANCK.md) give the constraints, cost
+and numerical limitations for 16,384 physical endpoint proposals.
+[Direct HMC](STREAM.md) and [split HMC](SPLIT.md) also compute
+fresh physical derivatives inside each trajectory.
+
 The [Tesla T4 measurements](T4.md) include synchronized times, memory,
 physical sensitivities, numerical refinement and the first two-chain
 Planck pilot. The [host measurements](HOST.md) include the step-ceiling comparison,
