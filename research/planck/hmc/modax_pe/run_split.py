@@ -35,6 +35,8 @@ def launch(
     compile_call,
     *,
     reference_force=None,
+    ahead=None,
+    pilot_rows=None,
 ):
     """Keep the two sets of projection arguments dynamic and reuse them over a full scan."""
 
@@ -66,6 +68,19 @@ def launch(
     snapshot(args.out, report)
     first, report["force_build"] = compile_call(proposal, force_inputs)
     trial, report["force"] = timed(first, force_inputs, args.warm)
+    if ahead is not None:
+        from .chain_groups import compare_schedule
+
+        probe = np.linalg.solve(np.asarray(root), (pilot_rows - np.asarray(shift)).swapaxes(1, 2))
+        check = compare_schedule(ahead, first, probe.swapaxes(1, 2), root, arrays[0])
+        report["prefetch_check"] = check
+        report["prefetch"] = check["used"]
+        print(
+            "Force prefetch saving in seconds, used",
+            check["median_saving_s"],
+            check["used"],
+            flush=True,
+        )
     del first
     if not all(np.isfinite(np.asarray(v)).all() for v in trial):
         raise ArithmeticError("Invalid physical force")
@@ -99,6 +114,14 @@ def launch(
 
 
 def run(args):
+    from contextlib import nullcontext
+    from .chain_groups import Ahead
+
+    with Ahead() if args.prefetch else nullcontext() as ahead:
+        return _run(args, ahead)
+
+
+def _run(args, ahead):
     import modax
     from endpoint import Endpoint
     from lowe_force import LowEForce
@@ -118,7 +141,9 @@ def run(args):
     lowe = LowEForce.read(args.data, names) if args.lowe_secant else None
     start, base, eigen, info = pilot(args.positions, encode, names, args.chains)
     _, fixture, _ = positions(args.positions, len(names), 4)
-    mean = encode(fixture.reshape(-1, len(names))[8:]).mean(axis=0)
+    independent = encode(fixture.reshape(-1, len(names))[info["excluded"] :])
+    mean = independent.mean(axis=0)
+    pilot_rows = independent[: 6 * args.chains].reshape(6, args.chains, -1) if ahead else None
     shift = jnp.asarray(encode(start))
     rows = decode(shift)[0]
     np.testing.assert_allclose(start, rows, rtol=1e-12, atol=1e-12)
@@ -166,10 +191,12 @@ def run(args):
         args,
         r,
         projection_force=proposal_force if args.adjoint_sky else None,
+        ahead=ahead,
     )
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
-        background_bytes_per_round=r["force_host"]["bytes"] * args.steps + r["value_host"]["bytes"],
+        background_bytes_per_round=args.chain_groups
+        * (r["force_host"]["bytes"] * args.steps + r["value_host"]["bytes"]),
     )
     snapshot(out, r)
     print("Split setup", r["model_s"], r["host_setup_s"], flush=True)
@@ -223,6 +250,8 @@ def run(args):
         origin,
         compile_call,
         reference_force=grad if args.adjoint_sky else None,
+        ahead=ahead,
+        pilot_rows=pilot_rows,
     )
 
 
@@ -231,7 +260,19 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("data", type=Path)
     p.add_argument("positions", type=Path)
-    p.add_argument("--chains", type=int, choices=(2, 4, 8), default=8)
+    p.add_argument("--chains", type=int, choices=(2, 4, 8, 16), default=8)
+    p.add_argument(
+        "--chain-groups",
+        type=int,
+        choices=(1, 2, 4),
+        default=1,
+        help="Bound one physical launch to a group of independent chains",
+    )
+    p.add_argument(
+        "--prefetch",
+        action="store_true",
+        help="Prepare the following independent group on the CPU during a GPU evaluation",
+    )
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument(
         "--limber-blocks",
@@ -330,7 +371,11 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
-    if args.chains % args.width or (args.groups and args.wave_tiles != 1):
+    if args.prefetch and args.chain_groups == 1:
+        p.error("Prefetch needs at least two independent chain groups")
+    if args.chains % args.chain_groups or args.chains // args.chain_groups not in (2, 4, 8):
+        p.error("Use two, four or eight chains per group")
+    if (args.chains // args.chain_groups) % args.width or (args.groups and args.wave_tiles != 1):
         p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
     if (
         args.limber_moments or args.limber_blocks or args.angular_response

@@ -10,7 +10,7 @@ import numpy as np
 from .bridge import host_tree
 
 
-def paired_background(native, example, *, dual=True, split=False, workers=1):
+def paired_background(native, example, *, dual=True, split=False, workers=1, ahead=None):
     """One callback per drift. Run independent pairs on a bounded number of CPU workers."""
     if type(workers) is not int or workers < 1:
         raise ValueError("Use a positive CPU worker count")
@@ -39,7 +39,7 @@ def paired_background(native, example, *, dual=True, split=False, workers=1):
         with ThreadPoolExecutor(min(workers, len(pairs))) as pool:
             return stack(*pool.map(run, tuple(pairs)))
 
-    return host_tree(produce, example, split=split)
+    return host_tree(produce, example, split=split, ahead=ahead)
 
 
 def pack(x):

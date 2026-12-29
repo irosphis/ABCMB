@@ -10,11 +10,14 @@ def pilot(path, encode, names, chains):
     """Exclude the common seed rows before estimating a logit-space covariance."""
     ids, rows, _ = positions(path, len(names), 4)
     x = rows.reshape(-1, len(names))
-    if x.shape != (384, 27) or chains not in (2, 4, 8):
-        raise ValueError("The fixed posterior pilot requires 384 positions and 2, 4 or 8 chains")
+    if x.shape != (384, 27) or chains not in (2, 4, 8, 16):
+        raise ValueError(
+            "The fixed posterior pilot requires 384 positions and 2, 4, 8 or 16 chains"
+        )
     if len(np.unique(x[:, :6], axis=0)) != len(x):
         raise ValueError("Use distinct positions from the independent paired fixture")
-    samples = encode(x[8:])
+    excluded = max(8, chains)
+    samples = encode(x[excluded:])
     if not np.isfinite(samples).all():
         raise ArithmeticError("The pilot must be strictly inside the physical support")
     # Keep all 27 correlations, including the small spectral-amplitude variance.
@@ -33,7 +36,7 @@ def pilot(path, encode, names, chains):
             first_round=int(ids[0]),
             last_round=int(ids[-1]),
             samples=len(samples),
-            excluded=8,
+            excluded=excluded,
             method="symmetric square root of the pilot covariance",
         ),
     )

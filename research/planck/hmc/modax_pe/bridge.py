@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 
 
-def host_tree(compute, example, *, split=False):
+def host_tree(compute, example, *, split=False, ahead=None):
     """Pack leaves of each dtype into one buffer per callback crossing.
 
     compute must be pure and return only arrays and static PyTree
@@ -65,9 +65,17 @@ def host_tree(compute, example, *, split=False):
         ]
         return jax.tree.unflatten(tree, arrays)
 
-    def evaluate(x):
+    if ahead is not None and split:
+        raise ValueError("Submit prefetched groups through one ordered callback")
+    staged = ahead.bind(callback, structs) if ahead is not None else None
+
+    def evaluate(x, *queue):
         if (x.shape, x.dtype) != expected:
             raise ValueError("Use the original batch and dtype")
+        if queue:
+            if staged is None or len(queue) != 3 or (queue[0].shape, queue[0].dtype) != expected:
+                raise ValueError("Unexpected pending background layout")
+            return unpack(staged(x, *queue))
         return unpack(jax.pure_callback(callback, structs, x, vmap_method="sequential"))
 
     # A CPU producer can run while the GPU processes another independent batch.

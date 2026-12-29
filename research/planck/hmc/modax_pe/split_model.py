@@ -40,7 +40,7 @@ def endpoint_sky(solver, decode, variant):
     return sky, (table, angular, ()), projection
 
 
-def build(solver, example, args, log, *, projection_force=None):
+def build(solver, example, args, log, *, projection_force=None, ahead=None):
     """One compiled scan may use modax FP32 and the independent FP64 warp kernel.
 
     modax precision is process-wide. The warp implementation does not share
@@ -56,6 +56,7 @@ def build(solver, example, args, log, *, projection_force=None):
     from research.planck.hmc.operator.device.stages import interfaces
 
     from .evolution import solve
+    from .chain_groups import evaluate
     from .live import settings
 
     if solver.projection != Projection() or solver.evolution.pcr_precision != "fp64":
@@ -80,20 +81,32 @@ def build(solver, example, args, log, *, projection_force=None):
     )
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)
+    groups = args.chain_groups
+    if groups < 1 or len(example) % (2 * groups) or bool(ahead) != args.prefetch:
+        raise ValueError("Unexpected chain group layout")
+    example = example[: len(example) // groups]
+    log.update(chain_groups=groups, group_size=len(example), prefetch=ahead is not None)
+    if ahead is not None:
+        log["host_counters"] = ahead.counters
     value_host, log["value_host"] = paired_background(
-        native, example, dual=False, workers=args.host_workers
+        native, example, dual=False, workers=args.host_workers, ahead=ahead
     )
-    force_host, log["force_host"] = paired_background(native, example, workers=args.host_workers)
+    force_host, log["force_host"] = paired_background(
+        native, example, workers=args.host_workers, ahead=ahead
+    )
     prep = pipeline.prepare_pairs(lambda tree: tree, encode)
 
-    # A single launch across all modes and cosmologies. Only projection is pairwise.
+    # A single launch across the modes and cosmologies in one group.
     accept = make_call(pe, Grid(), 0, warp=True, evolution=solver.evolution)
     full, target_arrays, target_projection = endpoint_sky(solver, decode, args.endpoint_sky)
 
     def value(y, arrays):
-        physical, background = prep(value_host(y))
-        h, stats = accept(*physical, pe.k_axis_perturbations)
-        return checked(h, stats, full, (physical[-1], background, arrays), solver.samples)[0]
+        def one(rows, prepared):
+            physical, background = prep(prepared)
+            h, stats = accept(*physical, pe.k_axis_perturbations)
+            return checked(h, stats, full, (physical[-1], background, arrays), solver.samples)[0]
+
+        return evaluate(y, value_host, one, groups, prefetch=args.prefetch)
 
     opts = replace(
         settings("reduced", precision="single"),
@@ -164,7 +177,17 @@ def build(solver, example, args, log, *, projection_force=None):
             not contract and y.shape[-1] != 6
         ):
             raise ValueError("Supply six physical inputs for a pilot or 27 for a projected force")
-        physical, background = prep(force_host(y[:, :6]))
+        return evaluate(
+            y,
+            force_host,
+            lambda rows, data: joint_group(rows, data, arrays, contract),
+            groups,
+            prefetch=args.prefetch,
+            columns=not contract,
+        )
+
+    def joint_group(y, data, arrays, contract):
+        physical, background = prep(data)
         context = background[:2] if args.emit_sources else ()
         h, stats, _ = integrate(*physical, *context)
         if contract:

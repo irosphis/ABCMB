@@ -1,0 +1,118 @@
+{
+  "device": "cpu",
+  "pairs": 4,
+  "lanes": 2,
+  "rows": 48,
+  "input_hash": "73f7823433983ebcc2e04e522db4d35e32948386896d8e4aefc5227de33143e0",
+  "tests": [
+    {
+      "dual": false,
+      "host": {
+        "leaves": 57,
+        "buffers": 2,
+        "bytes": 12964032
+      },
+      "inputs": [
+        {
+          "elements": 14085200,
+          "hash": "f49231227855add4ecbcda1f4bda759bf435f995826e802759200af039f300d2",
+          "pure_callback_differences": [
+            {
+              "leaf": 58,
+              "shape": [
+                16,
+                1,
+                10254,
+                64
+              ],
+              "changed": 549685,
+              "absolute": 448.0,
+              "relative": 3.272031648652697e-13
+            }
+          ]
+        },
+        {
+          "elements": 14085200,
+          "hash": "5e6dda6ff5eecb6541d2a6542056198797dac904f9de56aa6f31653d9a14ca02",
+          "pure_callback_differences": [
+            {
+              "leaf": 58,
+              "shape": [
+                16,
+                1,
+                10254,
+                64
+              ],
+              "changed": 464123,
+              "absolute": 512.0,
+              "relative": 5.068568204761137e-13
+            }
+          ]
+        },
+        {
+          "elements": 14085200,
+          "hash": "e97b8471f1fcb748439b5cc9396fc50b4cbafaf610eb22610a63dc5e18d8977c",
+          "pure_callback_differences": [
+            {
+              "leaf": 58,
+              "shape": [
+                16,
+                1,
+                10254,
+                64
+              ],
+              "changed": 423330,
+              "absolute": 448.0,
+              "relative": 1.626739062042224e-13
+            }
+          ]
+        }
+      ],
+      "stats": [
+        {
+          "calls": 12,
+          "queued": 3,
+          "ready": 0,
+          "producer_s": 2.523871325000073,
+          "visible_s": 2.0444358820241177,
+          "queued_wait_s": 0.22481002101267222
+        }
+      ]
+    },
+    {
+      "dual": true,
+      "host": {
+        "leaves": 132,
+        "buffers": 2,
+        "bytes": 64828096
+      },
+      "inputs": [
+        {
+          "elements": 70427600,
+          "hash": "45af1715fd46d33d5c0547cb7ed808888b98c3e6d569d6cb27fe509a8efc75d9",
+          "pure_callback_differences": []
+        },
+        {
+          "elements": 70427600,
+          "hash": "e8561589349f516a3ddb13a7a30ce6cebbdd49dfd84c1a24fc1bec15637fca62",
+          "pure_callback_differences": []
+        },
+        {
+          "elements": 70427600,
+          "hash": "20e7bc6de457e090df29fac708c0a0b1e068c706215bc722ed65476d197c24ac",
+          "pure_callback_differences": []
+        }
+      ],
+      "stats": [
+        {
+          "calls": 12,
+          "queued": 3,
+          "ready": 2,
+          "producer_s": 6.143459498984157,
+          "visible_s": 4.30423665404669,
+          "queued_wait_s": 0.046062018009251915
+        }
+      ]
+    }
+  ]
+}

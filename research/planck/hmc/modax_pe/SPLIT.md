@@ -2,7 +2,7 @@
 
 [Integrator](split_hmc.py) · [Physical model](split_model.py) ·
 [Driver](run_split.py) · [Regression tests](test_split_hmc.py) ·
-[Full direct comparison](STREAM.md)
+[Full direct comparison](STREAM.md) · [Independent chain groups](CHAIN-GROUPS.md)
 
 ## Where the derivative work goes
 
@@ -41,7 +41,7 @@ Use the [fixed metric](STREAM.md) with the pilot covariance and curvature
 cap. Here the initial curvature estimate uses the proposed force model.
 Freeze all choices before any momenta are drawn. In chain $i$ write
 $q=q_i+Bz$, where $q$ is the transformed physical coordinate. Let
-$\bar q$ be the common pilot mean over 376 positions and
+$\bar q$ be the common pilot mean over 376 positions (368 with 16 chains) and
 $m_i=B^{-1}(\bar q-q_i)$, so $u=z-m_i$ is centered on that mean.
 Define the numerical target in these coordinates by $\pi(z)$, including
 the nonconstant Jacobian of the physical transformation. Momentum is
