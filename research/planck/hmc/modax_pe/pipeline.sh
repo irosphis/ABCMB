@@ -26,6 +26,9 @@ if [[ ${13:-} == sources ]]; then
     extra+=(--source-tiles 4 --host-workers 2)
     budget=10800
 fi
+if [[ ${14:-} == bessel ]]; then
+    extra+=(--radial-families 2)
+fi
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

@@ -210,6 +210,7 @@ if __name__ == "__main__":
     p.add_argument("data", type=Path)
     p.add_argument("positions", type=Path)
     p.add_argument("--chains", type=int, choices=(2, 4, 8), default=8)
+    p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
     p.add_argument("--groups", type=int, choices=(0, 1, 2, 4), default=0)
     p.add_argument("--width", type=int, choices=(2, 4, 8), default=2)
@@ -269,6 +270,8 @@ if __name__ == "__main__":
         p.error("The state budget must be zero or at least two")
     if args.chains % args.width or (args.groups and args.wave_tiles != 1):
         p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
+    if args.radial_families == 2 and args.projection != "shared":
+        p.error("Two radial families require the shared projection")
     if args.emit_sources and args.projection == "moving":
         p.error("Tile source emission needs the linear or shared projection")
     if args.quiet_tau and (args.sensitivity_budget or args.wave_tiles != 1 or args.groups):

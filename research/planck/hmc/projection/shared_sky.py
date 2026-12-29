@@ -27,8 +27,11 @@ class Schedule:
     tile: int = 192
     margin: float = 0.06
     order: int = 6
+    radials: int = 3
 
     def __post_init__(self):
+        if self.radials not in (2, 3):
+            raise ValueError("Use either two or three radial families")
         if self.tile < 1 or not 0 < self.margin < 0.25 or self.order not in (5, 6, 7):
             raise ValueError("Invalid tile, scale margin or stencil order")
 
@@ -76,19 +79,19 @@ def layout(ss, chi, settings):
     return tuple(blocks)
 
 
-@partial(jax.jit, static_argnames=("dtype", "chunk"))
-def build_tile(indices, k, chi, *, dtype, chunk=8):
-    """Form (wave, multipole, three radial functions, time) in bounded setup scratch."""
+@partial(jax.jit, static_argnames=("dtype", "chunk", "radials"))
+def build_tile(indices, k, chi, *, dtype, chunk=8, radials=3):
+    """Form (wave, multipole, radial functions, time) in bounded setup scratch."""
 
     def part(w):
         x = w[:, None] * chi[None, :]
 
         def radial(i):
-            return jnp.stack(bessel.phi_all(i)[1](x), axis=1)
+            return jnp.stack(bessel.phi_all(i)[1](x)[:radials], axis=1)
 
         return jax.vmap(radial)(indices).transpose(1, 0, 2, 3).astype(dtype)
 
-    return jax.lax.map(part, k.reshape(-1, chunk)).reshape(len(k), len(indices), 3, len(chi))
+    return jax.lax.map(part, k.reshape(-1, chunk)).reshape(len(k), len(indices), radials, len(chi))
 
 
 def build(ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32):
@@ -112,6 +115,7 @@ def build(ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32):
                 ss.k_axis_transfer[lo:hi],
                 chi,
                 dtype=dtype,
+                radials=settings.radials,
                 chunk=int(np.gcd(8, hi - lo)),
             )
         )
@@ -185,7 +189,7 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales):
     k = ss.k_axis_transfer
     pieces = []
     for (lo, hi, left, right, nl), table in zip(blocks, cache.tables, strict=True):
-        if table.shape != (hi - lo, nl, 3, len(cache.chi)):
+        if table.shape != (hi - lo, nl, settings.radials, len(cache.chi)):
             raise ValueError("Grid does not match the projection layout")
         dense = refine(
             k,
@@ -196,7 +200,14 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales):
             dscales,
             settings.order,
         )
-        value = transfers(table, dense, ss.scale_pol, norm, k[lo:hi], cache.chi)
+        if settings.radials == 2:
+            from . import two_radials
+
+            value = two_radials.transfers(
+                table, dense, ss.scale_pol, norm, ell, k[lo:hi], cache.chi
+            )
+        else:
+            value = transfers(table, dense, ss.scale_pol, norm, k[lo:hi], cache.chi)
         pieces.append(jnp.pad(value, ((0, 0), (0, 0), (0, 0), (0, len(ell) - nl), (0, 0))))
     return jnp.concatenate(pieces, axis=-1)
 

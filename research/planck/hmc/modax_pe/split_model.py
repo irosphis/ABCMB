@@ -103,7 +103,7 @@ def build(solver, example, args, log):
         integrate = solve(k, len(example), opts)
     if args.projection == "shared":
         chi, measure = pipeline.geometry(ss, background[0], physical[-1])
-        schedule = shared_sky.Schedule()
+        schedule = shared_sky.Schedule(radials=args.radial_families)
         tiles, cache = shared_sky.build(ss, chi[0], measure[0], schedule)
         small, low = long_waves.make(ss, cache.chi, schedule)
         ref_arrays = cache, (angle, lens_map.build(ss)), small

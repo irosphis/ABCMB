@@ -158,6 +158,54 @@ Jacobian, scores, smooth gradients and counters. The final analysis
 compares with the [matched baseline](DISCO.md), including paired
 likelihood residuals and the actual number of slow-path invocations.
 
+## Eliminating a radial family
+
+The [two-family operator](../projection/two_radials.py) uses the
+spherical Bessel equation at $x=\bar k\bar\chi>0$,
+
+$$
+ j_\ell''+\frac{2}{x}j_\ell'+\Big(1-\frac{L}{x^2}\Big)j_\ell=0,
+ \qquad L=\ell(\ell+1).
+$$
+
+ABCMB's third temperature kernel satisfies
+$\phi_2=(3j_\ell''+j_\ell)/2=(3L/(2x^2)-1)j_\ell-3j_\ell'/x$.
+Let $P$ be the unscaled polarization amplitude on the shifted grid,
+$p_T$ its temperature scale, and let $S_0,S_1$ include the wave factors
+from the first three coarse channels. Incorporate the time weights
+in these fields. The same moment $M$ now appears in both spectra,
+
+$$
+\begin{aligned}
+ M &= \sum_i j_\ell(x_i)P_i/x_i^2,\\
+ T &= \sum_i j_\ell(x_i)(S_{0i}-p_T P_i)
+     +\sum_i j_\ell'(x_i)(S_{1i}-3p_T P_i/x_i)
+     +\tfrac32 Lp_T M,\\
+ E &= \sqrt{6}\sqrt{3(\ell+2)(\ell+1)\ell(\ell-1)/8}\; M .
+\end{aligned}
+$$
+
+A single product of the zeroth family with two sets of columns gives
+the first sum and $M$ together. Another product gives the derivative
+sum. This reduces four time contractions per mode and ell to three,
+and the number of stored tables from three to two. No division by
+$p_T$ occurs. The same products handle all tangent columns and the
+long-wave complement remains native.
+
+For analytic kernels these equations are identities. The original
+three radial tables are interpolated independently at the transition
+and FP32 contractions round differently. The [host run](../projection/two-radial-host.json)
+therefore checks the effect in the full likelihood. At the two physical
+positions, the maximum absolute score change from three tables was
+$8.96\times10^{-5}$, the largest relative spectral derivative discrepancy
+was $3.00\times10^{-7}$ and the largest relative smooth-force change
+was $5.89\times10^{-5}$. Against the moving FP64 reference the
+corresponding values were $5.21\times10^{-4}$, $2.74\times10^{-4}$
+and $4.17\times10^{-4}$. The reference table bytes fell from
+1,558,987,776 to 1,039,325,184. The reduced table remains an opt-in
+proposal setting. Its separate speed contribution is unknown if
+measured together with other projection changes.
+
 ## Reproduce
 
 Use the [GPU environment](cu13.txt) and the same physical fixture as
@@ -168,12 +216,13 @@ BASE points to the matched DISCO run. Each analysis needs the HMC and
 Planck modules on the Python path. The extended run below adds the
 early system, reverse optics, optical-depth and time-coordinate
 changes, the double-precision Debye table and the five-field
-[source and CPU dispatch](SOURCES.md) measurements.
+[source and CPU dispatch](SOURCES.md) measurements. The final `bessel`
+argument selects two tables for the shared path. Omit it for three.
 
 ```bash
-bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" pipeline "$WORK/positions.npz" 4 2 6 "double single" regimes optics dynamics paired sources
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" pipeline "$WORK/positions.npz" 4 2 6 "double single" regimes optics dynamics paired sources bessel
 python -m modax_pe.compare_pipeline out "$BASE/out" comparison.json
 JAX_ENABLE_X64=true python -m pytest --import-mode=importlib \
-    "$HMC"/projection/test_{channels,shared_sky}.py \
+    "$HMC"/projection/test_{channels,shared_sky,two_radials}.py \
     "$HMC"/modax_pe/test_{pipeline,windows,stream,source_tiles,host_pairs}.py
 ```
