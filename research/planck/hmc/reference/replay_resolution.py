@@ -72,15 +72,15 @@ def compute(source, level, output):
     return source.name, sum(costs)
 
 
-def check_file(source, path):
+def check_file(source, path, chains):
     with np.load(source, allow_pickle=False) as f, np.load(path, allow_pickle=False) as g:
         np.testing.assert_array_equal(f["x"], g["x"])
         np.testing.assert_allclose(f["cobaya"][:, 3], g["cobaya"][:, 3], rtol=0, atol=1e-9)
         for key, shape in (
-            ("c", (4, 4, 2509)),
-            ("x", (4, 27)),
-            ("cobaya", (4, 4)),
-            ("elapsed", (4,)),
+            ("c", (chains, 4, 2509)),
+            ("x", (chains, 27)),
+            ("cobaya", (chains, 4)),
+            ("elapsed", (chains,)),
         ):
             if g[key].shape != shape or not np.isfinite(g[key]).all():
                 raise ValueError(f"Incomplete {path} {key}")
@@ -102,7 +102,8 @@ def run(args):
     if (
         base["names"] != NAMES
         or base["components"] != list(LIKES)
-        or base["chains"] != 4
+        or type(base["chains"]) is not int
+        or base["chains"] < 2
         or base["theory"] != config(args.data)["theory"]
     ):
         raise ValueError("Reference configuration changed")
@@ -112,6 +113,9 @@ def run(args):
     ]
     digest = hashlib.sha256()
     for p in paths:
+        with np.load(p, allow_pickle=False) as inputs:
+            if inputs["x"].shape != (base["chains"], len(NAMES)):
+                raise ValueError(f"Unexpected physical row count in {p}")
         digest.update(p.read_bytes())
     settings = dict(
         level=args.level,
@@ -121,7 +125,7 @@ def run(args):
         components=list(LIKES),
         first=base["first"],
         stride=base["stride"],
-        chains=4,
+        chains=base["chains"],
         rounds=args.rounds,
         source_sha256=digest.hexdigest(),
     )
@@ -138,14 +142,23 @@ def run(args):
     for p in paths:
         dst = args.out / p.name
         if dst.is_file():
-            check_file(p, dst)
+            check_file(p, dst, base["chains"])
         else:
             todo.append(p)
     if not todo:
         print("All reference rows checked")
         return
     start = time.time()
-    print("Solving", args.level, len(todo), "groups of four, workers", args.workers, flush=True)
+    print(
+        "Solving",
+        args.level,
+        len(todo),
+        "groups of",
+        base["chains"],
+        "workers",
+        args.workers,
+        flush=True,
+    )
     with ProcessPoolExecutor(
         max_workers=args.workers,
         mp_context=mp.get_context("spawn"),
@@ -155,14 +168,14 @@ def run(args):
         jobs = [pool.submit(compute, p, args.level, args.out) for p in todo]
         for i, (p, j) in enumerate(zip(todo, jobs, strict=True), 1):
             name, t = j.result()
-            check_file(p, args.out / p.name)
+            check_file(p, args.out / p.name, base["chains"])
             if i == 1 or i == len(todo) or i % 4 == 0:
                 print(
                     args.level,
                     i,
                     len(todo),
                     name,
-                    round(t / 4, 3),
+                    round(t / base["chains"], 3),
                     round(time.time() - start, 2),
                     flush=True,
                 )

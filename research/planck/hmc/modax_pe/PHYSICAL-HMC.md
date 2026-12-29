@@ -36,6 +36,10 @@ less. Across 30 comparisons of quantiles at 2.5, 16, 50, 84 and 97.5
 percent, the largest difference was 1.93 pooled quantile MCSE or less.
 Marginal agreement cannot exclude a smaller common numerical error.
 
+[A matched 768-position comparison](../reference/PHYSICAL-PAIRS.md)
+resolves changes of approximately 0.037 posterior SD in optical depth
+and spectral tilt when reweighting to the original CLASS resolution.
+
 ## What runs where
 
 * Two CPU workers prepare thermal and background inputs. A compiled
