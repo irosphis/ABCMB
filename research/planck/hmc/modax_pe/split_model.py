@@ -104,14 +104,19 @@ def build(
     pe, ss = solver.model.PE, solver.model.SS
     # Keep the acceptance path on the original background integrators.
     # Only the physical proposal can change the chemistry schedule.
-    model = solver.model
-    if args.saha_panels:
-        from .saha import activate
+    offline = getattr(args, "pilot_bank", None) is not None
+    if offline and not (args.saha_panels and args.pilot_kicks and args.modax_endpoint):
+        raise ValueError("A stored response requires the native thermal path for FP64 acceptance")
+    native = None
+    if not offline:
+        model = solver.model
+        if args.saha_panels:
+            from .saha import activate
 
-        model = activate(model)
-    _, (native, _, _) = stages(
-        model, map_recombination=True, late_tau=args.late_tau, integral_order=args.force_cells
-    )
+            model = activate(model)
+        _, (native, _, _) = stages(
+            model, map_recombination=True, late_tau=args.late_tau, integral_order=args.force_cells
+        )
     endpoint_background = (
         stages(solver.model, map_recombination=True)[1][0] if args.saha_panels else native
     )
@@ -157,9 +162,10 @@ def build(
             native, example, workers=args.host_workers
         )
         force_native = partial(native, tau_only=True)
-    force_host, log["force_host"] = paired_background(
-        force_native, example, workers=args.host_workers, ahead=ahead
-    )
+    if not offline:
+        force_host, log["force_host"] = paired_background(
+            force_native, example, workers=args.host_workers, ahead=ahead
+        )
     prep = pipeline.prepare_pairs(lambda tree: tree, encode)
 
     # A single launch across the modes and cosmologies in one group.
@@ -208,6 +214,18 @@ def build(
         if queue:
             return one(y, value_host(y[:, :6], *queue))
         return evaluate(y, value_host, one, value_groups, prefetch=args.prefetch)
+
+    if offline:
+        # The production worker has no Enzyme pilot stage and no shared sky.
+        log.update(
+            host_workers=args.host_workers,
+            optics="frozen pilot",
+            target_options=target_options,
+            endpoint_sky=args.endpoint_sky,
+            projection=target_projection.options(),
+            force_cell_order=args.force_cells,
+        )
+        return None, value, (None, jax.block_until_ready(target_arrays))
 
     opts = replace(
         settings("reduced", precision="single"),

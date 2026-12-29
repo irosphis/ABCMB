@@ -1,0 +1,81 @@
+"""An offline pilot cannot change the target or turn into a live tangent producer."""
+
+from hashlib import sha256
+import json
+
+import numpy as np
+import pytest
+
+from .chain_groups import production_work
+from .pilot_bank import IDENTITY, check_scores, pack, read
+
+
+def fixture(folder):
+    log = {k: [] for k in IDENTITY}
+    log.update(
+        integrator="split",
+        optics="shared",
+        chains=16,
+        diagnostic_precision=False,
+        atomic_rates=True,
+        lens_reconstruction=False,
+        completed=8,
+        block=8,
+        pilot=dict(positions_sha256="pilot"),
+        initial_joint={"first_s": 25.0},
+        saha_panels=True,
+    )
+    (folder / "summary.json").write_text(json.dumps(log))
+    rows = np.arange(16 * 27, dtype=float).reshape(16, 27)
+    np.savez(folder / "metric.npz", x=rows)
+    for i in range(0, 16, 4):
+        np.savez(
+            folder / f"columns_{i:02d}.npz",
+            rows=rows[i : i + 4],
+            c=np.zeros((4, 4, 2509)),
+            jac=np.full((6, 4, 4, 2509), i + 1.0),
+            parts=np.zeros((4, 4)),
+            grad=rows[i : i + 4],
+        )
+    return log, rows
+
+
+def test_bank_requires_digest_rows_and_target(tmp_path):
+    log, rows = fixture(tmp_path)
+    path = tmp_path / "pilot.npz"
+    digest = pack(tmp_path, path)
+    assert digest == sha256(path.read_bytes()).hexdigest()
+    data, meta = read(path, digest, log, rows)
+    assert meta["original_joint_s"] == 25.0
+    assert data["jac"][5, 12, 3, -1] == 13
+    check_scores(data, data["parts"], rows, np.ones(27))
+    with pytest.raises(AssertionError):
+        check_scores(data, data["parts"], rows + 1.0, np.ones(27))
+    with pytest.raises(ValueError, match="SHA-256"):
+        read(path, "b" * 64, log, rows)
+    with pytest.raises(AssertionError):
+        read(path, digest, log, rows[::-1])
+    for key in ("pilot", "names", "scales", "center", "components", "endpoint_lowE"):
+        with pytest.raises(ValueError, match="settings"):
+            read(path, digest, {**log, key: None}, rows)
+    with pytest.raises(FileExistsError):
+        pack(tmp_path, path)
+
+
+def test_no_second_thermal_producer():
+    counts = dict(calls=16, queued=8, crossing=0, ready=8, crossing_ready=0)
+    report = dict(
+        pilot_bank={"replayed": True},
+        pilot_kicks=True,
+        host_counters=[counts],
+        steps=1,
+        block=8,
+        chain_groups=4,
+        value_groups=2,
+        series=[dict(host=[counts])],
+    )
+    stats = production_work(report)
+    assert stats["endpoint"]["calls"] == 16 and stats["force"]["calls"] == 0
+    report["series"][0]["host"].append(counts)
+    with pytest.raises(ValueError, match="Unexpected producer"):
+        production_work(report)

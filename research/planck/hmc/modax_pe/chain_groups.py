@@ -192,7 +192,13 @@ def production_work(report):
     for block in report["series"]:
         # split_model binds the endpoint first. A resumed allocation may
         # independently enable or disable prefetch after its paired check.
-        value, force = block["host"]
+        if report.get("pilot_bank") is not None:
+            if not report.get("pilot_kicks") or len(block["host"]) != 1:
+                raise ValueError("Unexpected producer in a pilot-bank run")
+            value = block["host"][0]
+            force = {k: 0 for k in value}
+        else:
+            value, force = block["host"]
         enabled = bool(value["queued"])
         result["prefetched_blocks"] += int(enabled)
         for name, stats, calls, changes, width in (

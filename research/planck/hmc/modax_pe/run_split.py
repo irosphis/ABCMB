@@ -260,6 +260,13 @@ def _run(args, ahead, finish=None):
     )
     if r["kernel"]["max_step"] != 0.03:
         raise ValueError("Expected the isolated 0.03 ceiling")
+    bank = None
+    if args.pilot_bank is not None:
+        from . import pilot_bank
+
+        t = time.perf_counter()
+        bank, r["pilot_bank"] = pilot_bank.read(args.pilot_bank, args.bank_sha256, r, rows)
+        r["pilot_bank"]["load_s"] = time.perf_counter() - t
     snapshot(out, r)
     evolution = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
     solver, r["model_s"] = measured(
@@ -293,15 +300,25 @@ def _run(args, ahead, finish=None):
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
         background_bytes_per_round=(
-            args.chain_groups * r["force_host"]["bytes"] * (0 if args.pilot_kicks else args.steps)
+            (0 if args.pilot_kicks else args.chain_groups * r["force_host"]["bytes"] * args.steps)
             + r["value_groups"] * r["value_host"]["bytes"]
         ),
     )
     snapshot(out, r)
     print("Split setup", r["model_s"], r["host_setup_s"], flush=True)
-    (c, jac), r["initial_joint"] = timed(jax.jit(joint), (rows[:, :6], arrays[0]), 0)
+    if bank is None:
+        (c, jac), r["initial_joint"] = timed(jax.jit(joint), (rows[:, :6], arrays[0]), 0)
+    else:
+        if joint is not None or arrays[0] is not None:
+            raise RuntimeError("Unexpected pilot device stage")
+        c, jac = jax.device_put((bank["c"], bank["jac"]))
+        r["initial_joint"] = None
     terms, gx, gc = proposal_force(rows, c)
     grad = pullback(gx, gc, jac)
+    if bank is not None:
+        pilot_bank.check_scores(bank, terms, grad, scale)
+        del bank
+        r["pilot_bank"]["replayed"] = True
     for i in range(0, len(rows), 4):
         sl = slice(i, i + 4)
         save(
@@ -566,6 +583,10 @@ if __name__ == "__main__":
         help="Move nine whitened coordinates by HMC and refresh the other 18 conditionally",
     )
     p.add_argument(
+        "--pilot-bank", type=Path, help="Frozen physical derivative data for pilot kicks only"
+    )
+    p.add_argument("--bank-sha256", help="Required content digest of the pilot bank")
+    p.add_argument(
         "--pilot-kicks",
         action="store_true",
         help="Kick at the two ends with fixed pilot derivatives and one fresh FP64 solve",
@@ -605,6 +626,17 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if (args.pilot_bank is None) != (args.bank_sha256 is None):
+        p.error("Provide both --pilot-bank and --bank-sha256")
+    if args.pilot_bank is not None and not (
+        args.pilot_kicks
+        and args.modax_endpoint
+        and args.saha_panels
+        and args.chains == 16
+        and args.join_values
+        and args.projection == "shared"
+    ):
+        p.error("Use a stored bank only for 16 pilot-kick chains with the modax FP64 endpoint")
     if args.pilot_kicks and (
         not args.separate_foreground
         or args.steps != 1
