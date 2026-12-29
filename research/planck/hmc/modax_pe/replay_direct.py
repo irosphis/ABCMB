@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from dynamics import amplitude_coordinates, coordinates, refresh
+from foreground import FIXED
 from reference.cost import telemetry
 
 
@@ -23,6 +24,7 @@ def trace(
     foreground=False,
     kick_scale=None,
     inner_steps=1,
+    separate_foreground=False,
 ):
     """Use only stored forces and components, without rerunning the solver."""
     q = initial["z"]
@@ -42,6 +44,11 @@ def trace(
         raise ValueError("Unexpected interior probe grid")
     if inner_steps < 1 or (inner_steps != 1 and origin is None):
         raise ValueError("Nested steps require a split trajectory")
+    if separate_foreground and (not foreground or origin is None or inner_steps != 1):
+        raise ValueError("Require conditional foreground moves after a restricted split orbit")
+    active = FIXED if separate_foreground else q.shape[1]
+    moves = np.arange(q.shape[1]) < active
+    stored_q = q
     conditional = None
     if foreground:
         from .conditional_replay import validator
@@ -64,6 +71,14 @@ def trace(
             check("momentum", record["p0"][i], p)
             y, g = q, force
             length = record["position"].shape[1]
+            if separate_foreground:
+                fixed = record["position"][i, :, :, active:]
+                np.testing.assert_array_equal(
+                    fixed, np.broadcast_to(stored_q[:, active:], fixed.shape)
+                )
+                np.testing.assert_array_equal(
+                    record["p1"][i, :, active:], record["p0"][i, :, active:]
+                )
             if inner_steps > 1:
                 if (length - 1) % inner_steps:
                     raise ValueError("Partial inner step sequence")
@@ -82,7 +97,11 @@ def trace(
                         angle = np.where(np.arange(y.shape[-1]) < 6, slow, angle / inner_steps)
                     c, s = np.cos(angle), np.sin(angle)
                     u = y - origin
-                    y, p = origin + c * u + s * p, c * p - s * u
+                    shifted, rotated = origin + c * u + s * p, c * p - s * u
+                    if separate_foreground:
+                        shifted = np.where(moves, shifted, y)
+                        rotated = np.where(moves, rotated, p)
+                    y, p = shifted, rotated
                 check("drift", record["position"][i, step], y)
                 query = y
                 if kick_scale is not None and step < length - 1:
@@ -98,7 +117,8 @@ def trace(
                 if origin is None:
                     p = p + 0.5 * dt * g
                 elif step < length - 1:
-                    p = p + (dt / inner_steps) * (g + y - origin)
+                    updated = p + (dt / inner_steps) * (g + y - origin)
+                    p = np.where(moves, updated, p) if separate_foreground else updated
                 else:
                     np.testing.assert_array_equal(g, np.zeros_like(g))
             check("kick", record["p1"][i], p)
@@ -133,7 +153,8 @@ def trace(
                     unchanged = ~record["fg_accept"][i]
                     np.testing.assert_array_equal(refreshed[unchanged], force[unchanged])
                     force = refreshed
-            check("retained_position", record["z"][i], q)
+            stored_q = record["z"][i]
+            check("retained_position", stored_q, q)
             check("retained_physical", record["x"][i], physical(q)[0])
             check("retained_parts", record["retained"][i], parts)
             check("retained_logp", record["logp"][i], lp)
@@ -251,6 +272,7 @@ def audit(folder, samples):
             foreground=foreground,
             kick_scale=report.get("kick_scale"),
             inner_steps=report.get("inner_steps", 1),
+            separate_foreground=report.get("separate_foreground", False),
         )
     with (
         np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,

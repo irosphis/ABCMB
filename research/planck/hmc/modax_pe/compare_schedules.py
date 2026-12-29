@@ -155,6 +155,7 @@ def compute(reference, jobs, *, metric_tolerance=0.0):
             duration=invariant["duration"],
             outer=log["steps"],
             inner=log.get("inner_steps", 1),
+            hmc_coordinates=9 if log.get("separate_foreground", False) else len(NAMES),
             group_pullback=log.get("group_pullback", False),
             per_round_s=t,
             transitions_per_second=log["chains"] / t,

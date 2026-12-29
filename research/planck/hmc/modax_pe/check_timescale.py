@@ -11,10 +11,14 @@ import numpy as np
 from . import direct_hmc, kick_groups
 
 
-def run():
-    chains, slow_steps, fast_steps = 16, 1, 4
+def run(*, separate=False):
+    chains, slow_steps, fast_steps = 16, 1, 1 if separate else 4
     seed, burn, retained = 25071986, 256, 4096
-    rho, height, dt = 0.35, 1.2, 1.16
+    rho, height = 0.35, 1.2
+    dt = np.pi / 2 if separate else 1.16
+    second = 9 if separate else 6
+    shear = 0.21 if separate else 0.0
+    root = jnp.eye(27).at[second, 0].set(shear)
 
     def decode(x):
         return x, jnp.zeros((len(x),), x.dtype), None, None
@@ -30,9 +34,9 @@ def run():
 
     def score(x, c):
         a = c[:, 0, 2]
-        b = x[:, 6] - rho * a
+        b = x[:, second] - rho * a
         gaussian = -0.5 * jnp.sum(x * x, axis=1)
-        change = 0.5 * (x[:, 6] ** 2 - b**2)
+        change = 0.5 * (x[:, second] ** 2 - b**2)
         jump = -height * (a * b > 0)
         return jnp.stack((change, jnp.zeros_like(a), jump, gaussian), axis=1)
 
@@ -49,14 +53,41 @@ def run():
         join_values=True,
         grid_kicks=True,
         inner_steps=fast_steps,
+        separate_foreground=separate,
     )
-    kernel = direct_hmc.block(None, steps=slow_steps, count=burn + retained, orbit=orbit)
+
+    def exact_conditional(current, cache, endpoint, accepted, metric, diagnostic, *, columns):
+        # A test-only Gibbs step. The first residual has half-normal
+        # magnitude with a sign conditional on the retained active state.
+        key, position, _, force, _ = current
+        next_key, signs, magnitudes = jax.random.split(cache[0], 3)
+        a = position[:, 0]
+        same = jax.random.bernoulli(signs, jnp.where(a == 0, 0.5, jax.nn.sigmoid(-height)))
+        noise = jax.random.normal(magnitudes, (chains, 27 - second), dtype=position.dtype)
+        sign = jnp.where(same == (a >= 0), 1.0, -1.0)
+        b = sign * jnp.abs(noise[:, 0])
+        residuals = noise.at[:, 0].set(b + (rho - shear) * a)
+        pos = position.at[:, second:].set(residuals)
+        x = pos @ metric.T
+        parts = score(x, value(x, 0.0))
+        return (key, pos, parts.sum(1), force, parts, next_key), {}
+
+    kernel = direct_hmc.block(
+        None,
+        steps=slow_steps,
+        count=burn + retained,
+        orbit=orbit,
+        after=exact_conditional if separate else None,
+    )
 
     @jax.jit
     def sample(key, state):
         q = (key, state, base.sum(1), state, base)
-        _, log = kernel(q, dt, jnp.eye(27), 0.16, 0.0)
-        return log["z"][burn:, :, (0, 6)], log["accepted"][burn:]
+        if separate:
+            q = (*q, jax.random.fold_in(key, 735))
+        _, log = kernel(q, dt, root, 0.16, 0.0)
+        x = log["z"][burn:] @ root.T
+        return x[:, :, (0, second)], log["accepted"][burn:]
 
     raw, accept = jax.device_get(sample(jax.random.PRNGKey(seed), z))
     a, x = raw.transpose(2, 0, 1)
@@ -88,6 +119,8 @@ def run():
         dt=dt,
         physical_calls=slow_steps,
         nuisance_substeps=fast_steps,
+        hmc_coordinates=9 if separate else 27,
+        metric_shear=shear,
         rho=rho,
         height=height,
         force_bias=0.16,
@@ -101,6 +134,8 @@ def run():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    output = parser.parse_args().output
-    result = run()
+    parser.add_argument("--separate-foreground", action="store_true")
+    args = parser.parse_args()
+    output = args.output
+    result = run(separate=args.separate_foreground)
     output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

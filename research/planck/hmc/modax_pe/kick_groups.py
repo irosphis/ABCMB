@@ -3,9 +3,19 @@
 import jax
 import jax.numpy as jnp
 from blackjax.mcmc.integrators import IntegratorState
+from foreground import FIXED
 from score import make_force, pullback
 
 from .split_hmc import physical_pullback, probe, rotate
+
+
+def rotate_core(z, p, center, angle):
+    """Leave the whitened foreground residuals and their momenta exactly unchanged."""
+    q, v = rotate(z[..., :FIXED], p[..., :FIXED], center[..., :FIXED], angle)
+    return (
+        jnp.concatenate((q, z[..., FIXED:]), axis=-1),
+        jnp.concatenate((v, p[..., FIXED:]), axis=-1),
+    )
 
 
 def interleave(
@@ -22,6 +32,7 @@ def interleave(
     join_values=False,
     grid_kicks=False,
     inner_steps=1,
+    separate_foreground=False,
 ):
     """Step one group at a time, filling the host queue once per orbit.
 
@@ -35,6 +46,9 @@ def interleave(
         raise ValueError("Need at least four equal groups to overlap a double-width endpoint")
     if inner_steps < 1 or (inner_steps > 1 and (not join_values or adjoint)):
         raise ValueError("Inner steps require joined endpoints and explicit physical columns")
+    if separate_foreground and (inner_steps != 1 or shift.shape[1] <= FIXED):
+        raise ValueError("Separate foreground refresh needs one kick and a foreground block")
+    flow = rotate_core if separate_foreground else rotate
     if inner_steps > 1:
         from .timescale import half_angles, inner_orbit, regroup
     rows = len(shift) // groups
@@ -48,7 +62,7 @@ def interleave(
         first_value = groups * steps
         count = first_value if join_values else first_value + groups
         half = 0.5 * dt if inner_steps == 1 else half_angles(dt, inner_steps, shift.shape[-1])
-        z, p = rotate(initial.position, initial.momentum, center, half)
+        z, p = flow(initial.position, initial.momentum, center, half)
         first_probe = probe(z) if grid_kicks else z
         x = decode(first_probe @ root.T + shift)[0]
         carry = (z.reshape(shape), p.reshape(shape), x.reshape(shape), jnp.zeros((), z.dtype))
@@ -99,7 +113,7 @@ def interleave(
                     proposal,
                     grid_kicks=grid_kicks,
                 )
-                moved = rotate(*pair, origin, half)
+                moved = flow(*pair, origin, half)
             else:
                 c, parts, gradient = kick() if join_values else jax.lax.cond(at_end, endpoint, kick)
                 location = jnp.where(at_end, u, probe(u)) if grid_kicks else u
@@ -116,8 +130,13 @@ def interleave(
 
                 # Keep the two original half rotations around each kick.
                 # The final rotation stops at the physical MH endpoint.
-                moved = rotate(u, w + dt * (g + (u - origin)), origin, half)
-            further = rotate(*moved, origin, half)
+                # Pull back the full score first. A lower triangular metric
+                # couples foreground responses into the nine active forces.
+                v_next = w + dt * (g + (u - origin))
+                if separate_foreground:
+                    v_next = jnp.concatenate((v_next[:, :FIXED], w[:, FIXED:]), axis=-1)
+                moved = flow(u, v_next, origin, half)
+            further = flow(*moved, origin, half)
             again = index + groups < first_value
             nq, nv = jax.tree.map(lambda a, b: jnp.where(again, a, b), further, moved)
             nq, nv = jnp.where(at_end, u, nq), jnp.where(at_end, w, nv)

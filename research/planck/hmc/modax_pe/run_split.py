@@ -145,6 +145,7 @@ def launch(
             join_values=args.join_values,
             grid_kicks=args.grid_kicks,
             inner_steps=args.inner_steps,
+            separate_foreground=args.separate_foreground,
         )
     kernel = block(None, steps=args.steps, count=args.block, orbit=orbit, after=after)
     advance(args, report, state, (root, *arrays), kernel, device, physical, compile_call)
@@ -213,6 +214,7 @@ def _run(args, ahead, finish=None):
         components=["Plik", "Commander", "SimAll", "prior"],
         steps=args.steps,
         inner_steps=args.inner_steps,
+        separate_foreground=args.separate_foreground,
         block=args.block,
         blocks=args.blocks,
         chains=args.chains,
@@ -508,6 +510,11 @@ if __name__ == "__main__":
         default=1,
         help="Nuisance substeps per slow drift, sharing one physical sky and six derivatives",
     )
+    p.add_argument(
+        "--separate-foreground",
+        action="store_true",
+        help="Move nine whitened coordinates by HMC and refresh the other 18 conditionally",
+    )
     p.add_argument("--dt", type=float, default=0.58)
     p.add_argument("--block", type=int, default=8)
     p.add_argument("--blocks", type=int, default=4)
@@ -538,6 +545,12 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.separate_foreground and (
+        not args.interleave or args.foreground <= 0 or args.inner_steps != 1
+    ):
+        p.error(
+            "Use --interleave, positive --foreground and one inner step to separate foregrounds"
+        )
     if args.foreground < 0:
         p.error("Use a nonnegative conditional foreground count")
     if args.join_values and (

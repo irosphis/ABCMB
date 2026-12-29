@@ -10,6 +10,8 @@ precision projector. There is no surrogate for a theory evaluation.
 physical gradients per proposal, a separate FP64 endpoint, and a
 conditional foreground update. All 27 parameters passed the stated
 diagnostic cuts in 512 transitions per chain.
+[Separate foreground moves](CORE.md) restrict the Hamiltonian orbit to
+nine whitened coordinates and keep the full joint acceptance tests.
 [Multiple time scales](TIMESCALE.md) reuse one physical spectrum and
 its six sensitivity columns during several nuisance updates.
 [Physical FP64 endpoints](ENDPOINTS.md) combine the value-only

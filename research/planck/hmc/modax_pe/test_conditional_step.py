@@ -22,8 +22,8 @@ from .run_stream import advance
 from .split_hmc import KICK_SCALE, grid_force, split
 
 
-@pytest.mark.parametrize("direct", [False, True])
-def test_full_orbit_with_retained_sky(tmp_path, direct):
+@pytest.mark.parametrize("direct,separate", [(False, False), (True, False), (False, True)])
+def test_full_orbit_with_retained_sky(tmp_path, direct, separate):
     """Analytic conditional with the real bounds, nonlinear transforms and a discrete score."""
     names = FIXTURE["names"]
     center, scale = map(np.asarray, (FIXTURE["center"], FIXTURE["scale"]))
@@ -86,6 +86,25 @@ def test_full_orbit_with_retained_sky(tmp_path, direct):
     if direct:
         evaluate = column_force(joint, score, physical, retain_columns=True)
         sampler = block(evaluate, steps=2, count=5, after=update)
+    elif separate:
+        from .kick_groups import interleave
+
+        flow = interleave(
+            jnp.asarray(origin),
+            shift,
+            2,
+            decode,
+            lambda x, context, *, queue: joint(x),
+            lambda x, context, *, queue: sky(x),
+            score,
+            grid_kicks=True,
+            separate_foreground=True,
+        )
+
+        def orbit(start, dt, steps, metric):
+            return flow(start, dt, steps, metric, None, None)
+
+        sampler = block(None, steps=2, count=5, orbit=orbit, after=update)
     else:
         orbit = split(origin, grid_force(force), endpoint)
         sampler = block(None, steps=2, count=5, orbit=orbit, after=update)
@@ -106,6 +125,7 @@ def test_full_orbit_with_retained_sky(tmp_path, direct):
         scales=scale.tolist(),
         integrator="verlet" if direct else "split",
         retained_columns=direct,
+        separate_foreground=separate,
         kick_scale=None if direct else KICK_SCALE,
         start=0.0,
         amplitude=True,

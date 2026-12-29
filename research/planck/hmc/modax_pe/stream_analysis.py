@@ -129,6 +129,13 @@ def analyze(base, out, controls):
 
     stats, x = summarize(raw["x"], info)
     write(motion(folder, raw, stats), out / "moves.json")
+    if split:
+        from .split_work import profile
+
+        write(
+            profile(folder, s, stats["discarded_per_chain"], stats["kept_per_chain"]),
+            out / "split-work.json",
+        )
     stem = out / "direct"
     write(stats, stem.with_suffix(".json"))
     np.savez(stem.with_suffix(".npz"), x=x, names=np.asarray(NAMES))
@@ -150,6 +157,7 @@ def analyze(base, out, controls):
         physical_gradients_per_proposal=s["steps"],
         score_kicks_per_proposal=s["steps"] * s.get("inner_steps", 1),
         inner_steps=s.get("inner_steps", 1),
+        hmc_coordinates=9 if s.get("separate_foreground", False) else len(s["names"]),
         conditional_foreground=checked.get("foreground"),
         foreground_candidates=s.get("foreground", 0),
         retained_columns=s.get("retained_columns", False),
