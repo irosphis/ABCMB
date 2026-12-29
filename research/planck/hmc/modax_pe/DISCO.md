@@ -92,3 +92,38 @@ python -m modax_pe.compare_linear out linear.json
 Inspect solver statuses, table jumps and matched Planck offsets in
 addition to elapsed time. Speed ratios are for this conditional
 comparison, and do not predict a ratio of independent samples per second.
+
+## Read the bottleneck on the same inputs
+
+[attribution.py](attribution.py) uses the same four measured batches for
+each calculation after two excluded batches. It checks the positions
+bit for bit. Each total consists of external preparation, evolution,
+projection, score and measured residual time. Preparation in the
+[overlapped path](SKY.md) includes only visible waiting and transfer.
+The reference includes its own background in evolution. In particular,
+a zero in its preparation column does not imply a free background.
+The optical comparison includes the reconstruction of ABCMB output
+tables. DISCO writes more specialized sources in the solver itself.
+
+The difference in each column retains its sign. Their sum is the
+time gap. A stage share can exceed one when a different stage offsets
+the improvement. Changing the ODE precision alone tests a different
+question from factoring the source or precomputing the spline maps.
+The four shared rows of timing data make the measured differences
+additive. They cannot remove clock variation or separate all the
+differences in the physical models. The larger sample in the matched
+driver remains useful for estimating the warm spread and numerical
+residuals. In particular, these costs exclude an HMC acceptance test.
+
+Run from the matched comparison with an optional second set of timings.
+The last command requires the independent [CLASS resolution runs](../reference/RESOLUTION.md).
+It compares all 384 physical scores with the tighter reference and
+reports signed reweighted shifts, absolute spectra by band and TE
+differences scaled by the positive TT/EE envelope at TE zeros.
+
+```bash
+python -m modax_pe.attribution out stages.json
+python -m modax_pe.attribution out shared.json --candidate "$PIPELINE/out"
+python -m modax_pe.plot_stages shared.json ABCMB-T4-stages
+python -m modax_pe.compare_target "$BASE" "$TIGHT" out matched.json --data "$DATA"
+```
