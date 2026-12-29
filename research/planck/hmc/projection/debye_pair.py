@@ -10,6 +10,21 @@ SEGMENTS = 2048
 DEGREE = 18
 KNOTS = (DEGREE + 1) * SEGMENTS
 LIMIT = WIDTH * SEGMENTS
+TILE = 32
+
+
+def pack(table):
+    """Store adjacent (j_l, j_{l+1}) coefficients in 32-segment tiles.
+
+    Consecutive k lanes now read consecutive double pairs at a fixed
+    Horner degree. Keep the external dimensions and stride per multipole.
+    """
+    if table.ndim != 3 or table.shape[1:] != (KNOTS, 2) or table.dtype != np.float64:
+        raise ValueError("Require one FP64 coefficient table per multipole")
+    if SEGMENTS % TILE:
+        raise ValueError("Incomplete radial coefficient tile")
+    grouped = table.reshape(len(table), SEGMENTS // TILE, TILE, DEGREE + 1, 2)
+    return grouped.swapaxes(2, 3).reshape(table.shape)
 
 
 def operators():

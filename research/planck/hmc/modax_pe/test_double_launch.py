@@ -124,16 +124,19 @@ def test_accepted_value_comparison_keeps_points_and_order(tmp_path, monkeypatch)
     pe = SimpleNamespace(k_axis_perturbations=jnp.ones(1))
     solver = SimpleNamespace(model=SimpleNamespace(PE=pe, SS=None), evolution=None, samples=500)
     options = SimpleNamespace(out=tmp_path, chain_groups=4, endpoint_sky="paired")
+    from projection import debye_pair
+
     log = {}
+    values = jnp.zeros((2, debye_pair.KNOTS, 2), dtype=jnp.float64)
     value_cost.compare(
-        data, score, options, log, solver, None, sample, endpoint, sky, ((1, 2, 3), (), ())
+        data, score, options, log, solver, None, sample, endpoint, sky, ((1, 2, values), (), ())
     )
     runs = log["value_check"]["runs"]
     assert len(runs) == 4
     for i, record in enumerate(runs):
         assert record["relative_l2"] == 0.0
         assert record["order"][i % 2] == "cuda"
-        for tag in ("cuda_linear", "modax_linear", "modax_paired"):
+        for tag in ("cuda_linear", "modax_linear", "modax_paired", "modax_packed"):
             with np.load(tmp_path / f"value_{tag}_{i:02d}.npz", allow_pickle=False) as saved:
                 np.testing.assert_array_equal(saved["rows"], data[2 * i : 2 * i + 2])
                 np.testing.assert_array_equal(saved["parts"], data[2 * i : 2 * i + 2, :4])

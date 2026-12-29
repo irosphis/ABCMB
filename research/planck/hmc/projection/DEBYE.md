@@ -57,3 +57,42 @@ benefit. The live comparison rotates all six orders of native,
 same physical histories within each group. Use `--paired-debye` in
 the double-precision pipeline, or `--local-radial paired64` for an
 individual moving-grid evaluation. The default path is unchanged.
+
+## Coalescing loads across neighboring wavenumbers
+
+Each radial thread integrates one wave, one multipole and one cosmology.
+Consecutive threads of a warp visit consecutive wavenumbers. At a fixed
+time they often need the same or neighboring polynomial segments.
+The original layout stores the two orders together with 19 degrees
+in succession, making the stride between segments 304 bytes. The
+optional [packed evaluator](debye_pair.cu) transposes the segment
+and degree dimensions **inside** 32-segment tiles. One aligned
+16-byte load fetches the two orders. With segment number $s$ and
+degree $n$, the address in pairs relative to the current multipole is
+
+$$
+ i=32(19\lfloor s/32\rfloor+n)+(s\bmod 32).
+$$
+
+The polynomial, Horner order, transition tests and time integration are
+unchanged. The 80,936,960 byte table is rearranged once. The runtime
+checks 16-byte alignment. The estimator below counts distinct 32-byte
+sectors within one warp for one degree and time. It excludes cache
+hits across instructions, all non-polynomial branches and all other
+data. It measures address locality, not DRAM traffic.
+
+* Two physical skies gave 204,971,327 qualifying points across
+  6,461,842 nonempty warp iterations. Compute $s=\lfloor k\chi/4\rfloor$
+  wherever the paired branch applies. Summing distinct $s$ per warp
+  gives 116,940,010 original sectors. Summing distinct
+  $\lfloor s/2\rfloor$ gives 61,700,767 sectors with tiles, 52.76% as many.
+* The host C++ replay ran both entire radial kernels on 499 integration
+  cells, 2,496 waves and 130 multipoles. All 1,297,920 temperature
+  and polarization transfer entries matched bit for bit in FP64.
+* NVRTC 13.3 targeting SM75 emitted 79 versus 60 static global load
+  instructions for the value kernel and 99 versus 80 for the joint
+  kernel. Registers stayed at 68 and 96 respectively. Neither build
+  reported spill loads or stores. These are offline compiler results.
+* The [FP64 comparison](../modax_pe/DOUBLE.md) times the plain and
+  packed tables on the same histories and exports both spectra.
+  The sampling target stays fixed independently of that result.

@@ -43,6 +43,10 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
     int nb = batch, nw = nk, ns = nt, n = nl, m = size;
 #if LOCAL_DEGREE
     auto points = samples.typed_data();
+#ifdef PAIR_TILE
+    if ((reinterpret_cast<uintptr_t>(points) & 15u) != 0)
+        return ffi::Error::InvalidArgument("Packed radial pairs require 16-byte alignment");
+#endif
 #endif
     void* args[] = {&a, &b, &c, &d, &e,
 #if LOCAL_DEGREE

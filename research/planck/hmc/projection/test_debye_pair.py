@@ -39,3 +39,21 @@ def test_paired_segments():
 def test_no_interpolation_across_turning_point():
     with pytest.raises(ValueError):
         pair.coefficients(np.array([[20.0, 0.0, 0.0, 21.0, 0.0, 22.0, 0.0, 22.0]]))
+
+
+def test_coalesced_degree_loads_visit_the_original_coefficients():
+    import jax
+
+    shape = (3, pair.KNOTS, 2)
+    tab = np.arange(np.prod(shape), dtype=np.float64).reshape(shape)
+    seg = np.arange(pair.SEGMENTS)
+    index = (seg // pair.TILE) * (pair.DEGREE + 1) * pair.TILE + seg % pair.TILE
+    assert np.unique(index).size == pair.SEGMENTS
+    packed = np.asarray(jax.jit(pair.pack)(tab))
+    np.testing.assert_array_equal(pair.pack(tab), packed)
+    rows = tab.reshape(len(tab), pair.SEGMENTS, pair.DEGREE + 1, 2)
+    for n in range(pair.DEGREE + 1):
+        np.testing.assert_array_equal(packed[:, index + n * pair.TILE], rows[:, :, n])
+    for bad in (tab.astype(np.float32), tab[:, :-1], tab[:, :, 0]):
+        with pytest.raises(ValueError):
+            pair.pack(bad)

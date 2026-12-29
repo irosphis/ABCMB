@@ -33,6 +33,7 @@ def compare(
 ):
     from research.planck.hmc.operator.device.binding import make_call
     from research.planck.hmc.operator.device.coefficients import Grid
+    from projection import debye_pair
     from .split_model import moving
 
     if options.endpoint_sky != "paired" or options.chain_groups not in (2, 4):
@@ -47,7 +48,17 @@ def compare(
     native = moving(solver.model.SS, decode, False, factored=True, radial=None)
     # Take exactly the original analytic table and the same full FP64 angular maps.
     base = (arrays[0][:2], *arrays[1:])
-    sky = {"linear": (jax.jit(native), base), "paired": (jax.jit(project), arrays)}
+    # Run the same degree-18 polynomial with two memory layouts. Pay
+    # for the device transpose once outside all timed projection calls.
+    blocked = moving(solver.model.SS, decode, False, factored=True, radial="packed64")
+    (*table, coefficients), *remaining = arrays
+    tiles, info["pack_s"] = measured(jax.jit(debye_pair.pack), coefficients)
+    packed = ((*table, tiles), *remaining)
+    sky = {
+        "linear": (jax.jit(native), base),
+        "paired": (jax.jit(project), arrays),
+        "packed": (jax.jit(blocked), packed),
+    }
     loglike = jax.jit(score)
     groups = rows.reshape(log.get("value_groups", options.chain_groups), -1, rows.shape[-1])
 
@@ -88,7 +99,7 @@ def compare(
             raise ArithmeticError("Nonfinite endpoint history")
         record.update(max_scaled=float(largest), relative_l2=float(relative))
         # Time optics on identical modax histories in alternating orders.
-        labels = [("modax", "linear"), ("modax", "paired")]
+        labels = [("modax", name) for name in ("linear", "paired", "packed")]
         if i % 2:
             labels.reverse()
         labels.append(("cuda", "linear"))
@@ -112,7 +123,11 @@ def compare(
                     parts=parts,
                     stats=counts[engine],
                 )
-        for left, right in (("cuda_linear", "modax_linear"), ("modax_linear", "modax_paired")):
+        for left, right in (
+            ("cuda_linear", "modax_linear"),
+            ("modax_linear", "modax_paired"),
+            ("modax_paired", "modax_packed"),
+        ):
             delta = result[right] - result[left]
             record[right + "_delta"] = delta.tolist()
         if narrow is not None:

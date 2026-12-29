@@ -40,11 +40,13 @@ def radial_source(columns, precision=None, support="full"):
     prefix = macros(support)
     if precision is None:
         return prefix+kernel, prefix
-    if precision == "paired64":
+    if precision in ("paired64", "packed64"):
         defines = (f"#define LOCAL_DEGREE {debye_pair.DEGREE}\n"
                    f"#define LOCAL_KNOTS {debye_pair.KNOTS}\n"
                    f"#define PAIR_WIDTH {debye_pair.WIDTH}\n"
                    f"#define PAIR_LIMIT {debye_pair.LIMIT}\n")
+        if precision == "packed64":
+            defines += f"#define PAIR_TILE {debye_pair.TILE}\n"
         local = (HERE/"debye_pair.cu").read_text()
         kernel = kernel.replace("#ifndef HOST_CHECK", local+"\n#ifndef HOST_CHECK")
         return (prefix+defines+"using LocalReal = double;\n"+kernel,
@@ -69,8 +71,8 @@ def translation_unit(columns, precision=None, support="full"):
 
 def make_call(columns, precision=None, support="full"):
     target = register(translation_unit(columns, precision, support))
-    knots = debye_pair.KNOTS if precision == "paired64" else KNOTS
-    dtype = "float64" if precision == "paired64" else precision
+    knots = debye_pair.KNOTS if precision in ("paired64", "packed64") else KNOTS
+    dtype = "float64" if precision in ("paired64", "packed64") else precision
 
     def launch(fields, chi, waves, specs, table, *samples, ends=None):
         args = fields, chi, waves, specs, table
