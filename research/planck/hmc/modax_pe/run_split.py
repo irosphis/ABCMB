@@ -275,6 +275,12 @@ if __name__ == "__main__":
     )
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument(
+        "--wave-precision",
+        choices=("float64", "float32"),
+        default="float64",
+        help="Precision for the shared coarse wave products after FP64 geometric interpolation",
+    )
+    p.add_argument(
         "--limber-blocks",
         action="store_true",
         help="Use sparse spline panels and stream the two linear lensing moments",
@@ -385,6 +391,8 @@ if __name__ == "__main__":
         p.error("Panel and Limber streaming require the shared projection")
     if args.adjoint_sky and args.projection != "shared":
         p.error("The optical adjoint requires the shared projection")
+    if args.wave_precision == "float32" and args.radial_families != 2:
+        p.error("Single wave products require two radial families")
     if args.radial_families == 2 and args.projection != "shared":
         p.error("Two radial families require the shared projection")
     if args.emit_sources and args.projection == "moving":

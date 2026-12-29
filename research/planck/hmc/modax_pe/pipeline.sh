@@ -41,6 +41,11 @@ esac
 if [[ ${17:-} == response ]]; then
     extra+=(--angular-response)
 fi
+case "${19:-}" in
+    float32|float64) extra+=(--wave-precision "${19}") ;;
+    ""|off) ;;
+    *) echo "Expected float32, float64 or off"; exit 2 ;;
+esac
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

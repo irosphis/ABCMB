@@ -2,7 +2,7 @@
 
 [Architecture](ARCHITECTURE.md) · [Packed projection](../projection/shared_sky.py) ·
 [Physical partition](../projection/long_waves.py) · [CPU results](../projection/shared-host.json) ·
-[Driver](run_pipeline.py)
+[Driver](run_pipeline.py) · [Precision inside the wave product](../projection/WAVES.md)
 
 This research path changes the optical quadrature and the way the
 pipeline schedules work. It retains all 200 perturbation modes and

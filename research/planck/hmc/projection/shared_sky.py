@@ -31,10 +31,15 @@ class Schedule:
     bounded: bool = False
     limber_moments: bool = False
     angular_response: bool = False
+    wave_precision: str = "float64"
 
     def __post_init__(self):
         if type(self.limber_moments) is not bool or type(self.angular_response) is not bool:
             raise ValueError("Invalid lensing derivative setting")
+        if self.wave_precision not in ("float64", "float32"):
+            raise ValueError("Choose float32 or float64 for the coarse wave product")
+        if self.wave_precision == "float32" and self.radials != 2:
+            raise ValueError("Single wave products use two shared radial families")
         if type(self.bounded) is not bool:
             raise ValueError("Invalid memory schedule")
         if self.radials not in (2, 3):
@@ -154,8 +159,13 @@ def query_maps(k, partial_matrix, ref_k, scales, order):
     return jax.vmap(sample)(scales)
 
 
-def refine(k, matrix, ref_k, inputs, scales, dscales, order):
-    """The derivative of each interpolation map has only one independent scalar input."""
+def refine(k, matrix, ref_k, inputs, scales, dscales, order, *, product_dtype=None):
+    """Keep the moving stencil and its derivative in the geometry precision.
+
+    Product precision applies only after forming W(s) and its derivative.
+    Pack the value and every direction into one matrix RHS and reuse
+    the full-precision derivative map for a single extra product per row.
+    """
 
     def maps(s):
         return query_maps(k, matrix, ref_k, s, order)
@@ -164,6 +174,12 @@ def refine(k, matrix, ref_k, inputs, scales, dscales, order):
         op = maps(scales)
     else:
         op, dop = jax.jvp(maps, (scales,), (jnp.ones_like(scales),))
+    if product_dtype is not None:
+        op = op.astype(product_dtype)
+        inputs = inputs.astype(product_dtype)
+        if dscales is not None:
+            dop = dop.astype(product_dtype)
+            dscales = dscales.astype(product_dtype)
     cols, b, c, t, n = inputs.shape
     all_fields = inputs.transpose(1, 2, 0, 3, 4).reshape(b, c, cols * t, n)
     solved = jnp.matmul(op, all_fields.swapaxes(-2, -1), precision="highest")
@@ -209,12 +225,20 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales):
             scales,
             dscales,
             settings.order,
+            product_dtype=jnp.float32 if settings.wave_precision == "float32" else None,
         )
         if settings.radials == 2:
             from . import two_radials
 
             value = two_radials.transfers(
-                table, dense, ss.scale_pol, norm, ell, k[lo:hi], cache.chi
+                table,
+                dense,
+                ss.scale_pol,
+                norm,
+                ell,
+                k[lo:hi],
+                cache.chi,
+                out_dtype=inputs.dtype if settings.wave_precision == "float32" else None,
             )
         else:
             value = transfers(table, dense, ss.scale_pol, norm, k[lo:hi], cache.chi)

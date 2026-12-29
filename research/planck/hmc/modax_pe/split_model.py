@@ -143,6 +143,7 @@ def build(solver, example, args, log, *, projection_force=None, ahead=None):
             bounded=args.bounded_sky,
             limber_moments=args.limber_moments or args.limber_blocks,
             angular_response=args.angular_response,
+            wave_precision=args.wave_precision,
         )
         tiles, cache = shared_sky.build(ss, chi[0], measure[0], schedule)
         small, low = long_waves.make(ss, cache.chi, schedule)

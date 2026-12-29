@@ -79,6 +79,7 @@ def run(args):
         bounded=args.bounded_sky,
         limber_moments=args.limber_moments or args.limber_blocks,
         angular_response=args.angular_response,
+        wave_precision=args.wave_precision,
     )
     log["wave_sha256"] = digest(k)
     log["schedule"] = asdict(schedule)
@@ -398,6 +399,12 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("--precision", choices=("double", "single"), required=True)
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
+    p.add_argument(
+        "--wave-precision",
+        choices=("float64", "float32"),
+        default="float64",
+        help="Precision for the shared coarse wave products after FP64 geometric interpolation",
+    )
     p.add_argument(
         "--limber-blocks",
         action="store_true",
