@@ -51,6 +51,7 @@ def _specialization(
     repeat_control=False,
     window_control=False,
     directed_control=False,
+    storage_control=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -101,13 +102,16 @@ def _specialization(
         from .coupling import repeated_control
 
         callback = repeated_control(callback)
-    if window_control or directed_control:
+    if window_control or directed_control or storage_control:
         if full_saves_control:
             raise ValueError("Use tagged controls with selected saves")
         prefix = ("window_" if window_control else "") + ("directed_" if directed_control else "")
+        prefix += "slots_" if storage_control else ""
         hook = selector(prefix + hook.__name__, columns)
         hook._abcmb_window = window_control
         hook._abcmb_directed = directed_control
+        if storage_control:
+            hook._abcmb_storage = True
     if full_saves_control:
         hook = selector(f"full_{hook.__name__}", columns)
         del hook._abcmb_selection
@@ -172,6 +176,7 @@ def gpu_resources(config, directions, count, phase=None):
         config.repeat_control,
         config.window_control,
         config.directed_control,
+        config.storage_control and tag == "early",
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -249,6 +254,7 @@ def segment(
     repeat_control=False,
     window_control=False,
     directed_control=False,
+    storage_control=False,
     split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -276,6 +282,7 @@ def segment(
         repeat_control,
         window_control,
         directed_control,
+        storage_control,
     )
     if phase is not None:
         sub = layout(phase, compact)

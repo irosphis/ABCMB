@@ -27,6 +27,10 @@ if [[ ${1:-} == --selected-saves ]]; then
     kernel_flags+=(--selected-saves)
     shift
 fi
+if [[ ${1:-} == --stage-storage ]]; then
+    kernel_flags+=(--stage-storage)
+    shift
+fi
 if [[ ${1:-} == --source-window ]]; then
     [[ $driver == modax_pe.run_split ]] || { echo "Use source windows only for internal kicks"; exit 2; }
     kernel_flags+=(--source-window)

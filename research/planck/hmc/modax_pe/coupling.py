@@ -126,8 +126,8 @@ def eligible(plan):
     return any(_base(plan) is layout("early", True, split).rhs for split in (False, True))
 
 
-def bind(plan, seed, solve_local, lu_dtype):
-    from modax import _precision
+def response(plan, seed):
+    """Create the step-wise derivative and increment action shared by both schedules."""
     from modax._generated import _wrap
     from modax._numba_common import as_cuda_device
     from modax._sensitivity import make_tangent
@@ -148,6 +148,16 @@ def bind(plan, seed, solve_local, lu_dtype):
         # reader.segment supplies zero directions for k and the fixed gate.
         seed(0, p, pbuf, hseed)
         derivative(du, y, t, p, zero[:n], 0.0, pbuf)
+
+    return prepare, apply, store
+
+
+def bind(plan, seed, solve_local, lu_dtype):
+    from modax import _precision
+    from modax._target import cuda
+
+    prepare, apply, store = response(plan, seed)
+    n = plan.n
 
     @cuda.jit(device=True)
     def solve(lu, ipiv, rhs, k_stages, s, work, y, p, t, pbuf, hseed, du):

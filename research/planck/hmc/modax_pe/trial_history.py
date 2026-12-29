@@ -21,7 +21,7 @@ def digest(x):
     return sha256(np.ascontiguousarray(x).tobytes()).hexdigest()
 
 
-def configure(axis, original_quotients=False):
+def configure(axis, original_quotients=False, unrolled=False):
     if axis not in ("log", "radiation", "horizon"):
         raise ValueError("Unknown integration variable")
     if original_quotients and axis != "log":
@@ -31,8 +31,8 @@ def configure(axis, original_quotients=False):
         early_system=True,
         drop_frozen=True,
         max_directions_per_thread=1,
-        stage_loop=True,
-        fused=False,
+        stage_loop=not unrolled,
+        fused=unrolled,
         scan_phases=True,
         split_quotients=not original_quotients,
         time_axis=axis,
@@ -83,7 +83,7 @@ def report(inputs, result, settings):
     )
 
 
-def run(inputs, output, axis, original_quotients=False, anchored=False):
+def run(inputs, output, axis, original_quotients=False, anchored=False, unrolled=False):
     if not jax.config.x64_enabled or jax.default_backend() != "cpu":
         raise ValueError("Run this host control on a CPU with x64 enabled")
     if describe()["max_step"] != 0.03:
@@ -91,7 +91,9 @@ def run(inputs, output, axis, original_quotients=False, anchored=False):
     with np.load(inputs, allow_pickle=False) as f:
         packed = {name: jax.device_put(f[name]) for name in FIELDS}
         packed["k"] = f["k"]
-    options = configure(axis, original_quotients)
+    options = configure(axis, original_quotients, unrolled)
+    if describe().get("stage_storage") and not unrolled:
+        raise ValueError("The direct stage solve requires --unrolled")
     if anchored:
         if describe().get("ceiling_scope") not in ("source_window", "probe"):
             raise ValueError("An anchor needs the adaptive prefix overlay")
@@ -120,5 +122,6 @@ if __name__ == "__main__":
     cli.add_argument(
         "--original-quotients", action="store_true", help="Reproduce the FP64 interval comparison"
     )
+    cli.add_argument("--unrolled", action="store_true")
     cli.add_argument("--anchored", action="store_true")
     run(**vars(cli.parse_args()))

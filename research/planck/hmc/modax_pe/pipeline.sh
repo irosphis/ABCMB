@@ -70,13 +70,17 @@ case "${20:-}" in
     *) echo "Expected selected or off"; exit 2 ;;
 esac
 case "${22:-}" in
-    chain)
+    chain|storage)
         kernel_flags+=(--probe-window --probe-directed)
+        if [[ ${22:-} == storage ]]; then
+            kernel_flags+=(--stage-storage)
+            budget=$((budget + 1800))
+        fi
         extra+=(--chain-kernel --host-workers 2)
         budget=$((budget + 3600))
         ;;
     ""|off) ;;
-    *) echo "Expected chain or off"; exit 2 ;;
+    *) echo "Expected chain, storage or off"; exit 2 ;;
 esac
 python -m modax_pe.step_limit "$root/scratch/pipeline-src" --step 0.03 "${kernel_flags[@]}"
 failed=0

@@ -38,22 +38,27 @@ def dynamics_options(config):
     )
 
 
-def ordering_options(config):
+def ordering_options(config, *, storage=False):
     """Cross the LU ordering with a separate step policy on tangent copies."""
     if (
         not config.early_system
         or config.stage_loop
         or config.window_control
         or config.directed_control
+        or config.storage_control
         or config.colour_control
     ):
         raise ValueError("Expected the native unrolled early system")
-    return dict(
+    paths = dict(
         native=config,
         directed=replace(config, directed_control=True),
         window=replace(config, window_control=True),
         combined=replace(config, directed_control=True, window_control=True),
     )
+    if storage:
+        paths["slots"] = replace(config, storage_control=True)
+        paths["together"] = replace(paths["combined"], storage_control=True)
+    return paths
 
 
 def order(i, labels):
@@ -118,7 +123,7 @@ def profile(
             or kernel.get("saves") != "selection"
         ):
             raise ValueError("Expected separate ordering and anchored reader controls")
-        choices = ordering_options(config)
+        choices = ordering_options(config, storage=kernel.get("stage_storage") == "probe")
         tag = section = "ordering"
     if affine:
         if dynamics or config.time_axis != "log" or config.normalize_growth or not config.compact:

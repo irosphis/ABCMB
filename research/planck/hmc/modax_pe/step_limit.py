@@ -79,6 +79,12 @@ def describe():
     elif code.count(DIRECTED.encode()) == 1:
         code = code.replace(DIRECTED.encode(), SPARSE.encode())
         tag["ordering"] = "directed"
+    if b"from modax_pe.stage_storage import" in code:
+        from .stage_storage import TAGGED, transform
+
+        probe_slots = TAGGED.encode() in code
+        code = transform(code.decode(), undo=True, probe=probe_slots).encode()
+        tag["stage_storage"] = "probe" if probe_slots else "increments"
     if b"from modax_pe.selected_saves import" in code:
         from .selected_saves import transform
 
@@ -124,6 +130,7 @@ def build(
     directed=False,
     probe_directed=False,
     stage_fields=False,
+    stage_storage=False,
     source_window=False,
     probe_window=False,
 ):
@@ -133,6 +140,8 @@ def build(
         raise ValueError("Build from an original modax 0.9.0 installation")
     if step not in (0.03, 0.015, 0.0075):
         raise ValueError("Use an ABCMB step ceiling")
+    if stage_storage and (rolled or coupled or stage_fields):
+        raise ValueError("In-place increments require the unrolled solve")
     if probe_directed and (directed or affine or rolled or coupled or not selected_saves):
         raise ValueError("Probe ordering only on the native unrolled solver with selected saves")
     matrix = stage_fields and coupled and affine
@@ -158,6 +167,10 @@ def build(
             raise ValueError("Missing modax Rodas5P step")
         loop = COUPLED if coupled else ROLLED
         changed = changed.replace(STEP, (FIELDS if stage_fields else loop) + STEP)
+    if stage_storage:
+        from .stage_storage import transform
+
+        changed = transform(changed, probe=probe_directed)
     if selected_saves:
         from .selected_saves import transform
 
@@ -184,6 +197,11 @@ if __name__ == "__main__":
         "--coupled",
         action="store_true",
         help="Reuse early matrix derivatives in the shared stage loop",
+    )
+    p.add_argument(
+        "--stage-storage",
+        action="store_true",
+        help="Reuse the unrolled stage storage, only on tagged readers with --probe-directed",
     )
     p.add_argument(
         "--stage-fields",
@@ -221,6 +239,7 @@ if __name__ == "__main__":
         directed=args.directed,
         probe_directed=args.probe_directed,
         stage_fields=args.stage_fields,
+        stage_storage=args.stage_storage,
         source_window=args.source_window,
         probe_window=args.probe_window,
     )

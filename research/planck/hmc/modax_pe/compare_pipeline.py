@@ -83,14 +83,20 @@ def regime_summary(trace, *, dynamics=False, affine=False, ordering=False):
     if ordering:
         keys = ("native", "directed", "window", "combined")
         initial = trace["settings"]["native"]
+        if "slots" in trace["settings"]:
+            keys += ("slots", "together")
+        if set(trace["settings"]) != set(keys):
+            raise ValueError("Incomplete ordering comparison")
         for key in keys:
             expected = dict(
                 initial,
-                directed_control=key in ("directed", "combined"),
-                window_control=key in ("window", "combined"),
+                directed_control=key in ("directed", "combined", "together"),
+                window_control=key in ("window", "combined", "together"),
             )
+            if "storage_control" in initial or "slots" in keys:
+                expected["storage_control"] = key in ("slots", "together")
             if trace["settings"][key] != expected or affine or dynamics:
-                raise ValueError("Only LU ordering and the tangent prefix may differ")
+                raise ValueError("Only LU ordering, tangent prefix and stage storage may differ")
     if affine:
         keys = ("coloured", "direct")
         left, right = (dict(trace["settings"][key]) for key in keys)
@@ -160,7 +166,7 @@ def regime_summary(trace, *, dynamics=False, affine=False, ordering=False):
         if affine and key == "window":
             other = "fields"
         if ordering:
-            other = "window" if key == "combined" else "native"
+            other = {"combined": "window", "together": "combined"}.get(key, "native")
         ratio = np.asarray([r[other]["s"] for r in runs]) / t
         output["arms"][key] = dict(
             cold_s=trace["warmup"][key]["evolution_s"],
@@ -350,7 +356,7 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
             np.testing.assert_array_equal(probe["work"].sum((0, 1)), arm["phase_counts"])
             if source == "ordering":
                 arm["vs_native"] = comparison
-            if key in ("window", "combined"):
+            if key in ("window", "combined", "together"):
                 from .work_counts import anchored_totals
 
                 arm["work_by_copy"] = anchored_totals(probe["work"])
@@ -365,7 +371,10 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
         if source == "ordering":
             if not all(result["arms"]["native"]["unchanged"].values()):
                 raise ArithmeticError("Repeating the unrolled reference changed the result")
-            for label, other in (("directed", "combined"), ("window", "combined")):
+            pairs = [("directed", "combined"), ("window", "combined")]
+            if "together" in result["arms"]:
+                pairs.append(("combined", "together"))
+            for label, other in pairs:
                 left, right = [
                     records(folder, [f"ordering_{key}_{i:03d}" for i in range(6)], fields)
                     for key in (label, other)
