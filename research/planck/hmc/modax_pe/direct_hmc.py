@@ -52,7 +52,7 @@ def value_force(joint, score, decode, *, independent=True, lowe=None):
     return evaluate
 
 
-def column_force(joint, score, decode, *, lowe=None):
+def column_force(joint, score, decode, *, lowe=None, retain_columns=False):
     """Contract independent spectral columns before differentiating the coordinates.
 
     No linearization or transpose crosses the Boltzmann solver. Each drift
@@ -72,7 +72,8 @@ def column_force(joint, score, decode, *, lowe=None):
         if parts.shape != (len(rows), 4):
             raise ValueError("Expected Plik, Commander, raw SimAll and the prior")
         g = backward(pullback(gx, gc, columns))
-        return parts.sum(-1) + ld, g, parts, ld, rows, c
+        result = parts.sum(-1) + ld, g, parts, ld, rows, c
+        return (*result, columns) if retain_columns else result
 
     return evaluate
 
@@ -83,13 +84,16 @@ def verlet(evaluate):
 
     def drift(q, v, dt, coefficient, _):
         z = q + dt * coefficient * v
-        true, force, parts, ld, x, c = evaluate(z)
-        return z, true, force, (parts, ld, x, c)
+        true, force, parts, ld, x, c, *columns = evaluate(z)
+        return z, true, force, (parts, ld, x, c, *columns)
 
     def save(q, p, value, force, _, info, __):
-        parts, ld, x, c = info
+        parts, ld, x, c, *columns = info
         state = integrators.IntegratorState(q, p, value, force)
-        return state, dict(position=q, force=force, parts=parts, ld=ld, trial=x, c=c)
+        record = dict(position=q, force=force, parts=parts, ld=ld, trial=x, c=c)
+        if columns:
+            (record["columns"],) = columns
+        return state, record
 
     return integrators.generalized_two_stage_integrator(
         kick, drift, integrators.velocity_verlet_coefficients, save
@@ -106,8 +110,8 @@ def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
     """
     if (orbit is None) == (evaluate is None) or (orbit is not None and interior is not None):
         raise ValueError("Choose the Verlet force path or a single explicit orbit")
-    if after is not None and orbit is None:
-        raise ValueError("Conditional updates need an orbit with fresh interior forces")
+    if after is not None and interior is not None:
+        raise ValueError("Use a split orbit or a direct trajectory with retained columns")
     if min(steps, count) < 1:
         raise ValueError("Use a positive number of steps and transitions")
 
@@ -133,8 +137,20 @@ def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
                     (start, parts),
                     (initial, components),
                 )
+            columns = None
             if orbit is not None:
                 end, history = orbit(start, dt, steps, root, *context)
+            elif after is not None:
+                if len(carry) != 8:
+                    raise ValueError("Direct conditional updates require retained sky derivatives")
+
+                def drift(pair, _):
+                    new_state, raw = step(pair[0], dt)
+                    return (new_state, raw.pop("columns")), raw
+
+                # The final six columns suffice. Never stack this tensor over
+                # leapfrog drifts or sampling iterations.
+                (end, columns), history = jax.lax.scan(drift, (start, carry[7]), None, length=steps)
             elif interior is None:
                 end, history = jax.lax.scan(lambda s, _: step(s, dt), start, None, length=steps)
             else:
@@ -148,7 +164,9 @@ def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
             new = (key, result.position, result.logdensity, result.logdensity_grad, kept)
             extra = {}
             if after is not None:
-                new, extra = after(new, carry[5:], history["c"][-1], accepted, root, enabled)
+                new, extra = after(
+                    new, carry[5:], history["c"][-1], accepted, root, enabled, columns=columns
+                )
             trace = dict(
                 **history,
                 **extra,

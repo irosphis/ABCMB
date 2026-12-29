@@ -80,5 +80,14 @@ def check_sky(folder, block, data, skies, report):
             or not np.isfinite(state["retained_c"]).all()
         ):
             raise ValueError("Inconsistent conditional checkpoint")
+        if report.get("retained_columns"):
+            jac = state["retained_columns"]
+            if jac.shape != (6, *old.shape) or not np.isfinite(jac).all():
+                raise ValueError("Invalid spectral column cache")
+            np.testing.assert_array_equal(state["force"], data["fg_force"][-1])
+            if block > 0:
+                same = ~data["accepted"].any(0)
+                with np.load(folder / previous, allow_pickle=False) as prior:
+                    np.testing.assert_array_equal(jac[:, same], prior["retained_columns"][:, same])
         unchanged = ~data["accepted"][1:].any(0)
         np.testing.assert_array_equal(state["retained_c"][unchanged], expected[unchanged])

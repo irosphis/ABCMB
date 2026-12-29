@@ -25,7 +25,7 @@ def save_block(out, index, carry, trace, x, *, previous_sky=None):
     skies = {k: trace[k][0] for k in ("trial", "parts", "c")}
     cache = {}
     if "fg_valid" in trace:
-        if previous_sky is None or len(carry) != 7 or not bool(trace["fg_valid"].all()):
+        if previous_sky is None or len(carry) not in (7, 8) or not bool(trace["fg_valid"].all()):
             raise ArithmeticError("Invalid foreground proposal or missing retained sky")
         current = jnp.where(trace["accepted"][0, :, None, None], skies["c"][-1], previous_sky)
         for k, extra in (
@@ -35,6 +35,8 @@ def save_block(out, index, carry, trace, x, *, previous_sky=None):
         ):
             skies[k] = jnp.concatenate([skies[k], extra[None]], axis=0)
         cache = dict(retained_c=carry[5], iteration=carry[6])
+        if len(carry) == 8:
+            cache["retained_columns"] = carry[7]
     save(out, f"sky_{index:04d}", **skies)
     save(out, f"block_{index:04d}", x=x, **{k: t for k, t in trace.items() if k != "c"})
     save(
@@ -51,7 +53,20 @@ def save_block(out, index, carry, trace, x, *, previous_sky=None):
 
 
 def sample(
-    args, report, device, joint, sky_args, shift, decode, score, lowe, root, staged, compile_call
+    args,
+    report,
+    device,
+    joint,
+    sky_args,
+    shift,
+    decode,
+    score,
+    lowe,
+    root,
+    staged,
+    compile_call,
+    *,
+    after=None,
 ):
     """Include all spectra in the compiled computation. Copy selected skies to disk."""
     out = args.out
@@ -61,14 +76,15 @@ def sample(
         return decode(q + shift)
 
     fn = (
-        column_force(joint, score, physical, lowe=lowe)
+        column_force(joint, score, physical, lowe=lowe, retain_columns=after is not None)
         if args.column_pullback
         else value_force(joint, score, physical, independent=True, lowe=lowe)
     )
     z = jnp.zeros_like(shift)
     context = (root, *sky_args)
     first, report["force_build"] = compile_call(fn, (z, *context))
-    (value, g, parts, ld, x, c), report["force"] = timed(first, (z, *context), args.warm)
+    result, report["force"] = timed(first, (z, *context), args.warm)
+    value, g, parts, ld, x, c, *columns = result
     del first
     reference, baseline = staged
     (_, logdet), pb = jax.vjp(lambda q: physical(q @ root.T)[:2], z)
@@ -96,7 +112,11 @@ def sample(
         flush=True,
     )
     state = (jax.random.PRNGKey(args.seed), z, value, g, parts)
-    kernel = block(fn, steps=args.steps, count=args.block)
+    if after is not None:
+        if len(columns) != 1:
+            raise ValueError("Need the six current columns before conditional updates")
+        state = (*state, c, jnp.asarray(0, jnp.int32), columns[0])
+    kernel = block(fn, steps=args.steps, count=args.block, after=after)
     advance(args, report, state, context, kernel, device, physical, compile_call)
 
 
@@ -134,7 +154,7 @@ def advance(args, report, state, context, kernel, device, physical, compile_call
         if not bool(finite(state, trace)):
             raise ArithmeticError("Nonfinite trajectory or endpoint score")
         kept = physical(trace["z"] @ root.T)[0]
-        save_block(out, i, state, trace, kept, previous_sky=before[5] if len(before) == 7 else None)
+        save_block(out, i, state, trace, kept, previous_sky=before[5] if len(before) >= 7 else None)
         if "fg_accept" in trace:
             record.update(
                 fg_accept=int(trace["fg_accept"].sum()),
@@ -277,6 +297,31 @@ def run(args):
     (root, r["curvature"]), r["metric_s"] = measured(
         limit_curvature, shift, base, c, jac, decode, score
     )
+    after = None
+    if args.foreground:
+        from foreground import triangular_root
+        from .conditional_step import build as conditional
+
+        root = np.asarray(triangular_root(root))
+        after, columns = conditional(
+            args.data,
+            names,
+            center,
+            target,
+            score,
+            args.foreground,
+            args.seed,
+            shift,
+            encode,
+            decode,
+            refresh=make_force(score, lowe),
+        )
+        r.update(
+            foreground=args.foreground,
+            template_columns=columns,
+            retained_columns=True,
+            spectra="first orbit per block plus one conditional foreground sky",
+        )
     save(out, "metric", root=root, x=rows, scale=scale, shift=shift, pilot_root=base, eigen=eigen)
     r["metric_sha256"] = digest(root)
     snapshot(out, r)
@@ -293,6 +338,7 @@ def run(args):
         root,
         (terms, grad),
         compile_call,
+        after=after,
     )
 
 
@@ -313,6 +359,12 @@ if __name__ == "__main__":
     p.add_argument("--atomic-rates", action="store_true")
     p.add_argument("--early-system", action="store_true", help="Use the reduced early hierarchy")
     p.add_argument("--angular-response", action="store_true")
+    p.add_argument(
+        "--foreground",
+        type=int,
+        default=0,
+        help="Refresh foreground amplitudes and the starting force from retained FP64 columns",
+    )
     p.add_argument(
         "--column-pullback",
         action="store_true",
@@ -337,6 +389,10 @@ if __name__ == "__main__":
     p.add_argument("--lowe-secant", action="store_true")
     p.add_argument("--seed", type=int, default=821379)
     args = p.parse_args()
+    if args.foreground < 0 or (
+        args.foreground and (not args.column_pullback or args.ode_precision != "double")
+    ):
+        p.error("Use nonnegative candidate counts and double precision with --column-pullback")
     if (
         not np.isfinite(args.dt)
         or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0

@@ -1,9 +1,8 @@
 """A conditional Plik transition on the actual retained FP64 sky.
 
-This hook only supports the split integrator. Its next kick recomputes
-a physical force, so a changed foreground amplitude cannot invalidate
-a cached start gradient. The Gaussian proposal and the full likelihood
-are the same ones used by the existing conditional foreground kernel.
+The split integrator computes each force afresh. Verlet needs the new
+force before its next half kick. Its retained spectral columns give
+that force without repeating the integration at the same cosmology.
 """
 
 import jax
@@ -11,19 +10,21 @@ import jax.numpy as jnp
 from foreground import FIXED, conditional, kernel, refresh_keys
 
 
-def build(data, names, center, spec, score, count, seed, shift, encode, decode):
+def build(data, names, center, spec, score, count, seed, shift, encode, decode, *, refresh=None):
     """Build the fixed Plik design once, outside the sampler scan."""
     prepare, lo, hi, columns = conditional(data, names, center, spec)
     propose = kernel(prepare, lo, hi, score, count)
-    return bind(propose, seed, shift, encode, decode), columns
+    return bind(propose, seed, shift, encode, decode, refresh=refresh), columns
 
 
-def bind(propose, seed, shift, encode, decode):
+def bind(propose, seed, shift, encode, decode, *, refresh=None):
     """Compose a conditional independence MH move after each physical transition."""
 
-    def after(current, cache, endpoint, accepted, root, diagnostic):
+    def after(current, cache, endpoint, accepted, root, diagnostic, *, columns=None):
         key, z, lp, force, parts = current
-        previous, iteration = cache
+        previous, iteration, *stored = cache
+        if (refresh is None) != (columns is None) or len(stored) != int(columns is not None):
+            raise ValueError("Force refresh and cached columns must be requested together")
         if z.shape != shift.shape or root.shape != (z.shape[1],) * 2:
             raise ValueError("Invalid triangular foreground metric or shift")
         if endpoint.shape != previous.shape or endpoint.shape[0] != len(z):
@@ -86,6 +87,27 @@ def bind(propose, seed, shift, encode, decode):
             fg_count=number,
             fg_valid=valid,
         )
-        return (key, final_z, final_lp, force, final_parts, cube, iteration + 1), extra
+        retained = cube, iteration + 1
+        if columns is not None:
+            from score import pullback
+            from .split_hmc import physical_pullback
+
+            if columns.shape != (6, *cube.shape) or stored[0].shape != columns.shape:
+                raise ValueError("Expected six tangent columns per retained sky")
+            jac = jnp.where(accepted[None, :, None, None], columns, stored[0])
+            retained = (*retained, jac)
+
+            def recompute():
+                rows, _, backward = physical_pullback(final_z, root, lambda q: decode(q + shift))
+                scored, gx, gc = refresh(rows, cube)
+                new_force = backward(pullback(gx, gc, jac))
+                ok = jnp.all(jnp.abs(scored - final_parts) < 1e-8, axis=1)
+                return jnp.where(take[:, None], new_force, force), ok
+
+            force, consistent = jax.lax.cond(
+                diagnostic, lambda: (force, jnp.ones_like(take)), recompute
+            )
+            extra.update(fg_force=force, fg_valid=valid & consistent)
+        return (key, final_z, final_lp, force, final_parts, *retained), extra
 
     return after

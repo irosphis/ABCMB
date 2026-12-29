@@ -14,7 +14,7 @@ from foreground import FIXED, kernel, linear, priors
 from reference.samples import FIXTURE
 
 from .conditional_step import bind
-from .direct_hmc import block
+from .direct_hmc import block, column_force
 from .measure import digest, save
 from .replay_direct import audit
 from .run_direct import compile_call
@@ -22,7 +22,8 @@ from .run_stream import advance
 from .split_hmc import split
 
 
-def test_full_split_with_retained_sky(tmp_path):
+@pytest.mark.parametrize("direct", [False, True])
+def test_full_orbit_with_retained_sky(tmp_path, direct):
     """Analytic conditional with the real bounds, nonlinear transforms and a discrete score."""
     names = FIXTURE["names"]
     center, scale = map(np.asarray, (FIXTURE["center"], FIXTURE["scale"]))
@@ -42,7 +43,13 @@ def test_full_split_with_retained_sky(tmp_path):
 
     def sky(x):
         f = (x[:, 2] - center[2]) / scale[2]
-        return jnp.zeros((len(x), 4, 2509)).at[:, 0, 2].set(f)
+        return jnp.zeros((len(x), 4, 2509)).at[:, 0, 2].set(f + 0.1 * jnp.sin(f))
+
+    def joint(x):
+        c = sky(x)
+        slope = (1.0 + 0.1 * jnp.cos((x[:, 2] - center[2]) / scale[2])) / scale[2]
+        jac = jnp.zeros((6, *c.shape)).at[2, :, 0, 2].set(slope)
+        return c, jac
 
     def prepare(x, c):
         location = mean[None] + 0.05 * c[:, 0, 2, None] * std[None]
@@ -66,13 +73,29 @@ def test_full_split_with_retained_sky(tmp_path):
         return parts.sum(1) + ld, -q, parts, ld, x, c
 
     candidates = 16
-    update = bind(kernel(prepare, lo, hi, score, candidates), seed, shift, encode, decode)
-    orbit = split(origin, force, endpoint)
-    sampler = block(None, steps=2, count=5, orbit=orbit, after=update)
+    from score import make_force
+
+    update = bind(
+        kernel(prepare, lo, hi, score, candidates),
+        seed,
+        shift,
+        encode,
+        decode,
+        refresh=make_force(score) if direct else None,
+    )
+    if direct:
+        evaluate = column_force(joint, score, physical, retain_columns=True)
+        sampler = block(evaluate, steps=2, count=5, after=update)
+    else:
+        orbit = split(origin, force, endpoint)
+        sampler = block(None, steps=2, count=5, orbit=orbit, after=update)
     q = jnp.zeros_like(shift)
     parts, ld, x, c = endpoint(q, root)
     lp = parts.sum(1) + ld
-    state = (jax.random.PRNGKey(seed), q, lp, q, parts, c, jnp.asarray(0, jnp.int32))
+    g, jac = (evaluate(q, root)[1], joint(x)[1]) if direct else (q, None)
+    state = (jax.random.PRNGKey(seed), q, lp, g, parts, c, jnp.asarray(0, jnp.int32))
+    if direct:
+        state = (*state, jac)
     (tmp_path / "baseline").mkdir()
     (tmp_path / "baseline" / "file").write_bytes(b"toy")
     pilot = tmp_path / "positions"
@@ -81,7 +104,8 @@ def test_full_split_with_retained_sky(tmp_path):
         names=names,
         center=center.tolist(),
         scales=scale.tolist(),
-        integrator="split",
+        integrator="verlet" if direct else "split",
+        retained_columns=direct,
         start=0.0,
         amplitude=True,
         chains=n,
@@ -110,7 +134,7 @@ def test_full_split_with_retained_sky(tmp_path):
             blocks=2,
             dt=0.45,
         )
-        save(out, "initial", z=q, force=q, value=lp, parts=parts, x=x, c=c, ld=ld)
+        save(out, "initial", z=q, force=g, value=lp, parts=parts, x=x, c=c, ld=ld)
         save(out, "metric", root=root, shift=shift, origin=origin, pilot_mean=np.zeros(27))
         info = deepcopy(template)
         advance(args, info, state, (root,), sampler, jax.devices()[0], physical, compile_call)
@@ -121,6 +145,23 @@ def test_full_split_with_retained_sky(tmp_path):
         assert checked["errors"]["conditional_identity"] < 1e-9
         assert info["reverse"]["max_orbit"] < 1e-10
         assert info["reverse"]["lowE_mismatches"] == 0
+        if direct:
+
+            def objective(position):
+                components, det, _, _ = endpoint(position, root)
+                return jnp.sum(components) + jnp.sum(det)
+
+            oracle = jax.jit(jax.vmap(jax.grad(objective)))
+            for index in range(2):
+                with np.load(out / f"block_{index:04d}.npz") as path:
+                    assert "columns" not in path
+                    np.testing.assert_allclose(
+                        path["fg_force"], oracle(path["z"]), atol=2e-10, rtol=2e-10
+                    )
+                with np.load(out / f"carry_{index:04d}.npz") as cache:
+                    exact = joint(physical(cache["z"] @ root.T)[0])
+                    np.testing.assert_allclose(cache["retained_c"], exact[0], atol=1e-11)
+                    np.testing.assert_allclose(cache["retained_columns"], exact[1], atol=1e-10)
         return info
 
     original, again = tmp_path / "original", tmp_path / "again"

@@ -31,8 +31,6 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False)
     if foreground:
         from .conditional_replay import validator
 
-        if origin is None:
-            raise ValueError("Foreground refresh requires independent split kicks")
         conditional, counts = validator(seed, len(q))
 
     def check(label, actual, ref, tol=5.0e-10):
@@ -99,6 +97,11 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False)
             lp = np.where(take, proposed, lp)
             if conditional is not None:
                 q, lp, parts = conditional(record, i, (q, lp, parts), take, physical, check)
+                if origin is None:
+                    refreshed = record["fg_force"][i]
+                    unchanged = ~record["fg_accept"][i]
+                    np.testing.assert_array_equal(refreshed[unchanged], force[unchanged])
+                    force = refreshed
             check("retained_position", record["z"][i], q)
             check("retained_physical", record["x"][i], physical(q)[0])
             check("retained_parts", record["retained"][i], parts)
@@ -160,6 +163,9 @@ def audit(folder, samples):
     foreground = bool(report.get("foreground"))
     if foreground:
         from .conditional_replay import check_sky
+
+        if bool(report.get("retained_columns")) != (origin is None):
+            raise ValueError("Require a retained derivative cache for conditional Verlet")
 
         if (
             not np.all(root[:9, 9:] == 0)
@@ -223,6 +229,10 @@ def audit(folder, samples):
                 folder / f"carry_{report['blocks'] - 1:04d}.npz", allow_pickle=False
             ) as carry:
                 np.testing.assert_array_equal(ckpt["retained_c"], carry["retained_c"])
+                if origin is None:
+                    np.testing.assert_array_equal(
+                        ckpt["retained_columns"], carry["retained_columns"]
+                    )
         if (
             sha256(np.ascontiguousarray(ckpt["force"]).tobytes()).hexdigest()
             != result["final_force_sha256"]

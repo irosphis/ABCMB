@@ -88,3 +88,57 @@ spectra from the physical run. To detect use of the wrong sky it places
 NaNs on the unused branch, alternately modeling HMC acceptance and
 rejection. There are 64 conditional iterations per sky. This test
 generates no new cosmological draws.
+
+## Retaining the starting derivative for full FP64 Verlet
+
+A direct velocity Verlet step starts by applying the force stored with
+the current position. Changing any foreground amplitude invalidates
+that force even though the physical sky has not changed. Let
+$C(\theta)$ be the lensed spectrum and $D=\partial C/\partial\theta$
+the six spectral columns. For fixed cosmology and new amplitudes $a'$,
+
+$$
+g_\theta' = \partial_\theta \log p(\theta,a',C)
+              + D^T \partial_C \log p(\theta,a',C).
+$$
+
+The direct sampler keeps the final columns of each orbit alongside
+its sky. On HMC rejection it retains the previous pair. A conditional
+move recomputes the score derivatives, contracts with those columns,
+and applies the full sampling-coordinate pullback, including the log
+Jacobian and the optional lowE secant in the force. The force after
+a rejected conditional candidate is unchanged. The likelihood in
+the acceptance test always includes the original table.
+
+This route requires `--column-pullback --foreground 512` and FP64.
+The drift scan overwrites the last-column buffer. The sampling scan
+carries only one retained column tensor, never a derivative history
+over iterations. For eight chains, six columns, four spectra, 2,509
+entries and eight bytes per value, the extra retained tensor occupies
+3,853,824 bytes. It is also saved in the checkpoint so a restart can
+reuse the exact same columns.
+
+The analytic scan test compares every force after refresh with the
+gradient of an independent nonlinear test objective. It exercises both
+HMC and conditional rejections, checkpoint recovery, and the raw
+reverse orbit. The [physical cache check](check_force_cache.py)
+reuses the first eight actual FP64 skies and directional columns from
+the [matched comparison](MATCHED.md). The ordinary modax forward
+wrapper and the explicit cached pullback receive the same full Planck
+score at each changed amplitude. The test inserts NaNs into the unused
+sky and derivative branch. It checks all selected tensors, scores and
+fixed coordinates. These are fixed-cosmology tests of the derivative
+cache.
+
+```bash
+JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m modax_pe.check_force_cache \
+    "$DATA" matched/out/forcesdouble out/stream/metric.npz force-cache.json
+```
+
+For the [eight-sky check](force-cache-host.json), 227 of 256
+conditional attempts moved. One empty candidate batch correctly stayed
+put. The largest relative norm discrepancy of the 27-coordinate force
+was 2.15e-14 or less. The maximum absolute log-density discrepancy
+was 3.87e-12 or less. These measurements compare two contractions of
+the same FP64 physical derivatives. They do not measure the error of
+those derivatives against a separate Boltzmann solver.
