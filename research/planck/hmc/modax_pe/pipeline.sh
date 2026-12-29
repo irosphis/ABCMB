@@ -73,17 +73,18 @@ case "${20:-}" in
     *) echo "Expected selected or off"; exit 2 ;;
 esac
 case "${22:-}" in
-    chain|storage|isolated)
+    chain|storage|isolated|integrated)
         kernel_flags+=(--probe-window --probe-directed)
-        if [[ ${22:-} == storage || ${22:-} == isolated ]]; then
+        if [[ ${22:-} == storage || ${22:-} == isolated || ${22:-} == integrated ]]; then
             kernel_flags+=(--stage-storage)
             budget=$((budget + 1800))
         fi
+        if [[ ${22:-} == integrated ]]; then extra+=(--integrated-score); fi
         extra+=(--chain-kernel --host-workers 2)
         budget=$((budget + 3600))
         ;;
     ""|off) ;;
-    *) echo "Expected chain, storage, isolated or off"; exit 2 ;;
+    *) echo "Expected chain, storage, isolated, integrated or off"; exit 2 ;;
 esac
 python -m modax_pe.step_limit "$root/scratch/pipeline-src" --step 0.03 "${kernel_flags[@]}"
 failed=0
@@ -97,14 +98,16 @@ for mode in "${modes[@]}"; do
         export PYTHONPATH="$root/scratch/pipeline-src:$PYTHONPATH"
         export JAX_COMPILATION_CACHE_DIR="$root/jit-$tag"
         export NUMBA_CACHE_DIR="$root/cache-$tag"
-        if [[ ${22:-} == isolated ]]; then
+        if [[ ${22:-} == isolated || ${22:-} == integrated ]]; then
             [[ $mode == single ]] || { echo "Prebuild the single precision controls only"; exit 2; }
             [[ ${20:-} == selected ]] || { echo "Use selected saves with isolated builds"; exit 2; }
             [[ ${18:-} == off ]] || { echo "Use the native Jacobian for ordering"; exit 2; }
             mkdir -p -m 700 -- "$NUMBA_CACHE_DIR"
             # Do not accumulate the LLVM and Enzyme state of unrelated
             # kernels in the process holding the physical pilot and optics.
-            for variant in value native directed window combined slots together; do
+            families=(value native directed window combined slots together)
+            if [[ ${22:-} == integrated ]]; then families=(value together); fi
+            for variant in "${families[@]}"; do
                 name="compile_$variant"
                 JAX_PLATFORMS=cpu run "$name" 1800 python -m modax_pe.prebuild \
                     "$variant" "out/$name.json"

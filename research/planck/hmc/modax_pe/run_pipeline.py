@@ -185,6 +185,17 @@ def run(args):
             else:
                 raise ValueError("Missing frozen reference")
         del physical, background
+        if args.integrated_score and dual:
+            # The primal-only pass has no duplicate direction copies.
+            # Preserve its regular dense-output cap and value implementation.
+            config = replace(
+                config,
+                window_control=True,
+                directed_control=True,
+                storage_control=True,
+                merge_saves=True,
+            )
+            log["physical_derivative_options"] = asdict(config)
         integrate = jax.jit(solve(k, 8, config))
         probe = jax.jit(lambda a: pipeline.inspect(a, k, config.save_windows, config.rate))
 
@@ -273,7 +284,24 @@ def run(args):
             if name == "overlap":
                 d["identical"] = True
             snapshot(args.out, log)
-        if dual and (args.chain_kernel or log["kernel"].get("jacobian") == "abcmb_affine"):
+        if args.integrated_score:
+            from . import score_pipeline
+
+            solve_score = score_pipeline.bind(on_device, integrate, sky, target, dual=dual)
+            d["integrated"] = score_pipeline.run(
+                x,
+                prior,
+                prepare,
+                solve_score,
+                static,
+                device,
+                out=args.out,
+                label=label,
+                recorded=recorded,
+            )
+            print(label, "integrated", d["integrated"]["overlap"]["wall_s"], flush=True)
+            snapshot(args.out, log)
+        elif dual and (args.chain_kernel or log["kernel"].get("jacobian") == "abcmb_affine"):
             from .regime_cost import profile
 
             log["pipeline_end"] = time.time()
@@ -490,6 +518,11 @@ if __name__ == "__main__":
         help="Stream wave panels and Limber evaluations within the shared projector",
     )
     p.add_argument(
+        "--integrated-score",
+        action="store_true",
+        help="Use the optimized derivative path with a single device call per score",
+    )
+    p.add_argument(
         "--chain-kernel",
         action="store_true",
         help="Use the production thermal proposal and cross sparse ordering with anchored prefixes",
@@ -532,6 +565,16 @@ if __name__ == "__main__":
         help="Emit optical and matter fields before combining a fixed number of wave tiles",
     )
     args = p.parse_args()
+    if args.integrated_score and (
+        not args.chain_kernel
+        or args.regimes
+        or args.optical_work
+        or args.dynamics
+        or args.paired_debye
+        or args.radial_reciprocals
+        or args.source_tiles
+    ):
+        p.error("The integrated score needs the chain kernel without unrelated probes")
     if args.reduce_waves and (not args.bounded_sky or args.optical_work):
         p.error("In-tile integration needs the bounded forward projection")
     run(args)

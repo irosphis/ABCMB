@@ -212,7 +212,9 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
     span = trace[(trace[:, 0] >= d["start"]) & (trace[:, 0] <= end)]
     modes = [mode] if mode == "double" else ["single", "double"]
     dirs = {m: baseline / ("forces" + m) for m in modes}
-    if (baseline / "disco/summary.json").exists():
+    if (out / "disco/summary.json").exists():
+        dirs["disco"] = out / "disco"
+    elif (baseline / "disco/summary.json").exists():
         dirs["disco"] = baseline / "disco"
     controls = {m: json.loads((path / "summary.json").read_text()) for m, path in dirs.items()}
     for k in (
@@ -245,6 +247,10 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
         worker_finished="end" in d,
         main_only=main_only,
     )
+    if "disco" in dirs:
+        ans["disco_same_run"] = dirs["disco"] == out / "disco"
+        if ans["disco_same_run"] and controls["disco"]["input_sha256"] != d["input_sha256"]:
+            raise ValueError("DISCO must use exactly the same cosmologies")
     for label in ["value", "dual"]:
         log = d["calls"][label]
         if not log["identical"] or any(
@@ -265,6 +271,12 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
             delta = cand["parts"][:, :3] - value["parts"][:, :3]
             entry["max_primal_discrepancy"] = float(np.max(abs(delta.sum(1))))
             entry["primal_changed_simall"] = int(np.sum(abs(delta[:, 2]) > 1.0e-9))
+        if "integrated" in log and not main_only:
+            from .integrated_report import summarize as integrated_summary
+
+            entry["integrated"] = integrated_summary(
+                log["integrated"], entry["overlap"], folder, label, cand, scales
+            )
         for m, b in controls.items():
             disco = m == "disco"
             for variant in ("disco",) if disco else ("full", "mixed", "linear"):
@@ -289,6 +301,10 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
                     k: entry[k]["seconds_per_batch"] / means["total"]["mean_s"]
                     for k in ("serial", "overlap")
                 }
+                if "integrated" in entry:
+                    info["relative_time"]["integrated"] = (
+                        entry["integrated"]["seconds_per_batch"] / means["total"]["mean_s"]
+                    )
                 if dual:
                     tag = "" if disco else variant + "_"
 

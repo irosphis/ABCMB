@@ -54,6 +54,16 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
+    disco)
+        # Run in a separate process with the unmodified installed library.
+        payload=$(realpath "${4:?Supply a matched DISCO input record}")
+        export PYTHONPATH="$hmc/forward:$PYTHONPATH"
+        export JAX_COMPILATION_CACHE_DIR="$root/jit-disco"
+        export NUMBA_CACHE_DIR="$root/cache-disco"
+        export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
+        run disco 3000 python -m modax_pe.disco_planck "$payload" "$PLANCK_DATA" out/disco
+        exit "$(cat disco.exit)"
+        ;;
     stream) source "$here/stream.sh"; exit $? ;;
     interior) source "$here/interior.sh"; exit $? ;;
     wide) source "$here/wide.sh"; exit $? ;;
@@ -63,7 +73,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2
