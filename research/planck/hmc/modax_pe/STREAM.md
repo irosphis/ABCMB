@@ -1,0 +1,142 @@
+# Several direct HMC chains in one compiled block
+
+[Physical batches](BATCHES.md) · [Hamiltonian map](DIRECT.md) ·
+[Proposal and reverse check](INTERIOR.md) · [Host measurements](stream-host.json)
+
+This experiment combines wave parallelism across independent cosmologies
+with fresh physical derivatives at every drift. The [driver](run_stream.py)
+uses 27 sampled coordinates. It evaluates lensed spectra for Plik TTTEEE,
+Commander TT and raw SimAll EE. Reconstruction stays off. The
+[fixed expansion run](ENSEMBLE.md) has a different transition kernel
+and a different number of physical evaluations per proposal.
+
+## Work at each drift
+
+1. A single host callback receives the first six physical coordinates of
+   every row. It invokes the two-row compiled ABCMB background and HyRex
+   calculation once per pair. All four physical directions are live.
+   The host stacks the pair outputs and sends two buffers to the GPU.
+   The callback computes new histories at each drift.
+2. [stream.py](stream.py) assembles the original packed inputs. A modax
+   and Enzyme solve advances the full set of cosmologies together. The
+   reader uses one tangent per thread, reduced late states, a phase scan
+   and optional [wave tiles](TILES.md). Each physical mode must cover
+   500 time samples. Failed modes invalidate the calculation.
+3. A device loop takes successive pairs of histories, reconstructs the
+   output tables and evaluates the moving FP64 projection including
+   lensing. It retains the six spectral derivatives, including amplitude
+   and tilt. This bounds the simultaneous projection workspace without
+   discarding intermediate physics. There are no host calls in the
+   projection loop.
+4. The [independent row rule](bridge.py) contracts these six columns
+   with the supplied spectral derivatives. JAX also differentiates the
+   foreground, calibration, priors and coordinate Jacobian. The optional
+   SimAll secant changes only the force. All accept/reject ratios include
+   the original SimAll table. Random momenta and uniforms are independent
+   for each row. No parameter of one chain enters another chain's target.
+
+At eight chains one callback returns 64,828,096 bytes. Three drifts
+require 194,484,288 bytes of returned data per round and 24 fresh
+physical solves. The sizes omit launch overhead and the small inputs.
+
+## Fixed metric before sampling
+
+Use the [384-row fixture](ENSEMBLE.md) from a separate realization.
+Use the first rows as starts and reserve the first eight rows from
+the covariance estimate for all tested chain counts. Use the remaining
+376 points to compute the sample covariance in transformed coordinates
+$q$. Coordinates include a logit on bounded parameters and the
+[amplitude shear](../AMPLITUDE.md) with unit determinant. The fixed
+per-row shifts $q_i$ reproduce the inputs exactly at $z_i=0$.
+
+Let $R$ be the symmetric positive square root of this covariance.
+At each initial position use a direct calculation of the spectrum and
+the six physical columns to form the local expansion
+$C_i(x_i+\Delta x)=C_i+J_i\Delta x$ for constructing the metric only.
+Use the smooth likelihood, prior and log Jacobian to measure local
+negative curvature in $q_i+Ru$. The [metric code](pilot_metric.py)
+uses centered differences of the gradient at $u=\pm0.002 e_j$.
+Symmetrize each estimate and write the mean as
+$H=U\operatorname{diag}(\lambda)U^T$. Set
+
+$$
+B=RU\operatorname{diag}\left(\max(1,\lambda_j)^{-1/2}\right)U^T,
+\qquad q=q_i+Bz.
+$$
+
+This shortens directions where local curvature is steeper than the
+empirical variance suggests. The transformation stays fixed before
+drawing any momenta. Its log determinant is constant and cancels
+in Metropolis ratios. During the chain every force and endpoint uses
+a direct physical solution. This metric construction does not require
+second derivatives of the physical solver.
+
+## Host checks before the device run
+
+The host test used the prepared sparse ABCMB model and the first
+eight rows. With an outer CPU scan over the native background the
+largest relative L2 difference among 132 leaves was $5.79\times10^{-7}$
+or less. Preserving the compiled two-row program and stacking its
+outputs inside the callback made all 8,103,512 leaf values identical
+to the independent pairs. The following CPU test of the device input
+assembly preserved the initial states, starts, switches and all sample
+times exactly. In the coefficient table 18,218 entries differed,
+with maximum absolute change 0.01171875. The relative L2 difference
+over the whole table was $3.75\times10^{-23}$ or less. The fields have
+different scales, so that ratio cannot bound the error in the spectra.
+
+Using the saved eight-row T4 spectra and columns from the wide test,
+the largest eigenvalue of any initial local curvature estimate fell
+from 57.71 to 3.87. At the same eight rows the RMS force component
+including the secant went from 1.79 to 0.98. These are in-sample
+geometry measurements. They do not establish a stable step size or
+a posterior mixing rate.
+
+## Run
+
+Use a new directory and the data, package and telemetry setup in
+[DIRECT.md](DIRECT.md). Use a fresh process for each ODE precision.
+The default `--ode-precision double` uses FP64. The options `single`
+and `factors` are diagnostics, affecting both the proposal and the
+numerical endpoint. The first uses FP32 integration and factorization
+with the [rearranged denominators](PRECISION.md). The second uses
+FP32 factors with FP64 integration. Neither changes the FP64 host,
+projection, scoring or HMC arithmetic.
+
+```bash
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" stream "$WORK/positions.npz" \
+    --chains 8 --steps 3 --dt .40 --block 8 --blocks 4 --wave-tiles 1 --lowe-secant
+cp gpu_samples.csv out/
+```
+
+That example is a 32-round check. To reproduce a measurement, use the
+exact block count, precision, tile count, step size and force policy
+in its summary. Each complete block records every substep's inputs,
+force and four scores, the actual momenta and uniforms' keys, all
+retained coordinates, rejections and a restart state. The large
+spectra are copied to disk only for the first trajectory in each
+block, at all drifts and for every chain. The final block runs again
+from negated endpoint momenta to measure numerical reversibility.
+
+In the CPU reference environment run
+
+```bash
+CLIPY_NOJAX=1 python "$HMC/reference/verify_saved.py" "$DATA" cobaya.json \
+    out/stream/{columns_*,initial,sky_*,backward_sky}.npz
+```
+
+In the x64 JAX environment run
+
+```bash
+export PYTHONPATH="$HMC/reference:$HMC:$HMC/..:$HMC/../../.."
+JAX_ENABLE_X64=true JAX_PLATFORMS=cpu python -m modax_pe.stream_analysis out analysis
+```
+
+Optional final arguments are file stems of independent reference
+summaries with the associated sample arrays. The [analysis](stream_analysis.py)
+replays all decisions and drifts using saved forces, checks the
+checkpoint and selected skies, discards the first quarter of each
+chain and reports rank diagnostics, effective sample sizes, Monte
+Carlo errors, quantiles and correlations. It exports all 27 parameters
+and a six-dimensional corner plot. A short run, an experimental
+precision or poor joint mixing requires a separate qualification.

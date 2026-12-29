@@ -59,13 +59,17 @@ def compare(initial, forward, backward):
     )
 
 
-def audit(out, runner, before, dt, context, forward):
+def audit(out, runner, before, dt, context, forward, *, first_sky=False):
     """Use the compiled block again after the production timer and discard its carry."""
     t = time.time()
     _, trace = runner(before, dt, *context[:-1], reverse(forward))
     jax.block_until_ready(trace)
     stop = time.time()
-    save(out, "reverse", **trace)
+    if first_sky:
+        save(out, "backward_sky", **{k: trace[k][0] for k in ("trial", "parts", "c")})
+        save(out, "reverse", **{k: v for k, v in trace.items() if k != "c"})
+    else:
+        save(out, "reverse", **trace)
     result = compare(before, forward, trace)
     print("Reverse block", result, flush=True)
     return dict(start=t, end=stop, **result)

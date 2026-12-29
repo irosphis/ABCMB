@@ -8,7 +8,7 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import numpy as np
-from dynamics import coordinates, refresh
+from dynamics import amplitude_coordinates, coordinates, refresh
 from reference.cost import telemetry
 
 
@@ -104,7 +104,10 @@ def audit(folder, samples):
         raise ValueError("Incomplete direct benchmark")
     names = report["names"]
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
-    _, decode = coordinates(names, np.asarray(report["center"]), np.asarray(report["scales"]), spec)
+    center, scale = np.asarray(report["center"]), np.asarray(report["scales"])
+    encode, decode = coordinates(names, center, scale, spec)
+    if report.get("amplitude"):
+        _, decode = amplitude_coordinates(encode, decode, center, scale)
     with np.load(folder / "metric.npz", allow_pickle=False) as f:
         shift, root = f["shift"], f["root"]
 
@@ -123,7 +126,14 @@ def audit(folder, samples):
                 data = dict(f)
                 if data["z"].shape != (report["block"], report["chains"], len(names)):
                     raise ValueError("Unexpected scan length")
-                if data["c"].shape != (report["block"], report["steps"], report["chains"], 4, 2509):
+                shape = (report["block"], report["steps"], report["chains"], 4, 2509)
+                if report.get("spectra") == "first orbit per block":
+                    with np.load(folder / f"sky_{i:04d}.npz", allow_pickle=False) as sky:
+                        if sky["c"].shape != shape[1:] or not np.isfinite(sky["c"]).all():
+                            raise ValueError("Missing first-orbit spectra")
+                        for k in ("trial", "parts"):
+                            np.testing.assert_array_equal(sky[k], data[k][0])
+                elif data["c"].shape != shape:
                     raise ValueError("Expected spectra at every actual drift")
                 if not all(np.isfinite(x).all() for x in data.values()):
                     raise ArithmeticError("Invalid saved trajectory")

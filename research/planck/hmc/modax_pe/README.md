@@ -27,6 +27,10 @@ HyRex on CPU. It also describes the independent replay of SimAll decisions.
 [Matched T4 trajectories](SCANS.md) report the measured warm round,
 startup cost and all 32 decisions per backend.
 
+The [multi-chain direct driver](STREAM.md) combines a full batched
+modax evolution with pairwise FP64 projection, a fixed pilot metric,
+and a fresh physical force at each drift.
+
 The [eight-chain comparison](ENSEMBLE.md) uses the existing fixed
 BlackJAX proposal and evaluates a direct spectrum at each Metropolis
 endpoint. It has a separate matched replay of 384 posterior points.

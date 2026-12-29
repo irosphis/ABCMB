@@ -1,0 +1,257 @@
+"""Sample in parallel with a direct modax solve at every BlackJAX drift. FP64 is the default."""
+
+import argparse
+import json
+import time
+from dataclasses import asdict, replace
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from dynamics import amplitude_coordinates, coordinates
+from score import make_force, pullback
+
+from .direct_hmc import block, value_force
+from .measure import begin, digest, measured, save, snapshot, timed
+from .pilot_metric import limit_curvature, pilot
+from .roundtrip import audit, instrument
+
+
+def save_block(out, index, carry, trace, x):
+    """Keep all proposals, including rejected orbits. Retain one orbit of skies per block."""
+    if not bool(jnp.all(jnp.isfinite(trace["c"]))):
+        raise ArithmeticError("Nonfinite projected spectra")
+    save(out, f"sky_{index:04d}", **{k: trace[k][0] for k in ("trial", "parts", "c")})
+    save(out, f"block_{index:04d}", x=x, **{k: t for k, t in trace.items() if k != "c"})
+    save(
+        out,
+        "checkpoint",
+        key=carry[0],
+        z=carry[1],
+        value=carry[2],
+        force=carry[3],
+        parts=carry[4],
+        block=index,
+    )
+
+
+def sample(
+    args, report, device, joint, sky_args, shift, decode, score, lowe, root, staged, compile_call
+):
+    """Include all spectra in the compiled computation. Copy selected skies to disk."""
+    out = args.out
+    root = jnp.asarray(root)
+
+    def physical(q):
+        return decode(q + shift)
+
+    fn = value_force(joint, score, physical, independent=True, lowe=lowe)
+    z = jnp.zeros_like(shift)
+    context = (root, *sky_args)
+    first, report["force_build"] = compile_call(fn, (z, *context))
+    (value, g, parts, ld, x, c), report["force"] = timed(first, (z, *context), args.warm)
+    del first
+    reference, baseline = staged
+    (_, logdet), pb = jax.vjp(lambda q: physical(q @ root.T)[:2], z)
+    (wanted,) = pb((baseline, jnp.ones_like(ld)))
+    err = jnp.linalg.norm(g - wanted, axis=1) / jnp.linalg.norm(wanted, axis=1)
+    report["stage_to_force_relative"] = np.asarray(err).tolist()
+    report["stage_to_force_components"] = np.asarray(parts - reference).tolist()
+    np.testing.assert_allclose(ld, logdet, rtol=0, atol=1e-11)
+    np.testing.assert_allclose(value, parts.sum(-1) + ld, rtol=0, atol=1e-10)
+    if (
+        not bool(jnp.isfinite(err).all())
+        or float(jnp.max(err)) > 0.02
+        or float(jnp.max(abs(parts - reference))) > 0.02
+    ):
+        raise ArithmeticError("Inspect changed physical derivatives or scores")
+    save(
+        out, "initial", z=z, force=g, x=x, ld=ld, c=c, value=value, parts=parts, staged_force=wanted
+    )
+    snapshot(out, report)
+    print(
+        "Direct joint",
+        report["force"]["median_s"],
+        "max force discrepancy",
+        float(err.max()),
+        flush=True,
+    )
+    state = (jax.random.PRNGKey(args.seed), z, value, g, parts)
+    dt = jnp.asarray(args.dt, dtype=z.dtype)
+    scan, disabled = instrument(block(fn, steps=args.steps, count=args.block), state, args.block)
+    context = (*context, disabled)
+    runner, report["scan_build"] = compile_call(scan, (state, dt, *context))
+    snapshot(out, report)
+    for i in range(args.blocks):
+        before = state
+        (state, trace), record = timed(runner, (state, dt, *context))
+        if any(t.devices() != {device} for t in jax.tree.leaves((state, trace))):
+            raise RuntimeError("All retained state and trace arrays must be on the selected device")
+        kept = physical(trace["z"] @ root.T)[0]
+        save_block(out, i, state, trace, kept)
+        record.update(
+            accept=int(jnp.sum(trace["accepted"])),
+            max_abs_delta=float(jnp.max(abs(trace["delta"]))),
+        )
+        report["series"].append(record)
+        report["completed"] += args.block
+        snapshot(out, report)
+        print(
+            "Direct block",
+            report["completed"],
+            "of",
+            args.block * args.blocks,
+            "seconds",
+            round(record["first_s"], 3),
+            "accepted",
+            record["accept"],
+            "max ratio",
+            round(record["max_abs_delta"], 3),
+            flush=True,
+        )
+    report["end"] = time.time()
+    snapshot(out, report)
+    report["reverse"] = audit(out, runner, before, dt, context, trace, first_sky=True)
+    snapshot(out, report)
+
+
+def run(args):
+    import modax
+    from endpoint import Endpoint
+    from lowe_force import LowEForce
+    from target import build_target
+
+    from .live import settings
+    from .run_direct import compile_call
+    from .step_limit import describe
+    from .stream import build
+
+    single = args.ode_precision == "single"
+    precision = "single" if single else "double"
+    modax.set_precision(precision)
+    out = args.out
+    r = begin(out, "modax", ["blackjax", "modax-solvers", "numba-enzyme-cuda"])
+    target = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
+    names, center, scale, score, _ = build_target(args.data, target)
+    encode, decode = amplitude_coordinates(
+        *coordinates(names, center, scale, target), center, scale
+    )
+    lowe = LowEForce.read(args.data, names) if args.lowe_secant else None
+    start, base, eigen, info = pilot(args.positions, encode, names, args.chains)
+    shift = jnp.asarray(encode(start))
+    rows = decode(shift)[0]
+    np.testing.assert_allclose(start, rows, rtol=1e-12, atol=1e-12)
+    opts = replace(
+        settings("reduced", precision=precision),
+        lu="fp32" if args.ode_precision != "double" else "fp64",
+        split_quotients=single,
+        scan_phases=True,
+        max_directions_per_thread=1,
+        wave_tiles=args.wave_tiles,
+    )
+    r.update(
+        kernel=describe(),
+        ode_precision=args.ode_precision,
+        diagnostic_precision=args.ode_precision != "double",
+        options=asdict(opts),
+        pilot=info,
+        seed=args.seed,
+        names=names,
+        center=center.tolist(),
+        scales=scale.tolist(),
+        components=["Plik", "Commander", "SimAll", "prior"],
+        steps=args.steps,
+        block=args.block,
+        blocks=args.blocks,
+        chains=args.chains,
+        dt=args.dt,
+        independent_rows=True,
+        clock="ABCMB",
+        completed=0,
+        series=[],
+        amplitude=True,
+        lowE_force="one-bin secant" if lowe is not None else "omitted",
+        endpoint_lowE="SimAll table",
+        spectra="first orbit per block",
+        lens_reconstruction=False,
+    )
+    if r["kernel"]["max_step"] != 0.03:
+        raise ValueError("Expected the isolated 0.03 ceiling")
+    snapshot(out, r)
+    solver, r["model_s"] = measured(Endpoint, rows[:2, :6])
+    r["projection"] = solver.projection.options()
+    begin_host = time.perf_counter()
+    joint, r["host"] = build(solver, rows[:, :6], opts)
+    r.update(
+        host_setup_s=time.perf_counter() - begin_host,
+        background_bytes_per_round=r["host"]["bytes"] * args.steps,
+    )
+    context = (solver.table, solver.angular)
+    snapshot(out, r)
+    print("Model and host prepared", r["model_s"], r["host_setup_s"], r["host"], flush=True)
+    (c, jac), r["initial_joint"] = timed(jax.jit(joint), (rows[:, :6], *context), 0)
+    terms, gx, gc = make_force(score, lowe)(rows, c)
+    grad = pullback(gx, gc, jac)
+    # The derivative tensor is saved in groups of up to four initial points.
+    for i in range(0, len(rows), 4):
+        save(
+            out,
+            f"columns_{i:02d}",
+            rows=rows[i : i + 4],
+            c=c[i : i + 4],
+            jac=jac[:, i : i + 4],
+            parts=terms[i : i + 4],
+            grad=grad[i : i + 4],
+        )
+    (root, r["curvature"]), r["metric_s"] = measured(
+        limit_curvature, shift, base, c, jac, decode, score
+    )
+    save(out, "metric", root=root, x=rows, scale=scale, shift=shift, pilot_root=base, eigen=eigen)
+    r["metric_sha256"] = digest(root)
+    snapshot(out, r)
+    sample(
+        args,
+        r,
+        solver.gpu,
+        joint,
+        context,
+        shift,
+        decode,
+        score,
+        lowe,
+        root,
+        (terms, grad),
+        compile_call,
+    )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("out", type=Path)
+    p.add_argument("data", type=Path)
+    p.add_argument("positions", type=Path)
+    p.add_argument("--chains", type=int, choices=(2, 4, 8), default=8)
+    p.add_argument(
+        "--ode-precision",
+        choices=("double", "single", "factors"),
+        default="double",
+        help="Precision for both trajectory and endpoint. Nondefault options are diagnostic targets.",
+    )
+    p.add_argument("--wave-tiles", type=int, default=1)
+    p.add_argument("--steps", type=int, default=3)
+    p.add_argument("--dt", type=float, default=0.32)
+    p.add_argument("--block", type=int, default=8)
+    p.add_argument("--blocks", type=int, default=4)
+    p.add_argument("--warm", type=int, default=2)
+    p.add_argument("--lowe-secant", action="store_true")
+    p.add_argument("--seed", type=int, default=821379)
+    args = p.parse_args()
+    if (
+        not np.isfinite(args.dt)
+        or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0
+    ):
+        p.error("Require positive finite step and counts")
+    if args.ode_precision != "double":
+        print("Diagnostic precision also changes the numerical endpoint.", flush=True)
+    run(args)
