@@ -132,11 +132,22 @@ def run(args):
     from contextlib import nullcontext
     from .chain_groups import Ahead
 
-    with Ahead() if args.prefetch else nullcontext() as ahead:
-        return _run(args, ahead)
+    import os
+    from .double_launch import compiler
+
+    images = nullcontext()
+    if args.modax_endpoint:
+        overlay = os.environ.get("ABCMB_DOUBLE_OVERLAY")
+        if not overlay:
+            raise RuntimeError(
+                "Use the stream launcher to create the isolated FP64 compiler overlay"
+            )
+        images = compiler(overlay)
+    with images as finish, Ahead() if args.prefetch else nullcontext() as ahead:
+        return _run(args, ahead, finish)
 
 
-def _run(args, ahead):
+def _run(args, ahead, finish=None):
     import modax
     from endpoint import Endpoint
     from lowe_force import LowEForce
@@ -167,7 +178,7 @@ def _run(args, ahead):
         ode_precision="double",
         diagnostic_precision=False,
         proposal_precision="single",
-        endpoint="CUDA Rodas5P FP64",
+        endpoint="modax Rodas5P FP64" if finish is not None else "CUDA Rodas5P FP64",
         atomic_rates=True,
         integrator="split",
         interleave=args.interleave,
@@ -201,6 +212,12 @@ def _run(args, ahead):
     )
     begin_host = time.perf_counter()
     proposal_force = make_force(score, lowe)
+    compare_values = None
+    if args.compare_values:
+        from functools import partial
+        from .value_cost import compare
+
+        compare_values = partial(compare, rows, score)
     joint, value, arrays = build(
         solver,
         rows[:, :6],
@@ -208,6 +225,8 @@ def _run(args, ahead):
         r,
         projection_force=proposal_force if args.adjoint_sky else None,
         group_force=proposal_force if args.group_pullback else None,
+        double_compiler=finish,
+        compare_values=compare_values,
         ahead=ahead,
     )
     r.update(
@@ -329,6 +348,16 @@ if __name__ == "__main__":
     )
     p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
     p.add_argument(
+        "--compare-values",
+        action="store_true",
+        help="Measure both FP64 engines and both full moving skies before sampling",
+    )
+    p.add_argument(
+        "--modax-endpoint",
+        action="store_true",
+        help="Compile a separate double precision modax value kernel for Metropolis",
+    )
+    p.add_argument(
         "--group-pullback",
         action="store_true",
         help="Contract the six spectral columns with the score inside each chain group",
@@ -433,6 +462,10 @@ if __name__ == "__main__":
         p.error("The lensing moment and response options require the shared projection")
     if args.bounded_sky and args.projection != "shared":
         p.error("Panel and Limber streaming require the shared projection")
+    if args.compare_values and (
+        not args.modax_endpoint or args.endpoint_sky != "paired" or args.chain_groups not in (2, 4)
+    ):
+        p.error("Paired value comparison needs a modax FP64 endpoint, paired sky and 2 or 4 groups")
     if args.adjoint_sky and args.group_pullback:
         p.error("Choose either grouped columns or the optical adjoint")
     if args.adjoint_sky and args.projection != "shared":

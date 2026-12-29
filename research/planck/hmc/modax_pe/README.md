@@ -6,6 +6,8 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+[Two solver precisions](DOUBLE.md) describes a value-only FP64 modax
+endpoint alongside the FP32 Enzyme force in the same compiled sampler.
 [Unrolled sensitivity solves](STORAGE.md) reuse the final stage storage
 and the response of the shared matrix.
 [Seven T4 integration variants](MATRIX.md) compare physical force cost,

@@ -256,6 +256,7 @@ def segment(
     directed_control=False,
     storage_control=False,
     split_quotients=False,
+    value_ffi=None,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
     columns, batch, waves, states = initial.shape
@@ -327,7 +328,25 @@ def segment(
         joint, t, params, rows = (a[order] for a in (joint, t, params, rows))
         weights = weights[order]
     settings = SolveSettings(1.0e-4 * tighten, 1.0e-6 * tighten, 0.01, max_steps, weights)
-    if quiet:
+    if value_ffi is not None:
+        if (
+            columns != 1
+            or not compact
+            or phase is None
+            or lu != "fp64"
+            or split_quotients
+            or quiet
+            or time_axis != "log"
+            or normalize_growth
+            or window_control
+            or directed_control
+            or storage_control
+            or stage_loop
+            or not fused
+        ):
+            raise ValueError("External FP64 launches are limited to native compact value systems")
+        last, q, stats = value_ffi(phase, joint, t, params, table, rows, settings)
+    elif quiet:
         from .quiet import evaluate
 
         def launch(y, times, p, ids, control):

@@ -54,11 +54,22 @@ def grouped_score(optics, score):
     return project
 
 
-def build(solver, example, args, log, *, projection_force=None, group_force=None, ahead=None):
-    """One compiled scan may use modax FP32 and the independent FP64 warp kernel.
+def build(
+    solver,
+    example,
+    args,
+    log,
+    *,
+    projection_force=None,
+    group_force=None,
+    double_compiler=None,
+    compare_values=None,
+    ahead=None,
+):
+    """One scan uses a modax FP32 force and an independent FP64 endpoint.
 
-    modax precision is process-wide. The warp implementation does not share
-    the Numba type policy. All CPU, likelihood and HMC work remains in FP64.
+    The endpoint uses the warp implementation or separately compiled
+    modax code. All CPU, likelihood and HMC work remains in FP64.
     """
     from boltzmann import stages
     from projection import lens_map, long_waves, shared_sky
@@ -117,8 +128,33 @@ def build(solver, example, args, log, *, projection_force=None, group_force=None
     prep = pipeline.prepare_pairs(lambda tree: tree, encode)
 
     # A single launch across the modes and cosmologies in one group.
-    accept = make_call(pe, Grid(), 0, warp=True, evolution=solver.evolution)
+    if double_compiler is None:
+        accept = make_call(pe, Grid(), 0, warp=True, evolution=solver.evolution)
+        target_options = solver.evolution.options()
+    else:
+        from .evolution import Options
+
+        launch, log["double_build"] = double_compiler(len(example) * len(k))
+        target_opts = Options(compact=True, early_system=True, drop_frozen=True, scan_phases=True)
+        target_options = asdict(target_opts)
+        direct = solve(k, len(example), target_opts, value_ffi=launch)
+
+        def accept(table, start, cut, initial, saves, waves):
+            h, status, _ = direct(table, start, cut, initial, saves)
+            return h, status
+
     full, target_arrays, target_projection = endpoint_sky(solver, decode, args.endpoint_sky)
+    if compare_values is not None:
+        compare_values(
+            args,
+            log,
+            solver,
+            decode,
+            jax.jit(lambda y: prep(value_host(y))),
+            accept,
+            full,
+            target_arrays,
+        )
 
     def value(y, arrays, *, queue=()):
         def one(rows, prepared):
@@ -244,7 +280,7 @@ def build(solver, example, args, log, *, projection_force=None, group_force=None
         force_projection=mixed.options(),
         force_output_fields=5 if args.emit_sources else 25,
         optics=args.projection,
-        target_options=solver.evolution.options(),
+        target_options=target_options,
         endpoint_sky=args.endpoint_sky,
         projection=target_projection.options(),
     )

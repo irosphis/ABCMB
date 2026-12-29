@@ -125,7 +125,7 @@ def _phases(step, state, count, scan):
     return state, jnp.stack(trials, -2)
 
 
-def solve(waves, batch, options=Options()):
+def solve(waves, batch, options=Options(), *, value_ffi=None):
     """Build a JAX function on the packed inputs returned by device.stages.encode.
 
     The original solver uses distinct tolerances above k=0.01 and
@@ -142,6 +142,8 @@ def solve(waves, batch, options=Options()):
         or batch < 1
     ):
         raise ValueError("Expected a positive increasing grid and a nonempty batch")
+    if value_ffi is not None and (options.wave_tiles != 1 or options.save_windows):
+        raise ValueError("Use a full static mode grid for the FP64 endpoint")
     if options.wave_tiles > 1:
         from .tiles import schedule, tiled
 
@@ -149,11 +151,12 @@ def solve(waves, batch, options=Options()):
         template = _reader(k_host[grid[0][0]], batch, options)
         return tiled(template, k_host, batch, len(KEEP), options.aligned, grid)
 
-    return _reader(k_host, batch, options)
+    return _reader(k_host, batch, options, value_ffi=value_ffi)
 
 
-def _reader(k_host, batch, opts):
+def _reader(k_host, batch, opts, *, value_ffi=None):
     fac, weights = scales(k_host[::-1], batch)
+    reader = segment if value_ffi is None else partial(segment, value_ffi=value_ffi)
 
     def evaluate(table, start, cut, initial, saves, *, tile_k=None, audit_skips=False):
         cols = initial.shape[0]
@@ -219,7 +222,7 @@ def _reader(k_host, batch, opts):
             reduced = system_key(phase, early=opts.early_system, late=opts.drop_frozen)
             integrate = partial(
                 grouped,
-                segment,
+                reader,
                 upstream,
                 constants=constants,
                 limit=thread_limit(

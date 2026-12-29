@@ -147,12 +147,19 @@ def analyze(base, out, controls):
     if split:
         from .chain_groups import production_work
 
-        if s["endpoint"] != "CUDA Rodas5P FP64" or s["diagnostic_precision"]:
+        expected = "CUDA Rodas5P FP64"
+        if "double_build" in s:
+            if s["double_build"]["precision"] != "double" or s["target_options"]["lu"] != "fp64":
+                raise ValueError("Incomplete FP64 modax endpoint")
+            expected = "modax Rodas5P FP64"
+        if s["endpoint"] != expected or s["diagnostic_precision"]:
             raise ValueError("Unexpected split endpoint")
         perf.update(
             projection=s["optics"],
             proposal_precision=s["proposal_precision"],
             endpoint=s["endpoint"],
+            group_pullback=s.get("group_pullback", False),
+            double_build=s.get("double_build"),
             force_cell_order=s.get("force_cell_order", 0),
             saha_panels=s.get("saha_panels", False),
             adjoint_sky=s.get("adjoint_sky", False),

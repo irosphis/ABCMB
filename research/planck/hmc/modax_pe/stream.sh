@@ -40,6 +40,14 @@ if [[ ${1:-} == --directed ]]; then
     kernel_flags+=(--directed)
     shift
 fi
+for flag in "$@"; do
+    if [[ $flag == --modax-endpoint ]]; then
+        [[ $driver == modax_pe.run_split ]] || { echo "Use the isolated endpoint with --split"; exit 2; }
+        export ABCMB_DOUBLE_OVERLAY="$root/scratch/value-src"
+        python -m modax_pe.step_limit "$ABCMB_DOUBLE_OVERLAY" --step 0.03 --selected-saves
+        break
+    fi
+done
 python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03 "${kernel_flags[@]}"
 export PYTHONPATH="$root/scratch/stream-src:$PYTHONPATH"
 export NUMBA_CACHE_DIR="$root/cache-stream"
