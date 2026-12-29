@@ -33,6 +33,8 @@ def diagnose(folder):
     active = meta.get("separate_foreground", False)
     mask = np.arange(z.shape[-1]) < (9 if active else z.shape[-1])
 
+    kick_mask = mask & (np.arange(z.shape[-1]) >= (3 if meta.get("tau_kick") else 0))
+
     def rotate(q, v, boundary):
         angle = np.where(np.arange(q.shape[-1]) < 6, meta["dt"] / 2 if boundary else 0.0, dt / 2)
         angle = np.where(mask, angle, 0.0)
@@ -71,7 +73,7 @@ def diagnose(folder):
                 fixed_force_replay_grid_disagreements=cell_mismatch(z, left),
             )
         )
-        z, p = rotate(z, np.where(mask, p + dt * (g + z - origin), p), (r + 1) % count == 0)
+        z, p = rotate(z, np.where(kick_mask, p + dt * (g + z - origin), p), (r + 1) % count == 0)
     delta = np.max(abs(b["position"][:, -1] - entry), axis=-1)
     return dict(
         paths=int(delta.size),

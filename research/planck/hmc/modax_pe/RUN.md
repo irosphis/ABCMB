@@ -92,13 +92,17 @@ projection throughout. Each proposal table row counts one chain.
 | nested | 16 | 1 | 4 | 1 | 1.16 |
 | optimized | 16 | 1 | 4 | 1 | 1.16 |
 | core | 16 | 1 | 1 | 1 | $\pi/2$ |
+| optical | 16 | 1 partial | 1 | 1 | $\pi/2$ |
 | direct | 8 | 3 | 3 | 0 | 0.40 |
 
 The [nested path](TIMESCALE.md) reuses one spectral Jacobian.
 The optimized and core presets use the [three internal integration
 changes](ORDERING.md). The [core orbit](CORE.md) moves nine
 whitened coordinates, with the conditional move covering the
-other 18. [Verlet](STREAM.md) caches the accepted sky and physical
+other 18. The [optical preset](TAU-KICK.md) retains the full metric
+pilot and a single optical-depth tangent in a kick, with amplitude
+and tilt added in the projection. The first three whitened coordinates
+rotate with no residual force. [Verlet](STREAM.md) caches the accepted sky and physical
 derivatives for the foreground force refresh. Each run starts from
 its own seed. Changing the schedule or numerical solver can change
 both the floating-point trajectory and the random streams. Use the

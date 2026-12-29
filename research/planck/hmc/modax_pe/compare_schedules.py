@@ -101,6 +101,7 @@ def compute(reference, jobs, *, metric_tolerance=0.0):
             )
         }
         invariant["duration"] = log["dt"] * log["steps"]
+        invariant["kick_ode_directions"] = log.get("kick_ode_directions", 4)
         with np.load(path / "out/stream/metric.npz", allow_pickle=False) as src:
             metric = dict(src)
         for field, key in (("root", "metric_sha256"), ("origin", "origin_sha256")):

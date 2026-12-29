@@ -154,7 +154,10 @@ def analyze(base, out, controls):
     perf = dict(
         per_round_s=checked["per_round_s"],
         chains=s["chains"],
-        physical_gradients_per_proposal=s["steps"],
+        physical_gradients_per_proposal=0 if s.get("tau_kick") else s["steps"],
+        partial_gradients_per_proposal=s["steps"] if s.get("tau_kick") else 0,
+        kick_ode_directions=s.get("kick_ode_directions", 4),
+        pilot_ode_directions=s.get("pilot_ode_directions", 4),
         score_kicks_per_proposal=s["steps"] * s.get("inner_steps", 1),
         inner_steps=s.get("inner_steps", 1),
         hmc_coordinates=9 if s.get("separate_foreground", False) else len(s["names"]),

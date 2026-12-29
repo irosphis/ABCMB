@@ -40,15 +40,21 @@ def endpoint_sky(solver, decode, variant):
     return sky, (table, angular, ()), projection
 
 
-def grouped_score(optics, score):
-    """Reduce six physical columns to one force before crossing a chain-group boundary."""
+def grouped_score(optics, score, *, tau_only=False):
+    """Reduce the physical columns to one force within a chain group."""
     from score import pullback
 
     def project(h, times, background, arrays, rows):
         c, jac = optics(h, times, background, arrays)
-        if jac.shape != (6, *c.shape) or c.shape[0] != len(rows):
-            raise ValueError("Expected six independent spectral columns per physical row")
+        directions = 3 if tau_only else 6
+        if jac.shape != (directions, *c.shape) or c.shape[0] != len(rows):
+            raise ValueError(f"Expected {directions} independent spectral columns per physical row")
         parts, gx, gc = score(rows, c)
+        if tau_only:
+            # Only tau, ln(10^10 As) and ns have spectral tangents. The
+            # first three whitened momenta will rotate without a kick.
+            grad = gx.at[:, 3:6].add(jnp.einsum("dijk,ijk->id", jac, gc))
+            return c, parts, grad
         return c, parts, pullback(gx, gc, jac)
 
     return project
@@ -131,8 +137,28 @@ def build(
     value_host, log["value_host"] = paired_background(
         endpoint_background, value_example, dual=False, workers=args.host_workers, ahead=ahead
     )
+    tau_only = args.tau_kick
+    pilot_host = None
+    force_native = native
+    if tau_only:
+        from functools import partial
+
+        if (
+            group_force is None
+            or not args.late_tau
+            or args.emit_sources
+            or args.quiet_tau
+            or log["kernel"].get("ceiling_scope") == "source_window"
+        ):
+            raise ValueError("Require a local contraction and a single unanchored tau trajectory")
+        # The metric always sees the full physical Jacobian. Its one-off
+        # callback must not register as the queue's producer for the scan.
+        pilot_host, log["pilot_host"] = paired_background(
+            native, example, workers=args.host_workers
+        )
+        force_native = partial(native, tau_only=True)
     force_host, log["force_host"] = paired_background(
-        native, example, workers=args.host_workers, ahead=ahead
+        force_native, example, workers=args.host_workers, ahead=ahead
     )
     prep = pipeline.prepare_pairs(lambda tree: tree, encode)
 
@@ -234,7 +260,7 @@ def build(
             reduce_waves=args.reduce_waves,
         )
         tiles, cache = shared_sky.build(ss, chi[0], measure[0], schedule)
-        small, low = long_waves.make(ss, cache.chi, schedule)
+        small, low = long_waves.make(ss, cache.chi, schedule, tau_only=tau_only)
         ref_arrays = cache, (angle, lens_map.build(ss, compact=args.limber_blocks)), small
         fixed = shared_sky.projector(ss, tiles, schedule, native=low)
         optics = pipeline.projection(decode, fixed, args.width)
@@ -262,7 +288,7 @@ def build(
     if group_force is not None:
         if projected is not None:
             raise ValueError("Choose either grouped columns or the optical adjoint")
-        projected = grouped_score(optics, group_force)
+        projected = grouped_score(optics, group_force, tau_only=tau_only)
 
     def joint(y, arrays, *, contract=False, queue=()):
         # The pilot needs spectral columns for the metric. The orbit only
@@ -271,14 +297,17 @@ def build(
             not contract and y.shape[-1] != 6
         ):
             raise ValueError("Supply six physical inputs for a pilot or 27 for a projected force")
+        pilot = tau_only and not contract
         if queue:
+            if pilot:
+                raise ValueError("The single-tangent orbit must contract within the group")
             return joint_group(y, force_host(y[:, :6], *queue), arrays, contract)
         return evaluate(
             y,
-            force_host,
+            pilot_host if pilot else force_host,
             lambda rows, data: joint_group(rows, data, arrays, contract),
             groups,
-            prefetch=args.prefetch,
+            prefetch=args.prefetch and not pilot,
             columns=not contract,
         )
 
@@ -303,6 +332,8 @@ def build(
         adjoint_sky=projection_force is not None,
         group_pullback=group_force is not None,
         delayed_tau=args.late_tau,
+        pilot_ode_directions=4,
+        kick_ode_directions=1 if tau_only else 4,
         force_cell_order=args.force_cells,
         host_workers=args.host_workers,
         force_projection=mixed.options(),

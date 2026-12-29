@@ -34,7 +34,7 @@ def nodes(ss, tr, small, s, p):
     return big.at[:, : exact.shape[1]].add(exact)
 
 
-def make(ss, ref_chi, settings, *, width=128, cuda=True):
+def make(ss, ref_chi, settings, *, width=128, cuda=True, tau_only=False):
     """Use a small moving integral for the large-scale modes at all physical times."""
     if not 2 <= width <= len(ss.k_axis_transfer):
         raise ValueError("Expected a nonempty long-wave interval")
@@ -57,7 +57,7 @@ def make(ss, ref_chi, settings, *, width=128, cuda=True):
         return sources, chi
 
     if cuda:
-        kernels = {n: make_call(n) for n in (1, 5)}
+        kernels = {n: make_call(n) for n in ((1, 2, 5) if tau_only else (1, 5))}
 
         def run(data, z, dz, pt, dpt):
             (f, r), dots = jvp_stage(jax.vmap(fields), (pt, *z), None if dz is None else (dpt, *dz))

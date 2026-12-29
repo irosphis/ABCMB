@@ -1,4 +1,4 @@
-"""Fuse ABCMB's moving radial integrals and four physical directions on the GPU."""
+"""Fuse ABCMB's moving radial integrals and selected physical directions on the GPU."""
 
 from pathlib import Path
 
@@ -34,8 +34,8 @@ def radial_data(ss, precision=None):
 
 
 def radial_source(columns, precision=None, support="full"):
-    if columns not in (1, 5):
-        raise ValueError("Use one primal column with zero or four tangent columns")
+    if columns not in (1, 2, 5):
+        raise ValueError("Use one primal column with zero, one or four tangent columns")
     kernel = f"constexpr int COLS = {columns};\n" + (HERE/"radial.cu").read_text()
     prefix = macros(support)
     if precision is None:

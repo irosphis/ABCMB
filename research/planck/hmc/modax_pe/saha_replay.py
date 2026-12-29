@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from functools import partial
 from pathlib import Path
 from time import perf_counter
 
@@ -36,7 +37,7 @@ def discrepancies(left, right):
     return {"size": size, "changed": changed, "scaled": error}
 
 
-def solve(path, output):
+def solve(path, output, *, optical=False):
     if jax.default_backend() != "cpu" or not jax.config.x64_enabled:
         raise ValueError("Use CPU and x64")
     rows = positions(path, 27, 4)[1].reshape(-1, 27)[:48, :6].reshape(24, 2, 6)
@@ -52,10 +53,15 @@ def solve(path, output):
         )
     )
     encode, _ = interfaces(model.PE, Grid())
-    schedules = {
-        k: stages(m, map_recombination=True, late_tau=True, integral_order=4)[1][0]
-        for k, m in (("serial", model), ("panels", activate(model)))
-    }
+
+    def make(m):
+        return stages(m, map_recombination=True, late_tau=True, integral_order=4)[1][0]
+
+    panels = make(activate(model))
+    if optical:
+        schedules = {"four": panels, "tau": partial(panels, tau_only=True)}
+    else:
+        schedules = {"serial": make(model), "panels": panels}
 
     def measure(name, x):
         t = perf_counter()
@@ -79,11 +85,17 @@ def solve(path, output):
             values[name], times[name] = measure(name, x)
         report["times"].append(times)
 
-        def fields(v):
-            return (v[0], v[1], *jax.block_until_ready(encode(*v[:2])))
+        def fields(name):
+            v = values[name]
+            primal, directions = v[:2]
+            packed = jax.block_until_ready(encode(*v[:2]))
+            if name == "four":
+                directions = jax.tree.map(lambda x: x[3:], directions)
+                packed = tuple(jnp.concatenate((x[:1], x[4:])) for x in packed)
+            return (primal, directions, *packed)
 
         keys = ("values", "directions", "tables", "starts", "cuts", "initial", "times")
-        for k, a, b in zip(keys, fields(values["serial"]), fields(values["panels"]), strict=True):
+        for k, a, b in zip(keys, *(fields(name) for name in schedules), strict=True):
             item = discrepancies(a, b)
             target = report["errors"].setdefault(k, {"size": 0, "changed": 0, "scaled": 0})
             for key in ("size", "changed"):
@@ -101,5 +113,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("positions", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument("--optical", action="store_true")
     options = p.parse_args()
-    solve(options.positions, options.output)
+    solve(options.positions, options.output, optical=options.optical)

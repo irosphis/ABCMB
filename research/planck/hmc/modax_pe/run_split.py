@@ -70,6 +70,16 @@ def launch(
     )
     if args.grid_kicks:
         proposal = grid_force(proposal)
+    if args.tau_kick:
+        from .kick_groups import gaussian_prefix
+
+        trial_force = proposal
+        center = jnp.asarray(origin)
+
+        def proposal(z, *context):
+            lp, g, *rest = trial_force(z, *context)
+            return lp, gaussian_prefix(g, z, center), *rest
+
     root = jnp.asarray(root)
     z = jnp.zeros_like(shift)
     force_inputs, value_inputs = (z, root, arrays[0]), (z, root, arrays[1])
@@ -108,6 +118,21 @@ def launch(
     np.testing.assert_allclose(trial[3], ld, rtol=0, atol=1e-12)
     if reference_force is not None:
         expected = physical_pullback(z, root, physical)[2](reference_force)
+        if args.tau_kick:
+            # Compare only the six corrections applied by the orbit. Record the
+            # discarded dynamical corrections with a separate physical scale.
+            report["omitted_residual_rms_at_start"] = float(
+                jnp.mean((expected[:, :3] - jnp.asarray(origin)[:, :3]) ** 2) ** 0.5
+            )
+            active = slice(3, 9)
+            error = trial[1][:, active] - expected[:, active]
+            report["active_error_at_start"] = dict(
+                max_abs=float(jnp.max(jnp.abs(error))),
+                relative=np.asarray(
+                    jnp.linalg.norm(error, axis=1)
+                    / jnp.maximum(jnp.linalg.norm(expected[:, active], axis=1), 1.0e-30)
+                ).tolist(),
+            )
         relative = jnp.linalg.norm(trial[1] - expected, axis=1) / jnp.maximum(
             jnp.linalg.norm(expected, axis=1), 1.0e-30
         )
@@ -146,6 +171,7 @@ def launch(
             grid_kicks=args.grid_kicks,
             inner_steps=args.inner_steps,
             separate_foreground=args.separate_foreground,
+            tau_kick=args.tau_kick,
         )
     kernel = block(None, steps=args.steps, count=args.block, orbit=orbit, after=after)
     advance(args, report, state, (root, *arrays), kernel, device, physical, compile_call)
@@ -215,6 +241,7 @@ def _run(args, ahead, finish=None):
         steps=args.steps,
         inner_steps=args.inner_steps,
         separate_foreground=args.separate_foreground,
+        tau_kick=args.tau_kick,
         block=args.block,
         blocks=args.blocks,
         chains=args.chains,
@@ -292,6 +319,8 @@ def _run(args, ahead, finish=None):
         from foreground import triangular_root
 
         root = np.asarray(triangular_root(root))
+    if args.tau_kick and not np.all(root[:3, 3:] == 0):
+        raise ValueError("An active coordinate affects an omitted physical parameter")
     if args.foreground:
         from .conditional_step import build as conditional
 
@@ -515,6 +544,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Move nine whitened coordinates by HMC and refresh the other 18 conditionally",
     )
+    p.add_argument(
+        "--tau-kick",
+        action="store_true",
+        help="Advance one tau ODE tangent at the kick and analytically rotate the first three coordinates",
+    )
     p.add_argument("--dt", type=float, default=0.58)
     p.add_argument("--block", type=int, default=8)
     p.add_argument("--blocks", type=int, default=4)
@@ -551,6 +585,16 @@ if __name__ == "__main__":
         p.error(
             "Use --interleave, positive --foreground and one inner step to separate foregrounds"
         )
+    if args.tau_kick and not (
+        args.separate_foreground
+        and args.join_values
+        and args.late_tau
+        and args.reduce_waves
+        and args.limber_blocks
+        and args.projection == "shared"
+        and not (args.quiet_tau or args.adjoint_sky or args.emit_sources or args.compare_saves)
+    ):
+        p.error("Use a joined shared-wave core orbit with delayed tau and reduced lensing blocks")
     if args.foreground < 0:
         p.error("Use a nonnegative conditional foreground count")
     if args.join_values and (

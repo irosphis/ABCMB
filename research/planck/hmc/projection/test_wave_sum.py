@@ -51,6 +51,17 @@ def test_join(width, n):
 
     for args, ref in [
         ((y[:1], small[:1], s, None, p, None), expected[:1]),
+        (
+            (
+                y[jnp.array([0, 4])],
+                small[jnp.array([0, 4])],
+                s,
+                ds[3:],
+                p,
+                jax.tree.map(lambda a: a[3:], dp),
+            ),
+            expected[jnp.array([0, 4, 5, 6])],
+        ),
         ((y, small, s, ds, p, dp), expected),
     ]:
         actual = jax.jit(tiled)(*args)

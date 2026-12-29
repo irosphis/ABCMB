@@ -42,12 +42,14 @@ def weights(ss, scales, ds, p, dp, native_size=0, *, tail=False):
     build = jax.vmap(one)
     if ds is None:
         return build(*params)[None]
+    n = len(ds)
     if (
-        ds.shape != (4, *scales.shape)
-        or dp["A_s"].shape != (6, *scales.shape)
-        or dp["n_s"].shape != (6, *scales.shape)
+        n not in (1, 4)
+        or ds.shape != (n, *scales.shape)
+        or dp["A_s"].shape != (n + 2, *scales.shape)
+        or dp["n_s"].shape != (n + 2, *scales.shape)
     ):
-        raise ValueError("Expected four moving histories and six physical directions")
+        raise ValueError("Expected one or four moving directions, then amplitude and tilt")
     seeds = jnp.pad(ds, ((0, 2), (0, 0))), dp["A_s"], dp["n_s"]
     value, directions = jax.vmap(lambda *v: jax.jvp(build, params, v), out_axes=(None, 0))(*seeds)
     return jnp.concatenate((value[None], directions))
@@ -62,8 +64,8 @@ def integrate(tr, w):
         or w.shape[1:] != (tr.shape[1], tr.shape[-1])
     ):
         raise ValueError("Inconsistent weight and transfer grids")
-    if (len(tr), len(w)) not in ((1, 1), (5, 7)):
-        raise ValueError("Expected either values or the four plus two direction layout")
+    if (len(tr), len(w)) not in ((1, 1), (2, 4), (5, 7)):
+        raise ValueError("Use values or one or four dynamic directions plus two primordial seeds")
     t, e = tr[0, :, 0], tr[0, :, 1]
     base = jnp.stack((t * t, t * e, e * e), axis=1)
     terms = jnp.einsum("bclk,dbk->dbcl", base, w, precision="highest")
@@ -79,7 +81,7 @@ def integrate(tr, w):
         ),
         axis=2,
     )
-    return jnp.concatenate((terms[:1], terms[1:5] + delta, terms[5:]))
+    return jnp.concatenate((terms[:1], terms[1:-2] + delta, terms[-2:]))
 
 
 def reduce_tiles(tile, w, n):

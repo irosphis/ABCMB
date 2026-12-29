@@ -25,6 +25,7 @@ def trace(
     kick_scale=None,
     inner_steps=1,
     separate_foreground=False,
+    tau_kick=False,
 ):
     """Use only stored forces and components, without rerunning the solver."""
     q = initial["z"]
@@ -46,6 +47,8 @@ def trace(
         raise ValueError("Nested steps require a split trajectory")
     if separate_foreground and (not foreground or origin is None or inner_steps != 1):
         raise ValueError("Require conditional foreground moves after a restricted split orbit")
+    if tau_kick and not separate_foreground:
+        raise ValueError("Only the restricted foreground orbit can omit early residuals")
     active = FIXED if separate_foreground else q.shape[1]
     moves = np.arange(q.shape[1]) < active
     stored_q = q
@@ -117,7 +120,11 @@ def trace(
                 if origin is None:
                     p = p + 0.5 * dt * g
                 elif step < length - 1:
-                    updated = p + (dt / inner_steps) * (g + y - origin)
+                    impulse = (dt / inner_steps) * (g + y - origin)
+                    if tau_kick:
+                        check("omitted_impulses", g[:, :3], origin[:, :3] - y[:, :3])
+                        impulse = np.where(np.arange(q.shape[1]) < 3, 0.0, impulse)
+                    updated = p + impulse
                     p = np.where(moves, updated, p) if separate_foreground else updated
                 else:
                     np.testing.assert_array_equal(g, np.zeros_like(g))
@@ -273,6 +280,7 @@ def audit(folder, samples):
             kick_scale=report.get("kick_scale"),
             inner_steps=report.get("inner_steps", 1),
             separate_foreground=report.get("separate_foreground", False),
+            tau_kick=report.get("tau_kick", False),
         )
     with (
         np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,

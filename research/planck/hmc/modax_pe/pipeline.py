@@ -108,7 +108,9 @@ def projection(decode, project, width):
         if rows is not None:
             return jax.tree.map(lambda v: v.reshape(n, *v.shape[2:]), result)
         c, jac = result
-        columns = None if jac is None else jac.swapaxes(0, 1).reshape(6, n, *jac.shape[3:])
+        columns = (
+            None if jac is None else jac.swapaxes(0, 1).reshape(jac.shape[1], n, *jac.shape[3:])
+        )
         return c.reshape(n, *c.shape[2:]), columns
 
     return stage

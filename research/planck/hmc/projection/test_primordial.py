@@ -112,5 +112,7 @@ def test_mixed_seeds_and_guard_are_row_local():
     out = primordial.restore(pp, tilt, jnp.ones((4, 2, 2)), p, dp)
     np.testing.assert_allclose(out[4:, 0], [[1.0, 3.5], [1.0, 3.5]])
     assert np.isnan(out[:, 1]).all()
+    small = primordial.restore(pp, tilt, jnp.ones((1, 2, 2)), p, jax.tree.map(lambda a: a[3:], dp))
+    np.testing.assert_allclose(small, out[3:], equal_nan=True)
     with pytest.raises(ValueError):
         primordial.restore(pp, tilt, out, p, dp)

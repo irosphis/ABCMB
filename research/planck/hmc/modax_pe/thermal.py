@@ -19,7 +19,7 @@ def inputs(p, dots):
     return short, {k: dots[k][:3] for k in short}, inactive
 
 
-def delayed(model, params, tangent, *, integral_order=0):
+def delayed(model, params, tangent, *, integral_order=0, tau_only=False):
     """Carry three columns through expansion and HyRex, then restore all four.
 
     The two early functions receive a dictionary without tau_reion, so an explicit
@@ -34,14 +34,26 @@ def delayed(model, params, tangent, *, integral_order=0):
         first, last = stages(model, integral_order)
     else:
         first, last = model._get_BG_pre_recomb_vmapped, model._get_BG_vmapped
-    pre, dpre = jvp_stage(first, (p,), (dp,))
-    rec, drec = jvp_stage(
-        eqx.Partial(_recomb_mapped, model.RecModel),
-        (pre.recomb_inputs, p),
-        (dpre.recomb_inputs, dp),
-    )
-    full = pad_directions((dpre, drec), EARLY)
-    bg, dbg = jvp_stage(last, (params, pre, rec), (tangent, *full))
+    if tau_only:
+        # Only a late optical-depth seed reaches this physical kick.
+        # Compute actual pre-reionization histories, without their JVPs.
+        pre = first(p)
+        rec = _recomb_mapped(model.RecModel, pre.recomb_inputs, p)
+
+        def reionize(x):
+            return last(x, pre, rec)
+
+        tau = jax.tree.map(lambda a: a[3:], tangent)
+        bg, dbg = jvp_stage(reionize, (params,), (tau,))
+    else:
+        pre, dpre = jvp_stage(first, (p,), (dp,))
+        rec, drec = jvp_stage(
+            eqx.Partial(_recomb_mapped, model.RecModel),
+            (pre.recomb_inputs, p),
+            (dpre.recomb_inputs, dp),
+        )
+        full = pad_directions((dpre, drec), EARLY)
+        bg, dbg = jvp_stage(last, (params, pre, rec), (tangent, *full))
 
     # A new indirect dependence invalidates this specialization. Pass nonfinite
     # tangents to the regular trajectory checks, never return a plausible zero.

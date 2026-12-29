@@ -18,7 +18,9 @@ def test_schedules_have_one_force_and_one_endpoint_policy(schedule):
     assert int(f[f.index("--seed") + 1]) == runner.SEEDS[schedule]
     assert f[f.index("--foreground") + 1] == "512"
     assert ("--split" in f) == ("--modax-endpoint" in f) == (schedule != "direct")
-    assert ("--separate-foreground" in f) == (schedule == "core")
+    assert ("--separate-foreground" in f) == (schedule in ("core", "optical"))
+    if schedule == "optical":
+        assert "--tau-kick" in f and "--source-window" not in f
     if schedule in ("optimized", "core"):
         assert f[:6] == [
             "--split",

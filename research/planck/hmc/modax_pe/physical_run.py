@@ -32,7 +32,15 @@ LIKELIHOODS = {
     "low_l/commander/commander_dx12_v3_2_29.clik": "1c31b4b0b5f805c2d857f5bfd9917ce5106703dda8e4c847a789465f8566f6fa",
     "low_l/simall/simall_100x143_offlike5_EE_Aplanck_B.clik": "af37a503830e9b8c2174f0ce7b69f7041af01d0e76dd3dd64a94449c87b51c33",
 }
-SEEDS = dict(two=377819, one=776332, nested=621487, optimized=513289, core=970301, direct=821379)
+SEEDS = dict(
+    two=377819,
+    one=776332,
+    nested=621487,
+    optimized=513289,
+    core=970301,
+    optical=199759,
+    direct=821379,
+)
 
 
 def digest(p):
@@ -94,12 +102,15 @@ def flags(name, blocks, seed=None):
     build = "--split --selected-saves"
     if name in ("optimized", "core"):
         build += " --stage-storage --source-window --directed"
+    if name == "optical":
+        build += " --stage-storage --directed"
     orbit = {
         "two": "--steps 2 --dt .58",
         "one": "--steps 1 --dt 1.16 --inner-steps 1",
         "nested": "--steps 1 --dt 1.16 --inner-steps 4",
         "optimized": "--steps 1 --dt 1.16 --inner-steps 4",
         "core": "--steps 1 --dt 1.5707963267948966 --separate-foreground",
+        "optical": "--steps 1 --dt 1.5707963267948966 --separate-foreground --tau-kick",
     }[name]
     pullback = "--group-pullback " if name in ("two", "one") else ""
     return (
@@ -169,6 +180,10 @@ def monitor(work, env, device, command):
         raise ValueError("Expected one full CUDA device with a UUID")
     # Board numbering can differ between CUDA and nvidia-smi.
     env["CUDA_VISIBLE_DEVICES"] = uuid
+    # Keep the board model and capacity, without a persistent hardware ID.
+    (work / "gpu.txt").write_text(
+        "\n".join(line.split(",", 1)[1].strip() for line in (header, row)) + "\n"
+    )
     out.mkdir()
     with (out / "gpu_samples.csv").open("w") as f:
         args = smi + [

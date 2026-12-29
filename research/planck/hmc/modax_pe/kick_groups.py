@@ -18,6 +18,11 @@ def rotate_core(z, p, center, angle):
     )
 
 
+def gaussian_prefix(score, z, center):
+    """Use the analytic Gaussian score on the first three whitened coordinates."""
+    return jnp.concatenate((center[:, :3] - z[:, :3], score[:, 3:]), axis=-1)
+
+
 def interleave(
     center,
     shift,
@@ -33,6 +38,7 @@ def interleave(
     grid_kicks=False,
     inner_steps=1,
     separate_foreground=False,
+    tau_kick=False,
 ):
     """Step one group at a time, filling the host queue once per orbit.
 
@@ -48,6 +54,8 @@ def interleave(
         raise ValueError("Inner steps require joined endpoints and explicit physical columns")
     if separate_foreground and (inner_steps != 1 or shift.shape[1] <= FIXED):
         raise ValueError("Separate foreground refresh needs one kick and a foreground block")
+    if tau_kick and not (separate_foreground and adjoint and join_values):
+        raise ValueError("The tau kick needs joined endpoints and a nine-coordinate local force")
     flow = rotate_core if separate_foreground else rotate
     if inner_steps > 1:
         from .timescale import half_angles, inner_orbit, regroup
@@ -119,6 +127,8 @@ def interleave(
                 location = jnp.where(at_end, u, probe(u)) if grid_kicks else u
                 _, ld, backward = physical_pullback(location, root, lambda a: decode(a + offset))
                 g = jnp.where(at_end, jnp.zeros_like(u), backward(gradient))
+                if tau_kick:
+                    g = gaussian_prefix(g, u, origin)
                 record = {
                     "position": u,
                     "force": g,
@@ -133,6 +143,8 @@ def interleave(
                 # Pull back the full score first. A lower triangular metric
                 # couples foreground responses into the nine active forces.
                 v_next = w + dt * (g + (u - origin))
+                if tau_kick:
+                    v_next = jnp.concatenate((w[:, :3], v_next[:, 3:]), axis=-1)
                 if separate_foreground:
                     v_next = jnp.concatenate((v_next[:, :FIXED], w[:, FIXED:]), axis=-1)
                 moved = flow(u, v_next, origin, half)

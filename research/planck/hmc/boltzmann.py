@@ -95,7 +95,9 @@ def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False, 
         ]
 
     @eqx.filter_jit
-    def background(rows, diff):
+    def background(rows, diff, *, tau_only=False):
+        if tau_only and not (late_tau and diff):
+            raise ValueError("The optical-depth proposal requires delayed physical derivatives")
         if diff:
             directions = jnp.broadcast_to(jnp.eye(6)[:, None, :], (6, len(rows), 6))
             p, dp = jax.vmap(lambda d: jax.jvp(derived, (rows,), (d,)), out_axes=(None, 0))(
@@ -105,7 +107,11 @@ def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False, 
             if late_tau:
                 from modax_pe.thermal import delayed
 
-                bg, dbg = delayed(m, p, short, integral_order=integral_order)
+                bg, dbg = delayed(m, p, short, integral_order=integral_order, tau_only=tau_only)
+                if tau_only:
+                    return (bg, p), (dbg, jax.tree.map(lambda t: t[3:], short)), jax.tree.map(
+                        lambda t: t[3:], dp
+                    )
             else:
                 bg, dbg = m.get_BG_batched(p, short, map_recombination=map_recombination)
             return (bg, p), (dbg, short), dp
