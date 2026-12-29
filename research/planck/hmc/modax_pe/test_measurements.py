@@ -48,6 +48,46 @@ source "$1"
     assert live_args[live_args.index("--width") + 1] == "2"
 
 
+@pytest.mark.parametrize("subset", ("resident", "all"))
+@pytest.mark.parametrize("missing", (True, False))
+def test_precision_sets_up_and_checks_scaling_rows(tmp_path, subset, missing):
+    suite = Path(__file__).with_name("precision.sh")
+    script = r"""
+set -eu
+native() {
+    [[ " $* " == *" --scale-time 1410 "* ]] || exit 62
+    mkdir -p scratch/{packed,batches}
+    echo input >scratch/packed/dual.npz
+    for file in scratch/batches/{0,1}_{1,2,3}.npz; do echo input >"$file"; done
+    if [[ $miss == True ]]; then rm scratch/batches/0_1.npz; fi
+    echo 0 >cuda.exit
+}
+mcmd() {
+    if [[ "$1" == late ]]; then
+        echo "$*" >late.args
+        echo 0 >late.exit
+    fi
+}
+run() {
+    if [[ "$1" == score ]]; then exit 0; fi
+}
+miss=$2
+PLANCK_DATA=test
+source "$1"
+"""
+    p = subprocess.run(
+        ["bash", "-c", script, "test", str(suite), str(missing), "-", subset], cwd=tmp_path
+    )
+    assert p.returncode == (2 if missing else 0)
+    args = tmp_path / "late.args"
+    if missing:
+        assert not args.exists()
+    else:
+        options = args.read_text().split()
+        assert "--scan-large" in options
+        assert ("--no-fd" in options) == (subset == "resident")
+
+
 def test_count_copies_without_counting_padding_as_trajectories():
     launch = dict(
         grid=(25, 1, 1),
@@ -168,8 +208,9 @@ def test_precision_suite_keeps_the_failed_control_separate(tmp_path):
     script = """
 set -eu
 PLANCK_DATA=test
-mkdir -p scratch/packed out/score
+mkdir -p scratch/packed scratch/batches out/score
 printf data >scratch/packed/dual.npz
+for file in scratch/batches/{0,1}_{1,2,3}.npz; do printf data >"$file"; done
 printf data >out/score/split32_dual.npz
 printf data >out/score/late32_dual.npz
 record() { echo 0 >"$1.exit"; echo "$@" >"$1.args"; }

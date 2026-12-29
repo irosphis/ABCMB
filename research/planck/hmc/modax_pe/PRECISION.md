@@ -107,6 +107,17 @@ MODAX_TARGET=cpu JAX_ENABLE_X64=true JAX_PLATFORMS=cpu \
     python -m pytest -q "$HMC/modax_pe/test_quotients.py"
 ~~~
 
+The optional command below repeats only the resident-input CUDA and
+reduced modax tests in a fresh directory. It prepares the six extra
+two-row inputs via the CUDA scaling step before the one-, four- and
+eight-row measurements. Check the scaling records for a stop reason.
+A successful process can still skip a size because of memory or time.
+This subset skips the finite differences and the Planck scoring stage.
+
+~~~bash
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" precision resident
+~~~
+
 Use a separate CPU reference environment with Cobaya and clipy.
 
 ~~~bash

@@ -1,6 +1,21 @@
 # Called from suite.sh. Keep single-precision typing in separate processes.
-native cuda 1400
-test -s scratch/packed/dual.npz || exit 2
+# CUDA writes scratch/batches only when scaling is enabled. Both readers
+# use the same independently prepared rows at counts four and eight.
+late=(--compact --max-directions-per-thread 1 --drop-frozen)
+case ${4:-all} in
+    all) subset=() ;;
+    resident) subset=(--no-fd) ;;
+    *) echo "Use all or resident for the precision suite"; exit 2 ;;
+esac
+native cuda 1500 --scale-time 1410 "${subset[@]}"
+for file in scratch/packed/dual.npz scratch/batches/{0,1}_{1,2,3}.npz; do
+    test -s "$file" || { echo "Missing CUDA fixture $file"; exit 2; }
+done
+if [[ ${4:-all} == resident ]]; then
+    mcmd late 2050 0.03 "${late[@]}" --scan-large --scale-time 1900 --no-fd
+    test "$(cat cuda.exit)" = 0 && test "$(cat late.exit)" = 0 || exit 3
+    exit 0
+fi
 
 run quotients 330 python -m modax_pe.quotient_probe scratch/packed/dual.npz out/quotients
 
@@ -14,7 +29,6 @@ mcmd capped 1550 0.03 "${four[@]}"
 # Repeat at one direction per thread with the identified late equations.
 # The double control repeats the failed eight-row launch in the original
 # allocator, now filling constant fields only after merging copies.
-late=(--compact --max-directions-per-thread 1 --drop-frozen)
 mcmd late 2050 0.03 "${late[@]}" --scan-large --scale-time 1900
 mcmd late32 1720 0.03 "${late[@]}" --precision single --split-quotients
 mcmd factors 1720 0.03 "${late[@]}" --single-factors
