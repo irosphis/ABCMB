@@ -1,0 +1,115 @@
+# Run physical ABCMB and Planck from one checkout
+
+[Driver](physical_run.py) · [Baseline results](PHYSICAL-HMC.md) ·
+[Data and prior conventions](../reference/README.md) · [Environment](cu13.txt)
+
+## Inputs
+
+Use a clean checkout of this fork with Python 3.12, uv, Git, Bash and
+an NVIDIA device compatible with the CUDA 13 lock. The measured board
+was a Tesla T4. The host must have room for the ABCMB thermal
+histories, JAX compilation and the local kernel compiler. Provide
+about 1 GB per 16-chain trajectory in addition to scratch, dependencies
+and caches. Use a fresh work folder on persistent storage.
+
+[Download the CLASS pilot](https://drive.google.com/file/d/1hPM-Wc7EU1aLFe6wb3XxJ9x21a2GZwIk/view)
+from the research Drive with the owner's access. The same file is
+included as positions.npz in the run archives. Its SHA-256 is
+`88471351d35904a21029ad4a2e0a0915a3f9e327e6eb4f6a21682e544b8e58d1`.
+These are 384 previous CLASS positions, used for starts and a frozen
+covariance. None are appended to a reported chain. The theory and the
+HMC forces are evaluated anew. To regenerate a bank, follow the
+[collection instructions](ENSEMBLE.md). Use the lower-level
+[suite](suite.sh) with a replacement bank.
+
+By default the driver fetches [ESA baseline R3.00](https://pla.esac.esa.int/pla/aio/product-action?COSMOLOGY.FILE_ID=COM_Likelihood_Data-baseline_R3.00.tar.gz)
+and extracts it under the work folder after checking SHA-256
+`0b73171e3acc671c28184466a45485a2d1c1d93676b832abdfe688c7b04024e6`.
+Pass `--archive FILE` for a local copy or `--data DIR` for a directory
+containing baseline/. The three selected likelihood directories are
+checked even for an existing installation. Their hashes use sorted
+relative file paths, a null byte after each path and the corresponding
+binary SHA-256 digests. The separate [clipy pin](cu13.txt) provides
+the JAX likelihood code.
+
+## Commands
+
+From the repository root, set the paths to the downloaded pilot and
+an unused work directory. The first command verifies the inputs and
+writes the underlying sampler and analysis arguments. It does not
+allocate a GPU or install software. The second command reuses the
+verified data, installs the lock into a local environment, starts
+board monitoring, samples, runs the reverse block and launches
+the CPU analysis.
+
+~~~bash
+DRIVER="$PWD/research/planck/hmc/modax_pe/physical_run.py"
+BANK="$HOME/ABCMB-CLASS-pilot-384.npz"
+WORK="$HOME/abcmb-two"
+python "$DRIVER" two "$WORK" --positions "$BANK" --prepare-only
+python "$DRIVER" two "$WORK" --positions "$BANK" --install
+~~~
+
+Use `--device 0` for the first physical nvidia-smi board. The driver
+selects its UUID for CUDA. If the lock is already installed in the
+active Python environment, omit `--install`. The default is 64 blocks
+of eight rounds. For short commissioning, `--blocks 1` runs the
+physical transition and reverse check. Fewer than three blocks skip
+statistical analysis. A small demonstration cannot support posterior
+constraints. The suite gives the sampler a 34,200 second limit per
+allocation. See [checkpoint recovery](STREAM.md) for using
+`--resume-from /prior/out/stream` and a new **total** number of blocks
+in another work directory with the same source, options and initial
+state. Choose a different `--seed` for an independent repeat.
+
+To compare against CLASS, append both optional arguments to the
+sampling command. The first names the interpreter in the
+[separately installed Cobaya environment](../reference/README.md).
+It rescores the stored skies independently of JAX. The second names
+the shared stem of class.npz and class.json in the results package.
+It adds independent-chain comparisons and an overlay to the plots.
+Neither option recomputes the [matched numerical shifts](../reference/PHYSICAL-PAIRS.md).
+
+~~~bash
+--cpu-python "$HOME/cobaya/bin/python" --reference "$RESULTS/reference/class"
+~~~
+
+## Presets
+
+All use full Plik TTTEEE, Commander TT, original SimAll EE, a flat
+six-parameter LCDM model with uniform h, three calibrations and
+18 foreground amplitudes. Spectra include lensing with a linear
+matter calculation. No lensing reconstruction likelihood is enabled.
+All split runs use fresh mixed-precision derivatives at internal
+positions, a separate FP64 physical endpoint and a conditional
+foreground transition. The direct run uses FP64 evolution and
+projection throughout. Each proposal table row counts one chain.
+
+| Name | Chains | Physical gradient solves | Inner score evaluations | Value-only solves | Angle or Verlet step |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| two | 16 | 2 | 2 | 1 | 0.58 |
+| one | 16 | 1 | 1 | 1 | 1.16 |
+| nested | 16 | 1 | 4 | 1 | 1.16 |
+| optimized | 16 | 1 | 4 | 1 | 1.16 |
+| core | 16 | 1 | 1 | 1 | $\pi/2$ |
+| direct | 8 | 3 | 3 | 0 | 0.40 |
+
+The [nested path](TIMESCALE.md) reuses one spectral Jacobian.
+The optimized and core presets use the [three internal integration
+changes](ORDERING.md). The [core orbit](CORE.md) moves nine
+whitened coordinates, with the conditional move covering the
+other 18. [Verlet](STREAM.md) caches the accepted sky and physical
+derivatives for the foreground force refresh. Each run starts from
+its own seed. Changing the schedule or numerical solver can change
+both the floating-point trajectory and the random streams. Use the
+exact solver revision and invocation in each raw archive for historical
+comparisons.
+
+The work directory contains invocation.json, the 250 ms board trace,
+the sealed histories under out/stream and CPU results under analysis/.
+Inspect decisions.json, reverse.json, performance.json, direct.json,
+the 27-column parameter records with transition metadata and the
+corner plots before using a chain. The analysis labels diagnostic
+plots when the largest joint rank R-hat exceeds 1.01, either minimum
+ESS is below 400 or the reverse SimAll values disagree. Check the
+numerical reference separately.

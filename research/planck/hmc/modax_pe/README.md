@@ -6,6 +6,9 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+[Run the physical HMC schedules](RUN.md) with an isolated environment,
+verified ESA data and CPU analysis.
+
 [Sixteen physical Planck chains](PHYSICAL-HMC.md) used two fresh
 physical gradients per proposal, a separate FP64 endpoint, and a
 conditional foreground update. All 27 parameters passed the stated

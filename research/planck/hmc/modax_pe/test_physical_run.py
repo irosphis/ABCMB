@@ -1,0 +1,97 @@
+"""Verify driver choices and hard failures without importing the GPU runtime."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+from . import physical_run as runner
+
+
+@pytest.mark.parametrize("schedule", tuple(runner.SEEDS))
+def test_schedules_have_one_force_and_one_endpoint_policy(schedule):
+    f = runner.flags(schedule, 16)
+    assert f[f.index("--blocks") + 1] == "16"
+    assert int(f[f.index("--seed") + 1]) == runner.SEEDS[schedule]
+    assert f[f.index("--foreground") + 1] == "512"
+    assert ("--split" in f) == ("--modax-endpoint" in f) == (schedule != "direct")
+    assert ("--separate-foreground" in f) == (schedule == "core")
+    if schedule in ("optimized", "core"):
+        assert f[:6] == [
+            "--split",
+            "--selected-saves",
+            "--stage-storage",
+            "--source-window",
+            "--directed",
+            "--chains",
+        ]
+
+
+def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
+    bank = tmp_path / "positions"
+    bank.write_bytes(b"pilot")
+    h = hashlib.sha256()
+    h.update(b"values\0" + hashlib.sha256(b"data").digest())
+    data = tmp_path / "baseline/plc_3.0/test"
+    data.mkdir(parents=True)
+    item = data / "values"
+    item.write_bytes(b"data")
+    monkeypatch.setattr(runner, "PILOT_SHA", runner.digest(bank))
+    monkeypatch.setattr(runner, "LIKELIHOODS", {"test": h.hexdigest()})
+    work = tmp_path / "experiment"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "runner",
+            "core",
+            str(work),
+            "--positions",
+            str(bank),
+            "--data",
+            str(tmp_path),
+            "--blocks",
+            "3",
+            "--seed",
+            "53",
+            "--prepare-only",
+        ],
+    )
+    runner.main()
+    spec = json.loads((work / "invocation.json").read_text())
+    assert spec["sampler"][2] == str(tmp_path)
+    assert "53" in spec["sampler"]
+    assert not (work / "out").exists()
+    item.write_bytes(b"modified")
+    with pytest.raises(ValueError, match="component"):
+        runner.main()
+    with pytest.raises(ValueError, match="checksum"):
+        runner.data_directory(work, None, item)
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_board_selected_by_uuid_and_failure_propagation(tmp_path, fail):
+    # Substitute a shell fixture for the two nvidia-smi invocations.
+    script = tmp_path / "nvidia-smi"
+    script.write_text("""#!/bin/sh
+case "$*" in
+*--query-gpu=uuid*) printf 'uuid, name\\nGPU-test, test\\n';;
+*) exec sleep 90;;
+esac
+""")
+    script.chmod(0o700)
+    env = dict(os.environ, PATH=f"{tmp_path}:" + os.environ["PATH"])
+    command = [
+        sys.executable,
+        "-c",
+        f"import os; assert os.environ['CUDA_VISIBLE_DEVICES']=='GPU-test'; raise SystemExit({int(fail)})",
+    ]
+    if fail:
+        with pytest.raises(subprocess.CalledProcessError):
+            runner.monitor(tmp_path, env, 0, command)
+    else:
+        runner.monitor(tmp_path, env, 0, command)
+    assert (tmp_path / "out/gpu_samples.csv").exists()

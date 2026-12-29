@@ -1,0 +1,290 @@
+"""Run the physical Planck HMC presets from an ABCMB checkout on one CUDA device.
+
+Use Python 3.12, or pass --install with uv on PATH to prepare an isolated
+3.12 environment. The parent uses only the standard library. The GPU sampler
+and CPU trajectory analysis run in different processes.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+
+HERE = Path(__file__).resolve().parent
+HMC = HERE.parent
+REPO = HMC.parents[2]
+ESA = (
+    "https://pla.esac.esa.int/pla/aio/product-action?"
+    "COSMOLOGY.FILE_ID=COM_Likelihood_Data-baseline_R3.00.tar.gz"
+)
+ARCHIVE_SHA = "0b73171e3acc671c28184466a45485a2d1c1d93676b832abdfe688c7b04024e6"
+PILOT_SHA = "88471351d35904a21029ad4a2e0a0915a3f9e327e6eb4f6a21682e544b8e58d1"
+LIKELIHOODS = {
+    "hi_l/plik/plik_rd12_HM_v22b_TTTEEE.clik": "85cea323b749c62770bc2e3d2b4023170ef1f21e69e46be38e06e26a6003646d",
+    "low_l/commander/commander_dx12_v3_2_29.clik": "1c31b4b0b5f805c2d857f5bfd9917ce5106703dda8e4c847a789465f8566f6fa",
+    "low_l/simall/simall_100x143_offlike5_EE_Aplanck_B.clik": "af37a503830e9b8c2174f0ce7b69f7041af01d0e76dd3dd64a94449c87b51c33",
+}
+SEEDS = dict(two=377819, one=776332, nested=621487, optimized=513289, core=970301, direct=821379)
+
+
+def digest(p):
+    with p.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def verify_data(data):
+    for name, wanted in LIKELIHOODS.items():
+        folder = data / "baseline" / "plc_3.0" / name
+        h = hashlib.sha256()
+        for f in sorted(folder.rglob("*")):
+            if f.is_file():
+                h.update(f.relative_to(folder).as_posix().encode() + b"\0")
+                h.update(bytes.fromhex(digest(f)))
+        if h.hexdigest() != wanted:
+            raise ValueError(f"Missing or changed Planck component {folder}")
+
+
+def data_directory(work, data, archive):
+    if data is not None:
+        verify_data(data)
+        return data
+    target = work / "data"
+    if target.exists():
+        if archive is not None and digest(archive) != ARCHIVE_SHA:
+            raise ValueError("Unexpected ESA baseline archive checksum")
+        verify_data(target)
+        return target
+    with tempfile.TemporaryDirectory(dir=work) as temp:
+        if archive is None:
+            archive = Path(temp) / "baseline.tar.gz"
+            with urllib.request.urlopen(ESA, timeout=120) as src, archive.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+        if digest(archive) != ARCHIVE_SHA:
+            raise ValueError("Unexpected ESA baseline archive checksum")
+        extracted = Path(temp) / "data"
+        with tarfile.open(archive, "r:gz") as src:
+            src.extractall(extracted, filter="data")
+        verify_data(extracted)
+        extracted.rename(target)
+    return target
+
+
+def flags(name, blocks, seed=None):
+    if blocks < 1:
+        raise ValueError("At least one block required")
+    seed = SEEDS[name] if seed is None else seed
+    if not 0 <= seed < 2**32:
+        raise ValueError("Expected an unsigned 32-bit seed")
+    common = f"--block 8 --blocks {blocks}"
+    if name == "direct":
+        return (
+            f"--selected-saves --chains 8 {common} --steps 3 --dt .40 --seed {seed} "
+            "--wave-tiles 1 --early-system --atomic-rates --host-workers 2 --endpoint-sky packed "
+            "--merge-saves --lowe-secant --angular-response --column-pullback --foreground 512"
+        ).split()
+    # The outer script must see the kernel switches in build order.
+    build = "--split --selected-saves"
+    if name in ("optimized", "core"):
+        build += " --stage-storage --source-window --directed"
+    orbit = {
+        "two": "--steps 2 --dt .58",
+        "one": "--steps 1 --dt 1.16 --inner-steps 1",
+        "nested": "--steps 1 --dt 1.16 --inner-steps 4",
+        "optimized": "--steps 1 --dt 1.16 --inner-steps 4",
+        "core": "--steps 1 --dt 1.5707963267948966 --separate-foreground",
+    }[name]
+    pullback = "--group-pullback " if name in ("two", "one") else ""
+    return (
+        f"{build} --chains 16 {common} {orbit} --seed {seed} "
+        "--wave-tiles 1 --projection shared --width 2 --groups 0 --host-workers 2 "
+        "--lowe-secant --early-system --late-tau --force-cells 4 --saha-panels "
+        "--radial-families 2 --bounded-sky --limber-blocks --angular-response "
+        f"--endpoint-sky packed --chain-groups 4 {pullback}--modax-endpoint --merge-saves "
+        "--join-values --foreground 512 --grid-kicks --prefetch --interleave "
+        "--wave-precision float32 --reduce-waves"
+    ).split()
+
+
+def environment(work, install, device):
+    python = Path(sys.executable)
+    if install:
+        folder = work / "env"
+        python = folder / "bin/python"
+        if not python.exists():
+            subprocess.run(["uv", "venv", "--python", "3.12", folder], check=True)
+        subprocess.run(
+            ["uv", "pip", "install", "--python", python, "-r", HERE / "cu13.txt", REPO],
+            check=True,
+        )
+        subprocess.run(["uv", "pip", "check", "--python", python], check=True)
+    site = subprocess.check_output(
+        [python, "-c", "import site; print(site.getsitepackages()[0])"],
+        text=True,
+    ).strip()
+    cuda = Path(site) / "nvidia"
+    env = dict(os.environ)
+    env.pop("CLIPY_NOJAX", None)
+    env.update(
+        TZ="UTC",
+        CUDA_VISIBLE_DEVICES=str(device),
+        JAX_ENABLE_X64="true",
+        MODAX_TARGET="cuda",
+        JAX_PLATFORMS="cuda,cpu",
+        XLA_PYTHON_CLIENT_PREALLOCATE="false",
+        PYTHONPATH=os.pathsep.join(map(str, (REPO, HMC.parent, HMC, HMC / "reference"))),
+        OPENBLAS_NUM_THREADS="1",
+        OMP_NUM_THREADS="1",
+    )
+    if (cuda / "cu13").is_dir():
+        env["CUDA_HOME"] = str(cuda / "cu13")
+        libs = [str(x) for x in sorted(cuda.glob("**/lib")) if x.is_dir()]
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(
+            libs + ([env["LD_LIBRARY_PATH"]] if env.get("LD_LIBRARY_PATH") else [])
+        )
+    env["PATH"] = os.pathsep.join([str(python.parent), str(cuda / "cu13/bin"), env["PATH"]])
+    return env
+
+
+def monitor(work, env, device, command):
+    out = work / "out"
+    smi = ["nvidia-smi", "-i", str(device), "--format=csv"]
+    with (work / "gpu.txt").open("w") as f:
+        subprocess.run(
+            smi + ["--query-gpu=uuid,name,driver_version,memory.total"],
+            check=True,
+            stdout=f,
+            env=env,
+        )
+    header, row = (work / "gpu.txt").read_text().splitlines()
+    uuid = row.split(",")[0].strip()
+    if not header.startswith("uuid") or not uuid.startswith("GPU-"):
+        raise ValueError("Expected one full CUDA device with a UUID")
+    # Board numbering can differ between CUDA and nvidia-smi.
+    env["CUDA_VISIBLE_DEVICES"] = uuid
+    out.mkdir()
+    with (out / "gpu_samples.csv").open("w") as f:
+        args = smi + [
+            "--query-gpu=timestamp,memory.used,utilization.gpu,clocks.sm,clocks.mem",
+            "-lms",
+            "250",
+        ]
+        with subprocess.Popen(args, stdout=f, env=env) as samples:
+            try:
+                subprocess.run(command, cwd=work, env=env, check=True)
+                if samples.poll() is not None:
+                    raise RuntimeError("Device telemetry ended before the sampler")
+            finally:
+                if samples.poll() is None:
+                    samples.terminate()
+
+
+def check_saved(work, data, python, env):
+    """Recompute the score from every available sky in a separate environment."""
+    stream = work / "out/stream"
+    files = [
+        *sorted(stream.glob("columns_*.npz")),
+        stream / "initial.npz",
+        *sorted(stream.glob("sky_*.npz")),
+        stream / "backward_sky.npz",
+    ]
+    subprocess.run(
+        [python, "-m", "reference.verify_saved", data.resolve(), "same-sky.json", *files],
+        env=env,
+        cwd=work,
+        check=True,
+    )
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("schedule", choices=tuple(SEEDS))
+    p.add_argument("work", type=Path)
+    p.add_argument("--positions", type=Path, required=True, help="384-row CLASS pilot NPZ")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument(
+        "--archive", type=Path, help="Local COM_Likelihood_Data-baseline_R3.00.tar.gz"
+    )
+    source.add_argument("--data", type=Path, help="Directory containing extracted baseline/")
+    p.add_argument("--reference", type=Path, help="CLASS file stem for comparison, without suffix")
+    p.add_argument(
+        "--cpu-python", type=Path, help="Separate Cobaya environment for rescoring skies"
+    )
+    p.add_argument("--device", type=int, default=0)
+    p.add_argument("--blocks", type=int, default=64)
+    p.add_argument("--seed", type=int)
+    p.add_argument("--resume-from", type=Path)
+    p.add_argument("--install", action="store_true", help="Install the lock into WORK/env with uv")
+    p.add_argument(
+        "--prepare-only", action="store_true", help="Check inputs and write commands only"
+    )
+    args = p.parse_args()
+    work = args.work.resolve()
+    if (work / "out").exists() or (work / "analysis").exists():
+        p.error("Use an unused run directory, including for a continuation")
+    if args.device < 0 or args.blocks < 1:
+        p.error("Use a nonnegative board index and positive block count")
+    if args.cpu_python is not None:
+        args.cpu_python = args.cpu_python.absolute()  # Retain the interpreter symlink in a venv.
+        if not args.cpu_python.is_file() or not os.access(args.cpu_python, os.X_OK):
+            p.error("Pass the executable Python in the Cobaya reference environment")
+    if digest(args.positions) != PILOT_SHA:
+        p.error("Use the reported CLASS pilot bank. For a different bank use suite.sh directly")
+    work.mkdir(parents=True, exist_ok=True)
+    data = data_directory(work, args.data, args.archive)
+    command = [
+        "bash",
+        str(HERE / "suite.sh"),
+        str(data.resolve()),
+        str(work),
+        "stream",
+        str(args.positions.resolve()),
+        *flags(args.schedule, args.blocks, args.seed),
+    ]
+    if args.resume_from:
+        command += ["--resume-from", str(args.resume_from.resolve(strict=True))]
+    analyze = ["python", "-m", "modax_pe.stream_analysis", "out", "analysis"]
+    if args.reference:
+        for suffix in (".npz", ".json"):
+            args.reference.with_suffix(suffix).resolve(strict=True)
+        analyze.append(str(args.reference.resolve()))
+    record = dict(
+        preset=args.schedule,
+        physical_device=args.device,
+        sampler=command,
+        analyze=analyze,
+        sha256=dict(data=LIKELIHOODS, pilot=PILOT_SHA, lock=digest(HERE / "cu13.txt")),
+    )
+    (work / "invocation.json").write_text(json.dumps(record, indent=2) + "\n")
+    print(shlex.join(command), flush=True)
+    if args.prepare_only:
+        return
+    env = environment(work, args.install, args.device)
+    monitor(work, env, args.device, command)
+    if args.cpu_python:
+        cpu_env = dict(
+            os.environ,
+            CLIPY_NOJAX="1",
+            OMP_NUM_THREADS="1",
+            OPENBLAS_NUM_THREADS="1",
+            MKL_NUM_THREADS="1",
+            CUDA_VISIBLE_DEVICES="",
+            PYTHONPATH=env["PYTHONPATH"],
+        )
+        check_saved(work, data, args.cpu_python, cpu_env)
+    if args.blocks < 3:
+        print("Short diagnostic. Use more blocks for sampling statistics.")
+        return
+    env.update(JAX_PLATFORMS="cpu", MODAX_TARGET="cpu", CUDA_VISIBLE_DEVICES="")
+    subprocess.run(analyze, env=env, cwd=work, check=True)
+
+
+if __name__ == "__main__":
+    main()
