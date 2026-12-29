@@ -14,8 +14,9 @@ used two kicks of length 0.58, 16 chains in groups of four, mixed precision
 physical gradients, FP64 CUDA endpoints and no conditional moves. It ran
 Plik TTTEEE, Commander TT and SimAll EE without lensing reconstruction.
 The measured board peak was 9,451 MiB. Each warm round of 16 proposals took
-22.24 seconds. The session took 6,670 seconds, including startup and a
-separate reverse block. Of 4,096 proposals, 3,627 passed. Excluding SimAll
+22.24 seconds. The session took 6,670 seconds including startup through
+the last sample. The separate reverse block took another 179.3 seconds.
+Of 4,096 proposals, 3,627 passed. Excluding SimAll
 from the energy calculation would have reversed 823 transitions with the
 same random numbers. A CPU Cobaya check of 1,616 saved spectra agreed to
 $5.46\times10^{-12}$ in log likelihood with a shared clipy backend.

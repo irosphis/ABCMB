@@ -114,3 +114,29 @@ bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" stream "$WORK/positions.n
     --join-values --foreground 512 --grid-kicks --prefetch --interleave \
     --wave-precision float32 --reduce-waves
 ```
+
+## Compare the schedules after sampling
+
+Run the independent stream analysis first. For this command each
+folder contains `out/stream` and `analysis`. The reference JSON supplies
+one fixed marginal standard deviation per cosmological variable.
+
+```bash
+python -m modax_pe.compare_schedules class.json schedules.json \
+    two=run-two nested=run-nested one=run-one
+```
+
+Let $D_c$ be the mean of the squared jumps on chain $c$ after dividing
+each coordinate by its common reference SD. Average over the six
+cosmological parameters and all adjacent retained draws, including
+rejections. A round advances every chain once. The statistic
+$\sum_c D_c/t_{\rm round}$ therefore measures displacement per second.
+It is sensitive to short-range mixing. It does not replace bulk and
+tail ESS, which depend on longer-range correlations.
+
+The interval uses 10,000 resamples of entire chains in each independent
+run. It holds the measured times and reference SDs fixed. The timing
+is the median synchronized block duration per round after the first
+block. The separate ESS rates include compilation and rejected draws,
+with an additional clock through the end of the reverse calculation.
+Report cold and warm costs separately.

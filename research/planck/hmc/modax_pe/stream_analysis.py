@@ -138,6 +138,9 @@ def analyze(base, out, controls):
         raw,
         stats["discarded_per_chain"],
     )
+    with_reverse = s["reverse"]["end"] - first_start
+    if with_reverse <= duration or s["reverse"]["start"] < s["end"]:
+        raise ValueError("The reverse launch must follow the sampling clock")
     span = log[(log[:, 0] >= first_start) & (log[:, 0] <= s["end"])]
     if span.size == 0:
         raise ValueError("Missing board samples")
@@ -153,6 +156,8 @@ def analyze(base, out, controls):
         value_only_endpoints_per_proposal=int(split),
         monitor_gap_s=float(np.max(np.diff(span[:, 0]))),
         session_wall_s=duration,
+        session_with_reverse_s=with_reverse,
+        min_joint_bulk_per_second_with_reverse=stats["joint"]["min_ess_bulk"] / with_reverse,
         session_peak_MiB=float(np.max(span[:, 1])),
         endpoint_sky=s.get("endpoint_sky", "native"),
         endpoint_projection=s["projection"],
