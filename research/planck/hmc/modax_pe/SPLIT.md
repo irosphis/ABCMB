@@ -100,7 +100,20 @@ a global numeric policy between steps or transferring spectra through a
 host process. Both call the same CPU HyRex model, the uniform-grid rate
 evaluation and the same 200-mode ABCMB hierarchy with 500 output times.
 The endpoint uses the ordinary aligned CUDA Rodas5P with descending
-modes, register factors and full FP64 moving optics.
+modes, register factors and full FP64 moving optics. The default
+`--endpoint-sky native` retains both original radial formulas. The
+`linear` alternative factors the sources and lens interpolation. The
+`paired` alternative also uses [two FP64 tail polynomials](../projection/DEBYE.md).
+Choose one projection before initialization and keep it fixed for
+both sides of every acceptance test. A polynomial changes the
+numerical target even when its error is very small. The log records
+the endpoint and proposal optics separately.
+
+With `--late-tau --force-cells 4` the physical force uses
+[parallel increments](CELL-INTEGRALS.md) for conformal time and
+optical depth. Acceptance retains the original background integrators.
+Each kick and each endpoint evaluation still needs its own fresh
+background at its own physical parameters.
 
 The force can use the original moving-grid mixed optics, the [factored
 source and lens operators](../projection/CHANNELS.md), or the

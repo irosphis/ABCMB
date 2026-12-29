@@ -35,6 +35,28 @@ def moving(ss, decode, dual, *, factored=False, radial=None):
     return pipeline.projection(decode, project, 2)
 
 
+def endpoint_sky(solver, decode, variant):
+    """Choose one moving FP64 projection once, for every accepted or proposed state."""
+    from projection import debye_pair, lens_map
+    from projection.options import Projection
+
+    if variant not in ("native", "linear", "paired") or solver.projection != Projection():
+        raise ValueError("Require an unmodified full-angle FP64 geometry")
+    ss = solver.model.SS
+    table = solver.table
+    angular = solver.angular
+    use_panels = variant != "native"
+    if use_panels:
+        angular = (angular, lens_map.build(ss))
+    radial = None
+    if variant == "paired":
+        coefficients = jax.device_put(debye_pair.coefficients(table[0]), solver.gpu)
+        table = (*table, coefficients)
+        radial = "paired64"
+    sky = moving(ss, decode, False, factored=use_panels, radial=radial)
+    return sky, (table, angular, ()), Projection(radial=radial)
+
+
 def build(solver, example, args, log):
     """One compiled scan may use modax FP32 and the independent FP64 warp kernel.
 
@@ -56,7 +78,14 @@ def build(solver, example, args, log):
     if solver.projection != Projection() or solver.evolution.pcr_precision != "fp64":
         raise ValueError("Require the full FP64 acceptance calculation")
     pe, ss = solver.model.PE, solver.model.SS
-    _, (native, _, _) = stages(solver.model, map_recombination=True, late_tau=args.late_tau)
+    # Keep the acceptance path on the original background integrators.
+    # Cell quadrature is enabled only in the derivative branch of stages().
+    _, (native, _, _) = stages(
+        solver.model,
+        map_recombination=True,
+        late_tau=args.late_tau,
+        integral_order=args.force_cells,
+    )
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)
     value_host, log["value_host"] = paired_background(
@@ -67,8 +96,7 @@ def build(solver, example, args, log):
 
     # A single launch across all modes and cosmologies. Only projection is pairwise.
     accept = make_call(pe, Grid(), 0, warp=True, evolution=solver.evolution)
-    full = moving(ss, decode, False)
-    target_arrays = solver.table, solver.angular, ()
+    full, target_arrays, target_projection = endpoint_sky(solver, decode, args.endpoint_sky)
 
     def value(y, arrays):
         physical, background = prep(value_host(y))
@@ -129,11 +157,13 @@ def build(solver, example, args, log):
     log.update(
         force_options=asdict(opts),
         delayed_tau=args.late_tau,
+        force_cell_order=args.force_cells,
         host_workers=args.host_workers,
         force_projection=mixed.options(),
         force_output_fields=5 if args.emit_sources else 25,
         optics=args.projection,
         target_options=solver.evolution.options(),
-        projection=solver.projection.options(),
+        endpoint_sky=args.endpoint_sky,
+        projection=target_projection.options(),
     )
     return joint, value, jax.block_until_ready((ref_arrays, target_arrays))

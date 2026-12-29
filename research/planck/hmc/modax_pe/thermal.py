@@ -19,7 +19,7 @@ def inputs(p, dots):
     return short, {k: dots[k][:3] for k in short}, inactive
 
 
-def delayed(model, params, tangent):
+def delayed(model, params, tangent, *, integral_order=0):
     """Carry three columns through expansion and HyRex, then restore all four.
 
     The two early functions receive a dictionary without tau_reion, so an explicit
@@ -28,14 +28,20 @@ def delayed(model, params, tangent):
     from abcmb.model_helpers import _recomb_mapped
 
     p, dp, valid = inputs(params, tangent)
-    pre, dpre = jvp_stage(model._get_BG_pre_recomb_vmapped, (p,), (dp,))
+    if integral_order:
+        from .cell_integrals import stages
+
+        first, last = stages(model, integral_order)
+    else:
+        first, last = model._get_BG_pre_recomb_vmapped, model._get_BG_vmapped
+    pre, dpre = jvp_stage(first, (p,), (dp,))
     rec, drec = jvp_stage(
         eqx.Partial(_recomb_mapped, model.RecModel),
         (pre.recomb_inputs, p),
         (dpre.recomb_inputs, dp),
     )
     full = pad_directions((dpre, drec), EARLY)
-    bg, dbg = jvp_stage(model._get_BG_vmapped, (params, pre, rec), (tangent, *full))
+    bg, dbg = jvp_stage(last, (params, pre, rec), (tangent, *full))
 
     # A new indirect dependence invalidates this specialization. Pass nonfinite
     # tangents to the regular trajectory checks, never return a plausible zero.

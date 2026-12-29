@@ -212,6 +212,12 @@ if __name__ == "__main__":
     p.add_argument("--chains", type=int, choices=(2, 4, 8), default=8)
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
+    p.add_argument(
+        "--endpoint-sky",
+        choices=("native", "linear", "paired"),
+        default="native",
+        help="Full-angle moving FP64 projection for both sides of the Metropolis test",
+    )
     p.add_argument("--groups", type=int, choices=(0, 1, 2, 4), default=0)
     p.add_argument("--width", type=int, choices=(2, 4, 8), default=2)
     p.add_argument("--wave-tiles", type=int, default=1)
@@ -236,6 +242,13 @@ if __name__ == "__main__":
         "--late-tau",
         action="store_true",
         help="Delay the fourth thermal derivative until reionization",
+    )
+    p.add_argument(
+        "--force-cells",
+        type=int,
+        choices=(0, 2, 4, 8, 16),
+        default=0,
+        help="Gauss nodes per interval for conformal time and optical depth in the force only",
     )
     p.add_argument(
         "--quiet-tau",
@@ -266,6 +279,8 @@ if __name__ == "__main__":
         or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0
     ):
         p.error("Require positive finite step and counts")
+    if args.force_cells and not args.late_tau:
+        p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
     if args.chains % args.width or (args.groups and args.wave_tiles != 1):

@@ -138,6 +138,10 @@ def analyze(base, out, controls):
             projection=s["optics"],
             proposal_precision=s["proposal_precision"],
             endpoint=s["endpoint"],
+            endpoint_sky=s.get("endpoint_sky", "native"),
+            endpoint_projection=s["projection"],
+            force_cell_order=s.get("force_cell_order", 0),
+            host_workers=s.get("host_workers", 1),
             target_build=s["target_build"],
             target=s["target_cost"]["median_s"],
         )

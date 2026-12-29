@@ -82,7 +82,9 @@ def host_background(background, destination):
     return on_host
 
 
-def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False):
+def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False, integral_order=0):
+    if integral_order and not late_tau:
+        raise ValueError("Cell quadratures are only available for delayed thermal directions")
     if late_tau and not (skip and map_recombination):
         raise ValueError("The delayed optical-depth seed requires the mapped four-direction path")
     active = np.array([True] * 4 + [False] * 2) if skip else np.ones(6, dtype=bool)
@@ -103,7 +105,7 @@ def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False):
             if late_tau:
                 from modax_pe.thermal import delayed
 
-                bg, dbg = delayed(m, p, short)
+                bg, dbg = delayed(m, p, short, integral_order=integral_order)
             else:
                 bg, dbg = m.get_BG_batched(p, short, map_recombination=map_recombination)
             return (bg, p), (dbg, short), dp
