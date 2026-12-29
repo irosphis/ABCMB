@@ -1,5 +1,6 @@
 # Distinguishing physics, interpolation and execution costs
 
+[Measured times and score shifts](MATCHED.md) ·
 [Matched driver](force_pairs.py) · [DISCO reader](disco_planck.py) ·
 [Full-score comparison](compare_disco.py) · [Linear optimizations](compare_linear.py)
 

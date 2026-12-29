@@ -10,6 +10,24 @@ from reference.cost import telemetry
 from reference.paired_endpoints import contrast
 
 
+def common_options(recorded):
+    """State the behavior of earlier binaries before these opt-in features existed.
+
+    The old log-time reader used no packed windows, no phase-specific
+    direction budget, no early reduction and no silent columns. Never mask
+    a recorded setting, or infer common values for other missing fields.
+    """
+    legacy = dict(
+        save_windows=[],
+        early_system=False,
+        sensitivity_budget=0,
+        quiet_prefix=[],
+        time_axis="log",
+        normalize_growth=False,
+    )
+    return {**legacy, **{k: v for k, v in recorded.items() if k not in ("split_quotients", "lu")}}
+
+
 def read(folder, mode, log):
     number = log["completed"]
     if set(log["calls"]) != {f"{k}_{i:03d}" for k in ("full", "mixed") for i in range(number)}:
@@ -156,9 +174,7 @@ def analyze(path):
         ):
             raise ValueError("Unexpected physical or precision settings")
         meta = {k: log[k] for k in keys}
-        meta["common_options"] = {
-            k: v for k, v in log["options"].items() if k not in ("split_quotients", "lu")
-        }
+        meta["common_options"] = common_options(log["options"])
         if reference is not None and reference != meta:
             raise ValueError("Unmatched precision experiment")
         reference = meta

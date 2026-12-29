@@ -68,3 +68,33 @@ def test_reject_inconsistent_scores():
     b["rows"][4, 1] += 0.1
     with pytest.raises(AssertionError):
         compare(a, b, [str(k) for k in range(27)], np.ones(27))
+
+
+def test_early_logs_match_only_the_original_behavior():
+    from .compare_forces import common_options
+
+    old = dict(max_steps=2048, rate=512, split_quotients=False, lu="fp64")
+    new = dict(
+        old,
+        lu="fp32",
+        split_quotients=True,
+        time_axis="log",
+        early_system=False,
+        quiet_prefix=[],
+        sensitivity_budget=0,
+        save_windows=[],
+        normalize_growth=False,
+    )
+    assert common_options(old) == common_options(new)
+    for key, change in dict(
+        early_system=True,
+        time_axis="radiation",
+        normalize_growth=True,
+        sensitivity_budget=330,
+        save_windows=[[20]],
+        quiet_prefix=[1],
+        rate=1024,
+        new_method="other",
+    ).items():
+        assert common_options(old) != common_options({**new, key: change})
+    assert "time_axis" not in old
