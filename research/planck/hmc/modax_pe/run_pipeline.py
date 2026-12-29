@@ -179,7 +179,11 @@ def run(args):
             (c, jac), optics = measured(sky, h, times, background, static)
             del h
             (parts, grad), like = measured(target, x_device, c, jac)
-            keep = dict(c=c, parts=parts, stats=status, work=work[..., :3])
+            if work.shape[-1] not in (3, 4, 6):
+                raise ValueError("Unknown per-trajectory counter layout")
+            keep = dict(
+                c=c, parts=parts, stats=status, work=work if work.shape[-1] == 6 else work[..., :3]
+            )
             if work.shape[-1] == 4:
                 keep["skipped"] = work[..., 3]
             if dual:

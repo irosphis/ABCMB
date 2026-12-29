@@ -18,7 +18,7 @@ def attempts(work):
     return count[..., 2].astype(np.int64)
 
 
-def floor(edges, work, step):
+def floor(edges, work, step, *, first_save=None):
     """Minimum accepted steps imposed by one ceiling in log scale factor.
 
     This uses the physical interval endpoints and includes zero-duration
@@ -37,6 +37,17 @@ def floor(edges, work, step):
     if np.any(width < 0):
         raise ValueError("Reversed interval")
     lower = np.ceil(np.nextafter(width / step, -np.inf)).astype(np.int64)
+    if first_save is not None:
+        first = np.asarray(first_save)
+        if first.shape != times.shape[1:2] or not np.isfinite(first).all():
+            raise ValueError("Expected the first source time per cosmology")
+        left, right = (x.transpose(1, 2, 0) for x in (times[:-1], times[1:]))
+        boundary = np.clip(first[:, None, None], left, right)
+        # Count an unrestricted prefix as at least one accepted step.
+        # Any crossing step starting less than one ceiling away also
+        # has to fit the original ceiling.
+        tail = np.ceil(np.nextafter((right - boundary) / step, -np.inf)).astype(np.int64)
+        lower = np.where(boundary - left > step, 1 + tail, lower)
     if np.any(lower > work[..., 0]):
         raise ValueError("Accepted work below the imposed minimum")
     totals = attempts(work).sum((0, 1))
@@ -48,6 +59,20 @@ def floor(edges, work, step):
         mandatory=counts.tolist(),
         mandatory_total=int(counts.sum()),
         minimum_to_attempts=float(counts.sum() / totals.sum()),
+    )
+
+
+def anchored_totals(work):
+    """Every physical mode has one full trajectory and three cheaper copies."""
+    if np.ndim(work) != 4 or np.shape(work)[-2:] != (4, 6):
+        raise ValueError("Expected per-phase anchor and follower work")
+    lead, other = attempts(work[..., :3]), attempts(work[..., 3:])
+    launch = lead + 3 * other
+    return dict(
+        anchor=lead.sum((0, 1)).tolist(),
+        follower=other.sum((0, 1)).tolist(),
+        trajectory_attempts=int(launch.sum()),
+        counterfactual_at_full_steps=int(lead.sum() * 4),
     )
 
 

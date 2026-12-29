@@ -4,6 +4,8 @@
 [Scores, histories and counters](radiation-host.json) ·
 [Reference refinement](HOST.md) · [Optical-depth work](OPTICAL-DEPTH.md)
 
+[Separate primary and sensitivity time resolution](ANCHOR.md)
+
 ## Physical origin and algorithm
 
 In radiation domination, $aH\propto 1/a$. With $x=\ln a$, the

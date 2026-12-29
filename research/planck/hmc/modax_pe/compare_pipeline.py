@@ -110,6 +110,14 @@ def regime_summary(trace, *, dynamics=False, affine=False):
                         "full_saves_control": True,
                     }:
                         raise ValueError("Expected one dense-output control")
+            if "window" in trace["settings"]:
+                keys += ("window",)
+                if (
+                    "fields" not in keys
+                    or loop.get("window_control", True)
+                    or trace["settings"]["window"] != {**loop, "window_control": True}
+                ):
+                    raise ValueError("Expected a tagged source-window comparison")
             if right["stage_loop"] or loop != {
                 **trace["settings"]["direct"],
                 "stage_loop": True,
@@ -138,6 +146,8 @@ def regime_summary(trace, *, dynamics=False, affine=False):
         other = "early" if dynamics or key == "budget" else "union"
         if affine:
             other = "coupled" if key in ("full_saves", "fields") else "coloured"
+        if affine and key == "window":
+            other = "fields"
         ratio = np.asarray([r[other]["s"] for r in runs]) / t
         output["arms"][key] = dict(
             cold_s=trace["warmup"][key]["evolution_s"],
@@ -313,6 +323,10 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
             if source == "jacobians":
                 arm["vs_direct"] = comparison
             np.testing.assert_array_equal(probe["work"].sum((0, 1)), arm["phase_counts"])
+            if key == "window":
+                from .work_counts import anchored_totals
+
+                arm["work_by_copy"] = anchored_totals(probe["work"])
             delta = probe["parts"][:, :3] - main["parts"][:, :3]
             np.testing.assert_allclose(
                 np.max(abs(delta.sum(-1))),
@@ -321,6 +335,15 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
                 atol=1e-10,
             )
             arm["unchanged"] = {name: np.array_equal(main[name], probe[name]) for name in fields}
+        if source == "jacobians" and "window" in result["arms"]:
+            a, b = [
+                records(folder, [f"jacobians_{key}_{i:03d}" for i in range(6)], fields)
+                for key in ("fields", "window")
+            ]
+            result["arms"]["window"]["vs_fields"] = signals(a, b, scales, d["names"])
+            result["arms"]["window"]["same_as_fields"] = {
+                field: np.array_equal(a[field], b[field]) for field in fields if field != "work"
+            }
         if source == "jacobians" and "full_saves" in result["arms"]:
             a, b = [
                 records(folder, [f"jacobians_{key}_{i:03d}" for i in range(6)], fields)

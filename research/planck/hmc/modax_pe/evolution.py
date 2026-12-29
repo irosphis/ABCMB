@@ -43,9 +43,23 @@ class Options:
     nested_control: bool = False
     full_saves_control: bool = False
     repeat_control: bool = False
+    window_control: bool = False
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
+        if self.window_control and (
+            self.max_directions_per_thread != 1
+            or not self.compact
+            or not self.early_system
+            or not self.drop_frozen
+            or self.quiet_prefix
+            or self.save_windows
+            or self.sensitivity_budget
+            or self.full_saves_control
+            or self.wave_tiles != 1
+            or self.time_axis != "log"
+        ):
+            raise ValueError("An anchor requires compact, independent columns on the full log grid")
         if type(self.sensitivity_budget) is not int or self.sensitivity_budget < 0:
             raise ValueError("A nonnegative state budget is required")
         thread_limit(None, self.compact, self.max_directions_per_thread, self.sensitivity_budget)
@@ -221,6 +235,7 @@ def _reader(k_host, batch, opts):
                 nested_control=opts.nested_control,
                 full_saves_control=opts.full_saves_control,
                 repeat_control=opts.repeat_control,
+                window_control=opts.window_control,
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,
@@ -272,6 +287,10 @@ def _reader(k_host, batch, opts):
         valid &= (count == saves.shape[-1]) & jnp.isfinite(total).all(axis=(0, 3, 4))
         valid &= (accepted > 0) & (accepted + rejected < opts.max_steps)
         status = jnp.stack([(~valid).astype(jnp.int32), accepted + rejected, rejected, count], -1)
+        if opts.window_control:
+            follower = jnp.sum(work[..., 5], -1, dtype=jnp.int32)
+            valid &= (follower > 0) & (follower < opts.max_steps)
+            status = status.at[..., 0].set((~valid).astype(jnp.int32))
         result = jnp.where(valid[None, ..., None, None], total / scale[..., None], jnp.nan)
         return result[:, :, ::-1], status[:, ::-1], work[:, ::-1]
 

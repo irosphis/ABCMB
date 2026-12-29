@@ -40,6 +40,11 @@ def dynamics_options(config):
 
 def order(i, labels):
     """Rotate the first launch, then reverse the second half of a six-batch comparison."""
+    if len(labels) == 7:
+        # Reverse each adjacent pair. Every arm precedes any other exactly three times.
+        shift = (2 * (i // 2)) % 7
+        row = labels[shift:] + labels[:shift]
+        return row if i % 2 == 0 else row[::-1]
     if len(labels) == 6:
         # With six batches each arm occupies each rank exactly once.
         return tuple(labels[(j + i) % 6] for j in (0, 1, 5, 2, 4, 3))
@@ -102,6 +107,8 @@ def profile(
                     choices["coupled"] = replace(choices["fields"], repeat_control=True)
                 if log["kernel"].get("saves") == "selection":
                     choices["full_saves"] = replace(choices["coupled"], full_saves_control=True)
+        if log["kernel"].get("ceiling_scope") == "probe":
+            choices["window"] = replace(choices["fields"], window_control=True)
         tag = section = "jacobians"
     if len(x) < 6 or len(x[0]) != 8 or config.wave_tiles != 1:
         raise ValueError("Profile full eight-row batches")

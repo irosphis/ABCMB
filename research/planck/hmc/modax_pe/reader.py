@@ -49,6 +49,7 @@ def _specialization(
     nested_control=False,
     full_saves_control=False,
     repeat_control=False,
+    window_control=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -99,6 +100,9 @@ def _specialization(
         from .coupling import repeated_control
 
         callback = repeated_control(callback)
+    if window_control:
+        hook = selector(f"window_{hook.__name__}", columns)
+        hook._abcmb_window = True
     if full_saves_control:
         hook = selector(f"full_{hook.__name__}", columns)
         del hook._abcmb_selection
@@ -161,6 +165,7 @@ def gpu_resources(config, directions, count, phase=None):
         config.nested_control,
         config.full_saves_control,
         config.repeat_control,
+        config.window_control,
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -236,6 +241,7 @@ def segment(
     nested_control=False,
     full_saves_control=False,
     repeat_control=False,
+    window_control=False,
     split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -261,6 +267,7 @@ def segment(
         nested_control,
         full_saves_control,
         repeat_control,
+        window_control,
     )
     if phase is not None:
         sub = layout(phase, compact)
@@ -274,7 +281,6 @@ def segment(
 
         factor = scale(times, p[..., :1])
         initial = basis(initial, factor[..., 0])
-    settings = SolveSettings(1.0e-4 * tighten, 1.0e-6 * tighten, 0.01, max_steps, weights)
     count = batch * waves
     table = tab.reshape(batch, tab.shape[1], -1)
     rows = jnp.tile(jnp.arange(batch, dtype=jnp.int32), waves)
@@ -295,6 +301,17 @@ def segment(
         from .radiation_time import coordinate
 
         t = coordinate(t, time_axis)
+    if window_control:
+        if columns != 2 or batch % 4 or quiet:
+            raise ValueError("Expected one anchor and three independent tangent copies")
+        # A full warp should not wait for the long trajectory of every
+        # fourth lane. Place the accurate cohort before all fast copies.
+        ids = np.arange(count, dtype=np.int32).reshape(-1, 4)
+        order = np.concatenate((ids[:, 0], ids[:, 1:].reshape(-1)))
+        reverse = np.argsort(order).astype(np.int32)
+        joint, t, params, rows = (a[order] for a in (joint, t, params, rows))
+        weights = weights[order]
+    settings = SolveSettings(1.0e-4 * tighten, 1.0e-6 * tighten, 0.01, max_steps, weights)
     if quiet:
         from .quiet import evaluate
 
@@ -324,6 +341,9 @@ def segment(
             settings=settings,
             return_stats=True,
         )
+    if window_control:
+        last, q = last[reverse], q[reverse]
+        stats = {k: stats[k][reverse] for k in ("accepted_steps", "rejected_steps", "loop_steps")}
     end = last.reshape(waves, batch, columns, states).transpose(2, 1, 0, 3)
     saved = q.reshape(waves, batch, times.shape[-1], columns, -1).transpose(3, 1, 0, 2, 4)
     if normalize_growth:

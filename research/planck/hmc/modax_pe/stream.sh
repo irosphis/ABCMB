@@ -27,6 +27,11 @@ if [[ ${1:-} == --selected-saves ]]; then
     kernel_flags+=(--selected-saves)
     shift
 fi
+if [[ ${1:-} == --source-window ]]; then
+    [[ $driver == modax_pe.run_split ]] || { echo "Use source windows only for internal kicks"; exit 2; }
+    kernel_flags+=(--source-window)
+    shift
+fi
 python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03 "${kernel_flags[@]}"
 export PYTHONPATH="$root/scratch/stream-src:$PYTHONPATH"
 export NUMBA_CACHE_DIR="$root/cache-stream"

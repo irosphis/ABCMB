@@ -1,7 +1,7 @@
 """Replay a packed pair of real ABCMB backgrounds and report per-phase work."""
 
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -59,7 +59,20 @@ def report(inputs, result, settings):
     if settings.time_axis != "log":
         edges = np.asarray(radiation_time.coordinate(edges, settings.time_axis))
     config = describe()
-    costs = work_counts.floor(edges, work, config["max_step"])
+    first = None
+    if config.get("ceiling_scope") == "source_window":
+        first = inputs["saves"][0, :, 0]
+        if settings.time_axis != "log":
+            first = radiation_time.coordinate(first, settings.time_axis)
+    if settings.window_control:
+        if work.shape[-1] != 6:
+            raise ValueError("Missing independent follower counts")
+        costs = work_counts.floor(edges, work[..., :3], config["max_step"])
+        costs["follower"] = work_counts.floor(
+            edges, work[..., 3:], config["max_step"], first_save=inputs["saves"][0, :, 0]
+        )
+    else:
+        costs = work_counts.floor(edges, work, config["max_step"], first_save=first)
     return dict(
         options=asdict(settings),
         kernel=config,
@@ -70,7 +83,7 @@ def report(inputs, result, settings):
     )
 
 
-def run(inputs, output, axis, original_quotients=False):
+def run(inputs, output, axis, original_quotients=False, anchored=False):
     if not jax.config.x64_enabled or jax.default_backend() != "cpu":
         raise ValueError("Run this host control on a CPU with x64 enabled")
     if describe()["max_step"] != 0.03:
@@ -79,6 +92,10 @@ def run(inputs, output, axis, original_quotients=False):
         packed = {name: jax.device_put(f[name]) for name in FIELDS}
         packed["k"] = f["k"]
     options = configure(axis, original_quotients)
+    if anchored:
+        if describe().get("ceiling_scope") not in ("source_window", "probe"):
+            raise ValueError("An anchor needs the adaptive prefix overlay")
+        options = replace(options, window_control=True)
     values = tuple(packed[k] for k in FIELDS)
     t0 = time.perf_counter()
     exe = jax.jit(evolution.solve(packed["k"], 2, options)).lower(*values).compile()
@@ -103,4 +120,5 @@ if __name__ == "__main__":
     cli.add_argument(
         "--original-quotients", action="store_true", help="Reproduce the FP64 interval comparison"
     )
+    cli.add_argument("--anchored", action="store_true")
     run(**vars(cli.parse_args()))

@@ -111,6 +111,7 @@ def build(solver, example, args, log, *, projection_force=None, ahead=None):
     opts = replace(
         settings("reduced", precision="single"),
         stage_loop=log["kernel"].get("stages") == "rolled",
+        window_control=log["kernel"].get("ceiling_scope") == "source_window",
         fused=log["kernel"].get("stages") != "rolled",
         scan_phases=True,
         max_directions_per_thread=None if args.sensitivity_budget else 1,

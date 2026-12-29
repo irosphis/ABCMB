@@ -18,11 +18,15 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, **kwargs):
     The perturbed source is a previously computed HyRex history. Re-evaluating
     that history through the public graph per direction would repeat the CPU
     work. The reader can instead split columns of its input arrays. Each copy
-    uses the identical primal for step control. The counters returned here
-    describe one physical evolution. Multiply by copies for actual work.
+    normally uses the identical primal for step control. In that case
+    multiply the counters by copies for actual work. The optional
+    anchored prefix instead returns counts for two cohorts.
     """
     cols, batch, modes, _ = initial.shape
     copies, width = sizes(cols - 1, limit)
+    anchor = kwargs.get("window_control", False)
+    if anchor and (cols != 5 or copies != 4 or width != 1):
+        raise ValueError("An anchored solve needs four independent directions")
     if copies == 1:
         return solver(tab, initial, t, p, weights, constants=constants, **kwargs)
 
@@ -44,18 +48,37 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, **kwargs):
         return jnp.concatenate((value[None], tangent[: cols - 1]), 0), shaped[0]
 
     table = jnp.moveaxis(split(jnp.moveaxis(tab, 2, 0)), 0, 2)
+    times = jnp.repeat(t, copies, axis=0)
+    if anchor:
+        # Repeat the start for the first copy, the next requested time
+        # for each follower. In both cases remove this extra knot on exit.
+        leader = (jnp.arange(batch * copies) % copies == 0)[:, None, None]
+        marker = jnp.where(leader, times[..., :1], times[..., 1:2])
+        times = jnp.concatenate((times[..., :1], marker, times[..., 1:]), axis=-1)
     end, saved, steps = solver(
         table,
         split(initial),
-        jnp.repeat(t, copies, axis=0),
+        times,
         jnp.repeat(p, copies, axis=0),
         np.repeat(weights, copies, axis=0),
         constants=split(constants) if constants is not None else None,
         **kwargs,
     )
+    if anchor:
+        saved = jnp.concatenate((saved[..., :1, :], saved[..., 2:, :]), axis=-2)
     end, primals = restore(end)
     saved, histories = restore(saved)
     steps = steps.reshape(batch, copies, modes, steps.shape[-1])
+    if anchor:
+        # Compare within the identical controller cohort. Re-anchor
+        # tangent trajectories on the accurate primal at every event.
+        ok = jnp.all(steps[:, 1:] == steps[:, 1:2], axis=(1, 3))
+        ok &= jnp.all(primals[:, 1:] == primals[:, 1:2], axis=(1, 3))
+        ok &= jnp.all(histories[:, 1:] == histories[:, 1:2], axis=(1, 3, 4))
+        ok &= jnp.all(jnp.isfinite(primals), axis=(1, 3))
+        ok &= jnp.all(jnp.isfinite(histories), axis=(1, 3, 4))
+        counts = jnp.concatenate((steps[:, 0], steps[:, 1]), axis=-1)
+        return jnp.where(ok[None, ..., None], end, jnp.nan), saved, counts
     # Any divergence between copies invalidates that mode. A different
     # primal would make the reassembled Jacobian inconsistent.
     ok = jnp.all(steps == steps[:, :1], axis=(1, 3))

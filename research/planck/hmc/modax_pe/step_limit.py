@@ -46,6 +46,18 @@ def source():
     return Path(find_spec("modax").origin).parent / "_generated.py"
 
 
+PROBE_AT = "    WRITES, WAITS = writes, waits\n"
+PROBE = PROBE_AT + '    PREFIX = bool(getattr(plan.system.hook,"_abcmb_window",False))\n'
+
+
+def ceiling(step, source_window=False):
+    """Never let an uncapped step straddle the first requested sample."""
+    if source_window == "probe":
+        return ceiling(step) + "            if PREFIX:\n    " + ceiling(step, True)
+    limit = f"max({step}, times[1] - t)" if source_window else str(step)
+    return f"            dt_use = min(dt, {limit})\n"
+
+
 def describe():
     code = source().read_bytes()
     digest = sha256(code).hexdigest()
@@ -67,12 +79,18 @@ def describe():
     if code.count(DIRECT.encode()) == 1:
         code = code.replace(DIRECT.encode(), JAC.encode())
         tag["jacobian"] = "abcmb_affine"
+    probe = code.count(PROBE.encode()) == 1
+    if probe:
+        code = code.replace(PROBE.encode(), PROBE_AT.encode())
     for step in (0.03, 0.015, 0.0075):
-        replacement = f"            dt_use = min(dt, {step})\n".encode()
-        if replacement in code:
-            check = code.replace(replacement, LINE.encode())
-            if sha256(check).hexdigest() == ORIGINAL:
-                return {"source_sha256": digest, "max_step": step, **tag}
+        for window in ("probe",) if probe else (False, True):
+            replacement = ceiling(step, window).encode()
+            if replacement in code:
+                check = code.replace(replacement, LINE.encode())
+                if sha256(check).hexdigest() == ORIGINAL:
+                    if window:
+                        tag["ceiling_scope"] = "probe" if probe else "source_window"
+                    return {"source_sha256": digest, "max_step": step, **tag}
     if digest != ORIGINAL:
         raise ValueError("Unrecognized modax 0.9.0 generated kernel")
     return {"source_sha256": digest, "max_step": None}
@@ -87,6 +105,8 @@ def build(
     coupled=False,
     selected_saves=False,
     stage_fields=False,
+    source_window=False,
+    probe_window=False,
 ):
     current = source()
     body = current.read_text()
@@ -94,9 +114,17 @@ def build(
         raise ValueError("Build from an original modax 0.9.0 installation")
     if step not in (0.03, 0.015, 0.0075):
         raise ValueError("Use an ABCMB step ceiling")
+    if probe_window and (
+        source_window or not (selected_saves and stage_fields and coupled and affine)
+    ):
+        raise ValueError("Use the window probe only with the complete matrix comparison")
     target = destination / "modax"
     shutil.copytree(current.parent, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    changed = body.replace(LINE, f"            dt_use = min(dt, {step})\n")
+    changed = body.replace(LINE, ceiling(step, "probe" if probe_window else source_window))
+    if probe_window:
+        if changed.count(PROBE_AT) != 1:
+            raise ValueError("Missing the generated system flags")
+        changed = changed.replace(PROBE_AT, PROBE)
     if affine:
         if changed.count(JAC) != 1:
             raise ValueError("Missing modax sparse Jacobian builder")
@@ -134,6 +162,16 @@ if __name__ == "__main__":
         help="Reuse the background and its tangent for equal Rodas5P stage times with --coupled",
     )
     p.add_argument(
+        "--probe-window",
+        action="store_true",
+        help="Compare unrestricted prefixes only on the tagged experimental reader",
+    )
+    p.add_argument(
+        "--source-window",
+        action="store_true",
+        help="Apply the maximum step to dense output and let the embedded error control the prefix",
+    )
+    p.add_argument(
         "--selected-saves",
         action="store_true",
         help="Project the continuous extension onto literal state selectors and their tangent columns",
@@ -147,4 +185,6 @@ if __name__ == "__main__":
         coupled=args.coupled,
         selected_saves=args.selected_saves,
         stage_fields=args.stage_fields,
+        source_window=args.source_window,
+        probe_window=args.probe_window,
     )
