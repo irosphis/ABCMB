@@ -13,7 +13,7 @@ from dynamics import amplitude_coordinates, coordinates
 from foreground import FIXED, kernel, linear, priors
 from reference.samples import FIXTURE
 
-from .conditional_step import bind
+from .conditional_step import bind, checks
 from .direct_hmc import block, column_force
 from .measure import digest, save
 from .replay_direct import audit
@@ -179,3 +179,19 @@ def test_full_orbit_with_retained_sky(tmp_path, direct):
     np.savez(again / "block_0001.npz", **damaged)
     with pytest.raises(ValueError, match="Conditional diagnostics"):
         audit(again, np.asarray([[0.0, 0.0]]))
+
+
+def test_conditional_guard_checks_both_spaces_and_classifies_failures():
+    x = jnp.ones((8, 27), jnp.float64)
+    parts = jnp.ones((8, 4))
+    y = x.at[2, 4].add(1e-15)
+    z = x.at[3, 0].add(1e-15)
+    decoded = x.at[0, 4].set(jnp.nextafter(1.0, 2.0)).at[4, 3].add(1e-12).at[5, 11].add(1e-8)
+    trial = parts.at[6, 1].add(1e-6).at[7, 2].add(0.01)
+    valid = jnp.arange(8) != 1
+    args = x, z, x, y, decoded, parts, trial
+    code, residual = jax.jit(checks)(valid, jnp.eye(27), *args)
+    np.testing.assert_array_equal(code, [0, 1, 4, 4, 8, 16, 32, 32])
+    assert 0 < float(residual[0, 0]) < 1e-15
+    broken = jnp.eye(27).at[0, 12].set(1e-19)
+    np.testing.assert_array_equal(checks(valid, broken, *args)[0], code | 2)

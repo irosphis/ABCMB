@@ -157,3 +157,28 @@ compares row norms of the actual transformed-coordinate factor and
 its pilot factor. This ratio is invariant to a right orthogonal rotation
 such as replacing the original square root with a Cholesky factor.
 Use ESS and rank diagnostics to assess long-range mixing.
+
+## Separate the invariants of a conditional draw
+
+[The first T4 run](https://drive.google.com/file/d/13jsc0fePzbrShBW2YlD8HqcR1SySWBp6/view)
+at [7938ff2](https://github.com/irosphis/ABCMB/tree/7938ff2bc1c95233a6e4e7efb29f7b58807c74b6)
+completed the endpoint and force comparisons. The foreground guard
+stopped the scan when saving the first block. No draws from this run
+are used. Its single failure flag does not identify which check failed.
+A CPU replay with the previous 32 blocks' first physical endpoints
+and this run's triangular metric passed all 512 conditional proposals.
+The maximum absolute difference from the conditional density identity
+was below 1.48e-11 and that of the low-multipole scores below 8.53e-14.
+
+The update now checks *both* the physical proposal being scored and
+the whitened position for exact equality of all nine fixed entries.
+The corresponding upper-right block of the metric must be exactly
+zero. Decoding the new position a second time involves another matrix
+product and a nonlinear transform. Only this reconstruction check
+allows a fixed-entry error up to 32 FP64 epsilons times one plus the
+absolute input. A change to the actual proposal fails even at one ULP.
+The bounds on the full reconstruction (1e-10) and on Commander and
+SimAll (1e-8) are unchanged. A failure still stops sampling. The block
+records contain separate reason bits, absolute and scaled residuals
+and the count of non-identical reconstructed fixed rows. The CPU
+replay independently checks positions, physical rows and decisions.

@@ -10,6 +10,40 @@ import jax.numpy as jnp
 from foreground import FIXED, conditional, kernel, refresh_keys
 
 
+CHECKS = (
+    "Gaussian factor",
+    "metric",
+    "fixed proposal",
+    "fixed coordinates",
+    "decode",
+    "low multipoles",
+    "rescored force",
+)
+
+
+def checks(valid, root, z, candidate, x, y, roundtrip, parts, trial):
+    """Distinguish a changed conditional state from roundoff in a second decode."""
+    # At the point of scoring, both the physical rows and their whitened
+    # coordinates must preserve all nine fixed entries exactly.  Reapplying
+    # the transform elsewhere in a fused executable can round differently.
+    same = jnp.all(z[:, :FIXED] == candidate[:, :FIXED], axis=1)
+    same &= jnp.all(x[:, :FIXED] == y[:, :FIXED], axis=1)
+    diff = jnp.abs(roundtrip[:, :FIXED] - x[:, :FIXED])
+    relative = jnp.max(diff / (1 + jnp.abs(x[:, :FIXED])), axis=-1)
+    decoded = jnp.max(jnp.abs(roundtrip - y), axis=-1)
+    low = jnp.max(jnp.abs(trial[:, 1:3] - parts[:, 1:3]), axis=-1)
+    failures = (
+        ~valid,
+        ~jnp.all(root[:FIXED, FIXED:] == 0),
+        ~same,
+        ~(relative <= 32 * jnp.finfo(x.dtype).eps),
+        ~(decoded < 1e-10),
+        ~(low < 1e-8),
+    )
+    code = sum(jnp.asarray(flag, jnp.int32) << i for i, flag in enumerate(failures))
+    return code, jnp.stack((relative, decoded, low), axis=1)
+
+
 def build(data, names, center, spec, score, count, seed, shift, encode, decode, *, refresh=None):
     """Build the fixed Plik design once, outside the sampler scan."""
     prepare, lo, hi, columns = conditional(data, names, center, spec)
@@ -46,10 +80,7 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
             candidate = z.at[:, FIXED:].set(tail.T)
             candidate = jnp.where((number > 0)[:, None], candidate, z)
             roundtrip, proposed_ld = decode(candidate @ root.T + shift)[:2]
-            valid &= jnp.all(root[:FIXED, FIXED:] == 0)
-            valid &= jnp.all(roundtrip[:, :FIXED] == x[:, :FIXED], axis=1)
-            valid &= jnp.all(jnp.abs(roundtrip - y) < 1e-10, axis=1)
-            valid &= jnp.all(jnp.abs(trial[:, 1:3] - parts[:, 1:3]) < 1e-8, axis=1)
+            code, residual = checks(valid, root, z, candidate, x, y, roundtrip, parts, trial)
             # This ratio is in physical amplitude space. The transformed
             # density below includes the Jacobian for the NEXT HMC move.
             return (
@@ -59,7 +90,8 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
                 delta,
                 ratio,
                 number.astype(jnp.int32),
-                valid,
+                code,
+                residual,
                 candidate,
                 proposed_ld,
             )
@@ -68,9 +100,10 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
             # Reverse launches test the raw HMC orbit only.
             flag = jnp.zeros_like(accepted)
             zero = jnp.zeros_like(lp)
-            return x, parts, flag, zero, zero, zero.astype(jnp.int32), ~flag, z, ld
+            count = zero.astype(jnp.int32)
+            return x, parts, flag, zero, zero, count, count, jnp.zeros_like(x[:, :3]), z, ld
 
-        y, trial, take, delta, ratio, number, valid, candidate, new_ld = jax.lax.cond(
+        y, trial, take, delta, ratio, number, code, residual, candidate, new_ld = jax.lax.cond(
             diagnostic, skip, update
         )
         final_z = jnp.where(take[:, None], candidate, z)
@@ -85,7 +118,9 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
             fg_delta=delta,
             fg_ratio=ratio,
             fg_count=number,
-            fg_valid=valid,
+            fg_valid=code == 0,
+            fg_check=code,
+            fg_residual=residual,
         )
         retained = cube, iteration + 1
         if columns is not None:
@@ -107,7 +142,8 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
             force, consistent = jax.lax.cond(
                 diagnostic, lambda: (force, jnp.ones_like(take)), recompute
             )
-            extra.update(fg_force=force, fg_valid=valid & consistent)
+            code |= (~consistent).astype(jnp.int32) << 6
+            extra.update(fg_force=force, fg_valid=code == 0, fg_check=code)
         return (key, final_z, final_lp, force, final_parts, *retained), extra
 
     return after

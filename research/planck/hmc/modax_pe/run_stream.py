@@ -25,8 +25,19 @@ def save_block(out, index, carry, trace, x, *, previous_sky=None):
     skies = {k: trace[k][0] for k in ("trial", "parts", "c")}
     cache = {}
     if "fg_valid" in trace:
-        if previous_sky is None or len(carry) not in (7, 8) or not bool(trace["fg_valid"].all()):
-            raise ArithmeticError("Invalid foreground proposal or missing retained sky")
+        if previous_sky is None or len(carry) not in (7, 8):
+            raise ArithmeticError("Missing retained sky in the foreground transition")
+        if not bool(trace["fg_valid"].all()):
+            from .conditional_step import CHECKS
+
+            step, row = np.argwhere(~np.asarray(trace["fg_valid"]))[0]
+            code = int(trace["fg_check"][step, row])
+            reason = [name for i, name in enumerate(CHECKS) if code & (1 << i)]
+            residual = np.asarray(trace["fg_residual"])[step, row]
+            raise ArithmeticError(
+                f"Failed foreground checks {reason} at block {index}, step {step}, chain {row}. "
+                f"Fixed, decoded and low-multipole residuals {residual.tolist()}"
+            )
         current = jnp.where(trace["accepted"][0, :, None, None], skies["c"][-1], previous_sky)
         for k, extra in (
             ("trial", trace["fg_y"][0]),
@@ -160,6 +171,8 @@ def advance(args, report, state, context, kernel, device, physical, compile_call
                 fg_accept=int(trace["fg_accept"].sum()),
                 fg_empty=int((trace["fg_count"] == 0).sum()),
                 fg_max_delta=float(jnp.max(abs(trace["fg_delta"]))),
+                fg_max_residual=np.asarray(trace["fg_residual"]).max((0, 1)).tolist(),
+                fg_rounded_fixed=int(np.count_nonzero(np.asarray(trace["fg_residual"])[..., 0])),
             )
         record.update(
             accept=int(jnp.sum(trace["accepted"])),
