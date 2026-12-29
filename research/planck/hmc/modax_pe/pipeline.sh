@@ -22,6 +22,10 @@ if [[ ${12:-} == paired ]]; then
     extra+=(--paired-debye)
     budget=9000
 fi
+if [[ ${13:-} == sources ]]; then
+    extra+=(--source-tiles 4 --host-workers 2)
+    budget=10800
+fi
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

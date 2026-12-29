@@ -59,8 +59,10 @@ def build(solver, example, args, log):
     _, (native, _, _) = stages(solver.model, map_recombination=True, late_tau=args.late_tau)
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)
-    value_host, log["value_host"] = paired_background(native, example, dual=False)
-    force_host, log["force_host"] = paired_background(native, example)
+    value_host, log["value_host"] = paired_background(
+        native, example, dual=False, workers=args.host_workers
+    )
+    force_host, log["force_host"] = paired_background(native, example, workers=args.host_workers)
     prep = pipeline.prepare_pairs(lambda tree: tree, encode)
 
     # A single launch across all modes and cosmologies. Only projection is pairwise.
@@ -91,6 +93,14 @@ def build(solver, example, args, log):
         if args.groups:
             caps = pipeline.host_plan(physical, k, args.groups, opts.rate)
             opts = replace(opts, save_windows=caps)
+    if args.emit_sources:
+        from . import source_tiles
+
+        if args.projection not in ("linear", "shared"):
+            raise ValueError("Select a projection that reads the four coarse fields")
+        integrate, decode = source_tiles.build(pe, ss, len(example), opts)
+    else:
+        integrate = solve(k, len(example), opts)
     if args.projection == "shared":
         chi, measure = pipeline.geometry(ss, background[0], physical[-1])
         schedule = shared_sky.Schedule()
@@ -109,17 +119,19 @@ def build(solver, example, args, log):
             (angle, lens_map.build(ss)) if linear else angle,
             (),
         )
-    integrate = solve(k, len(example), opts)
 
     def joint(y, arrays):
         physical, background = prep(force_host(y))
-        h, stats, _ = integrate(*physical)
+        context = background[:2] if args.emit_sources else ()
+        h, stats, _ = integrate(*physical, *context)
         return checked(h, stats, optics, (physical[-1], background, arrays), solver.samples)
 
     log.update(
         force_options=asdict(opts),
         delayed_tau=args.late_tau,
+        host_workers=args.host_workers,
         force_projection=mixed.options(),
+        force_output_fields=5 if args.emit_sources else 25,
         optics=args.projection,
         target_options=solver.evolution.options(),
         projection=solver.projection.options(),

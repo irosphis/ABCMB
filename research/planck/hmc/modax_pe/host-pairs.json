@@ -1,0 +1,123 @@
+{
+  "rows": 64,
+  "processors": [
+    0,
+    1
+  ],
+  "workers": [
+    1,
+    2
+  ],
+  "atomic_rates": true,
+  "late_tau": true,
+  "joint": {
+    "initialization_s": [
+      237.53545864000625,
+      2.2880150520068128
+    ],
+    "layout": {
+      "leaves": 132,
+      "buffers": 2,
+      "bytes": 64828096
+    },
+    "times": [
+      {
+        "serial": 2.4513823989982484,
+        "parallel": 2.048501391996979
+      },
+      {
+        "parallel": 2.0491404320055153,
+        "serial": 2.2494405140023446
+      },
+      {
+        "serial": 2.2406563889962854,
+        "parallel": 2.102219617998344
+      },
+      {
+        "parallel": 1.9489648069866234,
+        "serial": 2.206480348992045
+      },
+      {
+        "serial": 3.529439279009239,
+        "parallel": 1.746896448006737
+      },
+      {
+        "parallel": 2.0614009569981135,
+        "serial": 2.1667271769983927
+      },
+      {
+        "serial": 2.090350115991896,
+        "parallel": 1.6650148820044706
+      },
+      {
+        "parallel": 1.921283621006296,
+        "serial": 2.506170884007588
+      }
+    ],
+    "median_s": {
+      "serial": 2.245048451499315,
+      "parallel": 1.9987330994918011
+    },
+    "mean_s": {
+      "serial": 2.430080888374505,
+      "parallel": 1.9429277696253848
+    },
+    "identical": true
+  },
+  "value": {
+    "initialization_s": [
+      168.257175257997,
+      1.4464214530016761
+    ],
+    "layout": {
+      "leaves": 57,
+      "buffers": 2,
+      "bytes": 12964032
+    },
+    "times": [
+      {
+        "serial": 0.8119913100090344,
+        "parallel": 0.3916056909947656
+      },
+      {
+        "parallel": 0.38835558299615514,
+        "serial": 0.4995185000007041
+      },
+      {
+        "serial": 0.3721846920088865,
+        "parallel": 0.5723027600033674
+      },
+      {
+        "parallel": 0.31824431200220715,
+        "serial": 0.5006835499953013
+      },
+      {
+        "serial": 0.641032676998293,
+        "parallel": 0.8507416140055284
+      },
+      {
+        "parallel": 0.6314828350004973,
+        "serial": 0.795429214995238
+      },
+      {
+        "serial": 0.7999596849986119,
+        "parallel": 0.6770260759949451
+      },
+      {
+        "parallel": 0.6574217740126187,
+        "serial": 0.5598931499989703
+      }
+    ],
+    "median_s": {
+      "serial": 0.6004629134986317,
+      "parallel": 0.6018927975019324
+    },
+    "mean_s": {
+      "serial": 0.6225865973756299,
+      "parallel": 0.5608975806262606
+    },
+    "identical": true
+  },
+  "hardware": "AMD EPYC 9V74, Linux affinity to two logical CPUs on a shared four CPU quota",
+  "row_source": "First 64 rows in the matched ABCMB/DISCO position archive, groups of eight"
+}

@@ -39,11 +39,13 @@ def schedule(waves, tiles, scales):
     return ids, dst
 
 
-def tiled(reader, waves, batch, fields, aligned, grid):
+def tiled(reader, waves, batch, fields, aligned, grid, *, emit=None):
     """Integrate every mode at every save time, one wave tile at a time."""
     n = len(waves)
 
-    def evaluate(table, start, cut, initial, saves):
+    def evaluate(table, start, cut, initial, saves, *context):
+        if context and emit is None:
+            raise ValueError("Tile context needs an output transform")
         if (
             initial.shape[1:3] != (batch, n)
             or start.shape != initial.shape[:-1]
@@ -67,6 +69,10 @@ def tiled(reader, waves, batch, fields, aligned, grid):
                 saves,
                 tile_k=jnp.asarray(waves)[src],
             )
+            if emit is not None:
+                # Reduce while this tile is live. The carry never holds the full
+                # coefficient history for all wave numbers.
+                history = emit(history, saves, jnp.asarray(waves)[src], *context)
             # Output is in native ABCMB order. Only the extra padding is discarded.
             h, s, w = carry
             h = h.at[:, :, dst].set(history, mode="drop", unique_indices=True)

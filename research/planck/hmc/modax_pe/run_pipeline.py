@@ -109,6 +109,17 @@ def run(args):
         (physical, background), setup = measured(on_device, prepare(x[0]))
         d["initial_inputs_s"] = time.perf_counter() - before
         d["first_transfer_s"] = setup
+        if args.host_workers > 1 and args.precision == "single":
+            from .host_pairs import compare as compare_host
+
+            (parallel, _), layout = paired_background(
+                native, x[0, :, :6], dual=dual, split=True, workers=args.host_workers
+            )
+            d["host_pairs"] = dict(
+                workers=args.host_workers,
+                layout=layout,
+                **compare_host(cpu, parallel, x[:6, :, :6]),
+            )
         if config is None:
             if not dual:
                 stamp = time.perf_counter()
@@ -310,6 +321,29 @@ def run(args):
                 secant,
                 dynamics=True,
             )
+        if dual and args.source_tiles and args.precision == "single":
+            from .source_profile import compare as compare_sources
+
+            log.setdefault("pipeline_end", time.time())
+            project = shared_sky.projector(ss, log["blocks"], schedule, native=native_low)
+            compare_sources(
+                args.out,
+                log,
+                x,
+                recorded,
+                config,
+                pe,
+                ss,
+                lambda y: on_device(prepare(y)),
+                static,
+                args.width,
+                sky,
+                project,
+                target,
+                check,
+                secant,
+                args.source_tiles,
+            )
         return config, static, sky, native_low
 
     state = exercise(False, None, None, None)
@@ -324,6 +358,7 @@ if __name__ == "__main__":
     p.add_argument("data", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--precision", choices=("double", "single"), required=True)
+    p.add_argument("--host-workers", type=int, choices=(1, 2, 4), default=1)
     p.add_argument("--width", type=int, choices=(2, 4, 8), default=4)
     p.add_argument("--groups", type=int, choices=(0, 1, 2, 4), default=2)
     p.add_argument("--batches", type=int, default=6)
@@ -346,5 +381,12 @@ if __name__ == "__main__":
         "--paired-debye",
         action="store_true",
         help="Check full-angle FP64 projection with the paired Debye table",
+    )
+    p.add_argument(
+        "--source-tiles",
+        type=int,
+        choices=(0, 1, 2, 4),
+        default=0,
+        help="Emit optical and matter fields before combining a fixed number of wave tiles",
     )
     run(p.parse_args())

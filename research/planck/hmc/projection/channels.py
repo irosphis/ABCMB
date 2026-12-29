@@ -40,10 +40,15 @@ def panels(ss):
     return tuple(result)
 
 
-def coarse(ss, pt, bg, params):
+def coarse(ss, pt, bg, params, *, all_modes=False):
     """Return all four smooth fields, comoving distances and the native measure."""
     lna = pt.lna[:-1]
-    n = ss.n_k_cmb
+    n = len(pt.k) if all_modes else ss.n_k_cmb
+    if hasattr(pt, "optical_sources"):
+        fields = pt.optical_sources[..., :n]
+        if fields.shape != (4, len(lna), n):
+            raise ValueError("Incompatible line-of-sight source layout")
+        return fields, bg.tau0 - bg.tau(lna), measure(ss, pt.lna, bg.aH(lna, params))
 
     def select(x):
         return x[:-1, :n]

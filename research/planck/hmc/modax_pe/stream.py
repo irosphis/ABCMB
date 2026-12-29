@@ -1,5 +1,7 @@
 """Limit live optical workspaces while integrating several physical chains together."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -7,8 +9,10 @@ import numpy as np
 from .bridge import host_tree
 
 
-def paired_background(native, example, *, dual=True, split=False):
-    """One CPU callback per drift. Each serial HyRex invocation handles two rows."""
+def paired_background(native, example, *, dual=True, split=False, workers=1):
+    """One callback per drift. Run independent pairs on a bounded number of CPU workers."""
+    if type(workers) is not int or workers < 1:
+        raise ValueError("Use a positive CPU worker count")
     if example.ndim != 2 or example.shape[1] != 6 or not len(example) or len(example) % 2:
         raise ValueError("Supply one or more pairs of six-dimensional cosmologies")
 
@@ -19,7 +23,20 @@ def paired_background(native, example, *, dual=True, split=False):
     def produce(x):
         # Preserve the compiled two-row thermal history. A surrounding CPU
         # scan can change the rounding of the background and its derivatives.
-        return stack(*(native(pair, dual) for pair in x.reshape(-1, 2, 6)))
+        pairs = x.reshape(-1, 2, 6)
+        if workers == 1 or len(pairs) == 1:
+            return stack(*(native(pair, dual) for pair in pairs))
+
+        # JAX device contexts are thread-local. Each task must select the
+        # CPU explicitly even when called from a GPU pure_callback.
+        def run(pair):
+            with jax.default_device(jax.devices("cpu")[0]):
+                return jax.block_until_ready(native(pair, dual))
+
+        # map preserves the chain order. Bounding this pool to one call
+        # gives workers a definite lifetime even after a failed callback.
+        with ThreadPoolExecutor(min(workers, len(pairs))) as pool:
+            return stack(*pool.map(run, tuple(pairs)))
 
     return host_tree(produce, example, split=split)
 

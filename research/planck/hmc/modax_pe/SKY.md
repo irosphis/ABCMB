@@ -165,12 +165,15 @@ the [matched driver](DISCO.md). The last arguments specify projection
 width, number of wave groups, number of independent batches and solver
 precisions. A group count of zero uses the original observation grid.
 BASE points to the matched DISCO run. Each analysis needs the HMC and
-Planck modules on the Python path.
+Planck modules on the Python path. The extended run below adds the
+early system, reverse optics, optical-depth and time-coordinate
+changes, the double-precision Debye table and the five-field
+[source and CPU dispatch](SOURCES.md) measurements.
 
 ```bash
-bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" pipeline "$WORK/positions.npz" 4 2 6 "double single"
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" pipeline "$WORK/positions.npz" 4 2 6 "double single" regimes optics dynamics paired sources
 python -m modax_pe.compare_pipeline out "$BASE/out" comparison.json
 JAX_ENABLE_X64=true python -m pytest --import-mode=importlib \
     "$HMC"/projection/test_{channels,shared_sky}.py \
-    "$HMC"/modax_pe/test_{pipeline,windows,stream}.py
+    "$HMC"/modax_pe/test_{pipeline,windows,stream,source_tiles,host_pairs}.py
 ```

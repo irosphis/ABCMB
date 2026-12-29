@@ -214,6 +214,12 @@ if __name__ == "__main__":
     p.add_argument("--groups", type=int, choices=(0, 1, 2, 4), default=0)
     p.add_argument("--width", type=int, choices=(2, 4, 8), default=2)
     p.add_argument("--wave-tiles", type=int, default=1)
+    p.add_argument("--host-workers", type=int, choices=(1, 2, 4), default=1)
+    p.add_argument(
+        "--emit-sources",
+        action="store_true",
+        help="Return four optical sources and the matter field per wave tile in the force path",
+    )
     p.add_argument(
         "--early-system",
         action="store_true",
@@ -263,6 +269,8 @@ if __name__ == "__main__":
         p.error("The state budget must be zero or at least two")
     if args.chains % args.width or (args.groups and args.wave_tiles != 1):
         p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
+    if args.emit_sources and args.projection == "moving":
+        p.error("Tile source emission needs the linear or shared projection")
     if args.quiet_tau and (args.sensitivity_budget or args.wave_tiles != 1 or args.groups):
         p.error("Quiet optical depth needs independent directions and the full untiled output grid")
     run(args)

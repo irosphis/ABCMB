@@ -80,6 +80,10 @@ number of attempts dropped while elapsed time rose. The longest lane,
 memory per lane and trajectory count all affect runtime. Those counters
 belong to the [specified earlier binaries](../forward/COUNTS.md).
 Current modax timings require their own counters.
+[Early and late systems](EARLY.md) omit stationary equations.
+[Optical depth](OPTICAL-DEPTH.md) accounts for exact zero directions.
+[The time-coordinate study](RADIATION.md) separates the effect of a
+logarithmic ceiling from the error-controlled part of the work.
 
 ## 3. Code and data layout
 
@@ -106,9 +110,11 @@ occupies 800,000,000 bytes in FP64. The analogous seven-field FP32
 buffer for the same 200 modes occupies 134,400,000 bytes. This ratio
 describes a data volume. It does not predict a runtime ratio. The
 window change removes redundant requests before that final history
-exists. A future reduction of its 25 fields would also have to
-preserve the matter transfer for lensing and the quantities needed
-by moving-time derivatives.
+exists. The [five-field path](SOURCES.md) emits four coarse
+temperature and polarization channels and the matter density from
+inside each wave tile after applying the moving-time derivatives.
+The resulting full FP64 output is 160,000,000 bytes. The 25 fields
+are still needed locally within a tile.
 
 ## 4. GPU and host execution
 
