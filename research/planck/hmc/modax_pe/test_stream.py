@@ -9,6 +9,42 @@ from .bridge import spectrum
 from .stream import chunks, pack, paired_background
 
 
+def test_full_angle_inputs_keep_one_discretization(monkeypatch):
+    from types import SimpleNamespace
+    from projection import debye_pair, lens_map
+    from projection.options import Projection
+    from .stream import full_inputs
+
+    solver = SimpleNamespace(
+        model=SimpleNamespace(SS=object()),
+        gpu=jax.devices()[0],
+        table=(jnp.ones(2), jnp.zeros(2)),
+        angular=object(),
+        projection=Projection(),
+    )
+    monopoles = object()
+    monkeypatch.setattr(lens_map, "build", lambda ss: monopoles)
+    monkeypatch.setattr(debye_pair, "coefficients", lambda spec: spec + 2)
+    for variant in ("native", "linear", "paired"):
+        t, a, mode = full_inputs(solver, variant)
+        assert all(v is ref for v, ref in zip(t[:2], solver.table, strict=True))
+        assert mode.fraction is None and mode.angular == "float64" and mode.support == "full"
+        if variant == "native":
+            assert a is solver.angular
+        else:
+            assert a == (solver.angular, monopoles)
+        if variant == "paired":
+            assert mode.radial == "paired64" and len(t) == 3
+            np.testing.assert_array_equal(t[-1], [3, 3])
+        else:
+            assert mode.radial is None and len(t) == 2
+    with pytest.raises(ValueError):
+        full_inputs(solver, "shared")
+    solver.projection = Projection(fraction=0.125)
+    with pytest.raises(ValueError):
+        full_inputs(solver, "linear")
+
+
 def toy(background):
     def encode(z, dz):
         return (jnp.concatenate((z[None], dz), axis=0), jnp.ones((5, 2, 3)))

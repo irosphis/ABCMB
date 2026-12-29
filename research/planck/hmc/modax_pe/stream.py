@@ -79,10 +79,34 @@ def chunks(background, encode, evolve, decode, project, samples):
     return joint
 
 
-def build(solver, example, options):
-    """Use the same moving grids and full FP64 projector as the wide score comparison."""
-    from boltzmann import stages
+def full_inputs(solver, variant):
+    """Build one set of full-angle FP64 arrays for a moving-grid trajectory or endpoint."""
+    from projection import debye_pair, lens_map
+    from projection.options import Projection
+
+    if variant not in ("native", "linear", "paired") or solver.projection != Projection():
+        raise ValueError("Require an unmodified full-angle FP64 geometry")
+    table, angular = solver.table, solver.angular
+    if variant != "native":
+        angular = (angular, lens_map.build(solver.model.SS))
+    if variant == "paired":
+        coefficients = jax.device_put(debye_pair.coefficients(table[0]), solver.gpu)
+        return (*table, coefficients), angular, Projection(radial="paired64")
+    return table, angular, solver.projection
+
+
+def moving_projector(ss, dual, *, radial=None, factored=False):
+    """Share the same panel algebra between direct gradients and split proposals."""
+    from projection import channels, lens_map
     from projection.radial import projector
+
+    kwargs = dict(source=channels.source(ss), lensing=lens_map.from_nodes) if factored else {}
+    return projector(ss, dual, radial, "full", **kwargs)
+
+
+def build(solver, example, options, *, workers=1, variant="native"):
+    """A single physical discretization for the initial metric and every subsequent drift."""
+    from boltzmann import stages
 
     from research.planck.hmc.operator.device.coefficients import Grid
     from research.planck.hmc.operator.device.stages import interfaces
@@ -90,10 +114,18 @@ def build(solver, example, options):
     from .evolution import solve
 
     _, (native, _, _) = stages(solver.model, map_recombination=True)
-    background, report = paired_background(native, example)
+    background, report = paired_background(native, example, workers=workers)
     pe = solver.model.PE
     encode, decode = interfaces(pe, Grid(options.rate))
     evolve = solve(np.asarray(pe.k_axis_perturbations), len(example), options)
-    projection = solver.projection
-    sky = projector(solver.model.SS, True, projection.radial, projection.support)
-    return chunks(background, encode, evolve, decode, sky, solver.samples), report
+    table, angular, projection = full_inputs(solver, variant)
+    sky = moving_projector(
+        solver.model.SS, True, radial=projection.radial, factored=variant != "native"
+    )
+    context = jax.block_until_ready((table, angular))
+    return (
+        chunks(background, encode, evolve, decode, sky, solver.samples),
+        report,
+        context,
+        projection,
+    )

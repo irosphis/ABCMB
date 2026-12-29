@@ -39,6 +39,26 @@ At eight chains one callback returns 64,828,096 bytes. Three drifts
 require 194,484,288 bytes of returned data per round and 24 fresh
 physical solves. The sizes omit launch overhead and the small inputs.
 
+## Full-precision execution choices
+
+The direct and split drivers now use the same [geometry builder](stream.py).
+With the direct driver, `--endpoint-sky linear` factors the [source and
+spline operators](../projection/CHANNELS.md). The optional `paired` choice
+also replaces the tail evaluations with the [adjacent-order table](../projection/DEBYE.md).
+Each applies throughout the pilot, trajectory, acceptance calculation
+and reverse run. Both keep the moving grid, original wave range, all
+angles in FP64 and the original six spectral columns. The paired table
+adds a small approximation to the Debye expression. The reference
+choice remains `native`. The shared, rescaled quadrature and the
+reduced-angle proposal have no role in this direct driver.
+
+Two independent switches control host work. `--host-workers 2` schedules
+two independent HyRex pairs concurrently. `--atomic-rates` enables
+[direct cell lookup](../atomic_rates.py) for the pinned uniform HyRex
+rate tables. Neither option reuses a thermal history from an earlier
+position. The callback size stays unchanged. The saved run summary and
+performance report record these choices.
+
 ## Fixed metric before sampling
 
 Use the [384-row fixture](ENSEMBLE.md) from a separate realization.

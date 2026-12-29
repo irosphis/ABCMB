@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import pipeline
-from .stream import paired_background
+from .stream import full_inputs, moving_projector, paired_background
 
 
 def checked(history, stats, project, args, samples):
@@ -23,11 +23,7 @@ def checked(history, stats, project, args, samples):
 
 def moving(ss, decode, dual, *, factored=False, radial=None):
     """Keep the moving native grid and the complete FP64 endpoint."""
-    from projection import channels, lens_map
-    from projection.radial import projector
-
-    kwargs = dict(source=channels.source(ss), lensing=lens_map.from_nodes) if factored else {}
-    call = projector(ss, dual, radial, "full", **kwargs)
+    call = moving_projector(ss, dual, radial=radial, factored=factored)
 
     def project(table, z, dz, dp, pt, dpt, angular, _):
         return call(table, z, dz, dp, pt, dpt, angular)
@@ -37,24 +33,11 @@ def moving(ss, decode, dual, *, factored=False, radial=None):
 
 def endpoint_sky(solver, decode, variant):
     """Choose one moving FP64 projection once, for every accepted or proposed state."""
-    from projection import debye_pair, lens_map
-    from projection.options import Projection
-
-    if variant not in ("native", "linear", "paired") or solver.projection != Projection():
-        raise ValueError("Require an unmodified full-angle FP64 geometry")
-    ss = solver.model.SS
-    table = solver.table
-    angular = solver.angular
-    use_panels = variant != "native"
-    if use_panels:
-        angular = (angular, lens_map.build(ss))
-    radial = None
-    if variant == "paired":
-        coefficients = jax.device_put(debye_pair.coefficients(table[0]), solver.gpu)
-        table = (*table, coefficients)
-        radial = "paired64"
-    sky = moving(ss, decode, False, factored=use_panels, radial=radial)
-    return sky, (table, angular, ()), Projection(radial=radial)
+    table, angular, projection = full_inputs(solver, variant)
+    sky = moving(
+        solver.model.SS, decode, False, factored=variant != "native", radial=projection.radial
+    )
+    return sky, (table, angular, ()), projection
 
 
 def build(solver, example, args, log, *, projection_force=None):

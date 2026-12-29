@@ -170,6 +170,9 @@ def run(args):
     r.update(
         kernel=describe(),
         ode_precision=args.ode_precision,
+        endpoint_sky=args.endpoint_sky,
+        host_workers=args.host_workers,
+        atomic_rates=args.atomic_rates,
         diagnostic_precision=args.ode_precision != "double",
         options=asdict(opts),
         pilot=info,
@@ -196,15 +199,18 @@ def run(args):
     if r["kernel"]["max_step"] != 0.03:
         raise ValueError("Expected the isolated 0.03 ceiling")
     snapshot(out, r)
-    solver, r["model_s"] = measured(Endpoint, rows[:2, :6])
-    r["projection"] = solver.projection.options()
+    solver, r["model_s"] = measured(
+        lambda x: Endpoint(x, atomic_rates=args.atomic_rates), rows[:2, :6]
+    )
     begin_host = time.perf_counter()
-    joint, r["host"] = build(solver, rows[:, :6], opts)
+    joint, r["host"], context, projection = build(
+        solver, rows[:, :6], opts, workers=args.host_workers, variant=args.endpoint_sky
+    )
+    r["projection"] = projection.options()
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
         background_bytes_per_round=r["host"]["bytes"] * args.steps,
     )
-    context = (solver.table, solver.angular)
     snapshot(out, r)
     print("Model and host prepared", r["model_s"], r["host_setup_s"], r["host"], flush=True)
     (c, jac), r["initial_joint"] = timed(jax.jit(joint), (rows[:, :6], *context), 0)
@@ -256,6 +262,14 @@ if __name__ == "__main__":
         help="Precision for both trajectory and endpoint. Nondefault options are diagnostic targets.",
     )
     p.add_argument("--wave-tiles", type=int, default=1)
+    p.add_argument("--host-workers", type=int, choices=(1, 2, 4), default=1)
+    p.add_argument("--atomic-rates", action="store_true")
+    p.add_argument(
+        "--endpoint-sky",
+        choices=("native", "linear", "paired"),
+        default="native",
+        help="The same full-angle FP64 moving projection at every drift, including the endpoint.",
+    )
     p.add_argument("--steps", type=int, default=3)
     p.add_argument("--dt", type=float, default=0.32)
     p.add_argument("--block", type=int, default=8)
