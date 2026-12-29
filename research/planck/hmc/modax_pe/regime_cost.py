@@ -40,6 +40,11 @@ def dynamics_options(config):
 
 def order(i, labels):
     """Rotate the first launch, then reverse the second half of a six-batch comparison."""
+    if len(labels) == 4:
+        # Each pair of arms appears in each order on three matched batches.
+        starts = ((0, 1, 2, 3), (1, 3, 0, 2), (2, 1, 3, 0))
+        order4 = tuple(labels[j] for j in starts[(i // 2) % 3])
+        return order4 if i % 2 == 0 else order4[::-1]
     if len(labels) == 2:
         return labels if i % 2 == 0 else labels[::-1]
     if len(labels) != 3:
@@ -80,6 +85,11 @@ def profile(
             if config.stage_loop:
                 raise ValueError("Expected the unrolled primary control")
             choices["rolled"] = replace(config, stage_loop=True, fused=False)
+            if log["kernel"].get("coupling") == "early_channels":
+                if not config.early_system or config.max_directions_per_thread != 1:
+                    raise ValueError("Use the one-direction early system to profile the coupling")
+                choices["coupled"] = choices["rolled"]
+                choices["rolled"] = replace(choices["coupled"], nested_control=True)
         tag = section = "jacobians"
     if len(x) < 6 or len(x[0]) != 8 or config.wave_tiles != 1:
         raise ValueError("Profile full eight-row batches")

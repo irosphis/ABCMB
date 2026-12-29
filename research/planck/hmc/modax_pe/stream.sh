@@ -12,7 +12,10 @@ if [[ ${1:-} == --affine ]]; then
     kernel_flags+=(--affine)
     shift
 fi
-if [[ ${1:-} == --rolled ]]; then
+if [[ ${1:-} == --coupled ]]; then
+    kernel_flags+=(--coupled)
+    shift
+elif [[ ${1:-} == --rolled ]]; then
     kernel_flags+=(--rolled)
     shift
 fi

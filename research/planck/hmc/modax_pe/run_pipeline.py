@@ -69,6 +69,7 @@ def run(args):
     k = np.asarray(pe.k_axis_perturbations)
     opts = replace(
         settings("reduced", precision=args.precision),
+        early_system=log["kernel"].get("coupling") == "early_channels",
         scan_phases=True,
         split_quotients=args.precision == "single",
         max_directions_per_thread=1,

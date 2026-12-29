@@ -48,8 +48,9 @@ kernel_flags=()
 case "${18:-}" in
     affine) kernel_flags+=(--affine) ;;
     rolled) kernel_flags+=(--affine --rolled) ;;
+    coupled) kernel_flags+=(--affine --coupled); budget=$((budget + 3600)) ;;
     ""|off) ;;
-    *) echo "Expected affine, rolled or off"; exit 2 ;;
+    *) echo "Expected affine, rolled, coupled or off"; exit 2 ;;
 esac
 python -m modax_pe.step_limit "$root/scratch/pipeline-src" --step 0.03 "${kernel_flags[@]}"
 failed=0

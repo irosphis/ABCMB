@@ -90,7 +90,15 @@ def regime_summary(trace, *, dynamics=False, affine=False):
             raise ValueError("Expected identical settings apart from the Jacobian")
         if "rolled" in trace["settings"]:
             keys += ("rolled",)
-            if right["stage_loop"] or trace["settings"]["rolled"] != {
+            loop = dict(trace["settings"]["rolled"])
+            if "coupled" in trace["settings"]:
+                keys += ("coupled",)
+                if not loop["early_system"] or not loop["nested_control"]:
+                    raise ValueError("Missing the nested response control")
+                loop["nested_control"] = False
+                if trace["settings"]["coupled"] != loop:
+                    raise ValueError("Expected matching stage loops")
+            if right["stage_loop"] or loop != {
                 **trace["settings"]["direct"],
                 "stage_loop": True,
                 "fused": False,

@@ -21,7 +21,13 @@ def test_balanced_schedule():
 
 @pytest.mark.parametrize(
     "dynamics,affine,rolled",
-    [(False, False, False), (True, False, False), (False, True, False), (False, True, True)],
+    [
+        (False, False, False),
+        (True, False, False),
+        (False, True, False),
+        (False, True, True),
+        (False, True, "coupled"),
+    ],
 )
 def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
     pytest.importorskip("modax")
@@ -30,10 +36,15 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
     opts = evolution.Options(drop_frozen=True, compact=True, max_directions_per_thread=1)
     from dataclasses import replace
 
+    if rolled == "coupled":
+        opts = replace(opts, early_system=True)
     if affine:
         choices = dict(coloured=replace(opts, colour_control=True), direct=opts)
         if rolled:
             choices["rolled"] = replace(opts, stage_loop=True, fused=False)
+            if rolled == "coupled":
+                choices["coupled"] = choices["rolled"]
+                choices["rolled"] = replace(choices["rolled"], nested_control=True)
     elif dynamics:
         opts = replace(opts, split_quotients=True)
         choices = regime_cost.dynamics_options(opts)
@@ -47,7 +58,7 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
     if not affine:
         assert choices["early"].early_system
     calls = []
-    t = (3.0, 2.0, 2.5)
+    t = (3.0, 2.0, 2.5, 1.5)
 
     def solve(k, batch, config):
         i = list(choices.values()).index(config)
@@ -73,6 +84,8 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
         return mock(index), dict(evolution_s=t[index], peak_bytes=2**20)
 
     log = dict(scales=[1.0] * 27, kernel={"stages": "rolled"} if rolled else {})
+    if rolled == "coupled":
+        log["kernel"]["coupling"] = "early_channels"
     regime_cost.profile(
         tmp_path,
         log,
@@ -91,7 +104,7 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
     if affine:
         trace = log["jacobians"]
         if rolled:
-            assert len(calls) == 21
+            assert len(calls) == 7 * len(choices)
         else:
             assert calls == [0, 1] + [0, 1, 1, 0] * 3
         assert len(list(tmp_path.glob("*.npz"))) == 6 * len(choices)
@@ -99,6 +112,13 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
         assert result["direct"]["paired_median_speedup"] == 1.5
         if rolled:
             assert result["rolled"]["paired_median_speedup"] == 1.2
+            if rolled == "coupled":
+                assert result["coupled"]["paired_median_speedup"] == 2.0
+                permutations = [regime_cost.order(i, tuple(choices)) for i in range(6)]
+                for a in choices:
+                    for b in choices:
+                        if a != b:
+                            assert sum(p.index(a) < p.index(b) for p in permutations) == 3
         trace["settings"]["direct"]["tighten"] = 0.1
         with pytest.raises(ValueError, match="identical"):
             regime_summary(trace, affine=True)

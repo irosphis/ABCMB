@@ -163,6 +163,7 @@ def run(args):
     rolled = kernel_info.get("stages") == "rolled"
     opts = replace(
         settings("reduced", precision=precision),
+        early_system=kernel_info.get("coupling") == "early_channels",
         stage_loop=rolled,
         fused=not rolled,
         lu="fp32" if args.ode_precision != "double" else "fp64",

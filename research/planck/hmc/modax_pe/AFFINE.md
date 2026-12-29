@@ -1,6 +1,6 @@
 # A sparse state matrix and one shared Rodas5P stage body
 
-[Coefficient generator](affine.py) · [Stage loop](rolled.py) ·
+[Reuse the early matrix response](COUPLING.md) · [Coefficient generator](affine.py) · [Stage loop](rolled.py) ·
 [Isolated build](step_limit.py) · [Numeric record](matrix-host.json) ·
 [GPU study driver](run_pipeline.py)
 

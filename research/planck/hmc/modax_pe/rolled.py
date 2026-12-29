@@ -3,7 +3,7 @@
 import numpy as np
 
 
-def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_row):
+def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_row, shared=None):
     """Read the original triangular arrays. Each stage solves one system per column.
 
     k_stages[s] is the increment, not its derivative with respect to time.
@@ -29,6 +29,20 @@ def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_r
         c[s, :s] = row
     d = np.asarray(d_row, dtype=_precision.REAL_NP)
 
+    if shared is not None:
+        from .coupling import CHANNELS, bind
+
+        prepare, stage_solve = bind(*shared, lu_dtype)
+        width = CHANNELS
+    else:
+        width = 1
+
+        @cuda.jit(device=True)
+        def prepare(du, y, t, p, pbuf, hseed, zero):
+            pass
+
+    reuse = shared is not None
+
     @cuda.jit(device=True)
     def one(
         u, lu, ipiv, rhs_buf, k_stages, work, dT, y, p_local, t, dt_use, inv_dt, pbuf, hseed, zero
@@ -37,6 +51,9 @@ def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_r
         C = cuda.const.array_like(c)
         D = cuda.const.array_like(d)
         T = cuda.const.array_like(stage_time)
+        if reuse:
+            du = cuda.local.array(width, _precision.REAL_T)
+            prepare(du, y, t, p_local, pbuf, hseed, zero)
         for s in range(8):
             if s == 0:
                 for j in range(size):
@@ -63,6 +80,9 @@ def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_r
                 work[j] = w
             for j in range(n):
                 rhs_buf[j] = lu_dtype(work[j])
-            stage_solve(lu, ipiv, rhs_buf, k_stages, s, work, y, p_local, t, pbuf, hseed, zero)
+            if reuse:
+                stage_solve(lu, ipiv, rhs_buf, k_stages, s, work, y, p_local, t, pbuf, hseed, du)
+            else:
+                stage_solve(lu, ipiv, rhs_buf, k_stages, s, work, y, p_local, t, pbuf, hseed, zero)
 
     return one

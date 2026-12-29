@@ -58,13 +58,19 @@ def compile_interval(mode):
     info = describe()
     direct = info.get("jacobian") == "abcmb_affine"
     rolled = info.get("stages") == "rolled"
-    if info["max_step"] != 0.03 or (mode != "coloured") != direct or (mode == "rolled") != rolled:
+    coupled = info.get("coupling") == "early_channels"
+    if (
+        info["max_step"] != 0.03
+        or (mode != "coloured") != direct
+        or (mode in ("rolled", "coupled")) != rolled
+        or (mode == "coupled") != coupled
+    ):
         raise ValueError("Use the appropriate isolated step_limit build")
     modax.set_precision("single")
     from .reader import _specialization
     from .frozen import layout
 
-    loop = mode in ("selector", "rolled")
+    loop = mode in ("selector", "rolled", "coupled")
     # Compile for a specific architecture without probing an installed board.
     with (
         patch.object(tools, "_cached_cc", (7, 5)),
@@ -82,7 +88,7 @@ def compile_interval(mode):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=("coloured", "direct", "selector", "rolled"))
+    p.add_argument("mode", choices=("coloured", "direct", "selector", "rolled", "coupled"))
     p.add_argument("output", type=Path)
     args = p.parse_args()
     data = compile_interval(args.mode)

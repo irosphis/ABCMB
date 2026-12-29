@@ -60,6 +60,12 @@ def build(solver, example, args, log, *, projection_force=None):
 
     if solver.projection != Projection() or solver.evolution.pcr_precision != "fp64":
         raise ValueError("Require the full FP64 acceptance calculation")
+    if log["kernel"].get("coupling") == "early_channels" and (
+        args.force_time != "log" or args.sensitivity_budget
+    ):
+        raise ValueError(
+            "The compact response requires one direction per thread in log scale factor"
+        )
     if projection_force is not None and args.projection != "shared":
         raise ValueError("The optical adjoint requires the shared projection")
     projected = None
@@ -95,7 +101,7 @@ def build(solver, example, args, log, *, projection_force=None):
         fused=log["kernel"].get("stages") != "rolled",
         scan_phases=True,
         max_directions_per_thread=None if args.sensitivity_budget else 1,
-        early_system=args.early_system,
+        early_system=args.early_system or log["kernel"].get("coupling") == "early_channels",
         time_axis=args.force_time,
         quiet_prefix=(120, 120, 55, 0) if args.quiet_tau else (),
         sensitivity_budget=args.sensitivity_budget,

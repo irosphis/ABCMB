@@ -31,6 +31,12 @@ ROLLED = """    if LOOP and ns > 0 and not plan.n2 and hasattr(plan.system.rhs, 
         )
 
 """
+COUPLED = ROLLED.replace(
+    "        loop_stages = build_rolled(",
+    "        from modax_pe.coupling import eligible\n"
+    "        shared = (plan, seed, solve_local) if eligible(plan) else None\n"
+    "        loop_stages = build_rolled(",
+).replace("a_rows, c_rows, d_row", "a_rows, c_rows, d_row, shared")
 
 
 def source():
@@ -41,6 +47,9 @@ def describe():
     code = source().read_bytes()
     digest = sha256(code).hexdigest()
     tag = {}
+    if code.count((COUPLED + STEP).encode()) == 1:
+        code = code.replace((COUPLED + STEP).encode(), (ROLLED + STEP).encode())
+        tag["coupling"] = "early_channels"
     if code.count((ROLLED + STEP).encode()) == 1:
         code = code.replace((ROLLED + STEP).encode(), STEP.encode())
         tag["stages"] = "rolled"
@@ -58,7 +67,7 @@ def describe():
     return {"source_sha256": digest, "max_step": None}
 
 
-def build(destination, step, *, affine=False, rolled=False):
+def build(destination, step, *, affine=False, rolled=False, coupled=False):
     current = source()
     body = current.read_text()
     if describe()["max_step"] is not None or body.count(LINE) != 1:
@@ -72,10 +81,10 @@ def build(destination, step, *, affine=False, rolled=False):
         if changed.count(JAC) != 1:
             raise ValueError("Missing modax sparse Jacobian builder")
         changed = changed.replace(JAC, DIRECT)
-    if rolled:
+    if rolled or coupled:
         if changed.count(STEP) != 1:
             raise ValueError("Missing modax Rodas5P step")
-        changed = changed.replace(STEP, ROLLED + STEP)
+        changed = changed.replace(STEP, (COUPLED if coupled else ROLLED) + STEP)
     file = target / current.name
     file.write_text(changed)
     print(file, sha256(file.read_bytes()).hexdigest())
@@ -87,5 +96,10 @@ if __name__ == "__main__":
     p.add_argument("--step", type=float, default=0.03)
     p.add_argument("--affine", action="store_true", help="Generate the ABCMB sparse state matrix")
     p.add_argument("--rolled", action="store_true", help="Share the solve in buffered stage loops")
+    p.add_argument(
+        "--coupled",
+        action="store_true",
+        help="Reuse early matrix derivatives in the shared stage loop",
+    )
     args = p.parse_args()
-    build(args.destination, args.step, affine=args.affine, rolled=args.rolled)
+    build(args.destination, args.step, affine=args.affine, rolled=args.rolled, coupled=args.coupled)
