@@ -145,6 +145,8 @@ def analyze(base, out, controls):
         per_round_s=checked["per_round_s"],
         chains=s["chains"],
         physical_gradients_per_proposal=s["steps"],
+        score_kicks_per_proposal=s["steps"] * s.get("inner_steps", 1),
+        inner_steps=s.get("inner_steps", 1),
         conditional_foreground=checked.get("foreground"),
         foreground_candidates=s.get("foreground", 0),
         retained_columns=s.get("retained_columns", False),

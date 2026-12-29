@@ -6,6 +6,8 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+[Multiple time scales](TIMESCALE.md) reuse one physical spectrum and
+its six sensitivity columns during several nuisance updates.
 [Physical FP64 endpoints](ENDPOINTS.md) combine the value-only
 modax solver with a packed layout for the moving radial functions.
 [The physical T4 batch](PHYSICAL-T4.md) costs 0.429 s for eight

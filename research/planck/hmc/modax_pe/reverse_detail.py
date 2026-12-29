@@ -27,11 +27,14 @@ def diagnose(folder):
     # This algebraic replay holds the recorded force values fixed. It
     # isolates rotation and shear rounding without rerunning the physics.
     z, p = f["position"][:, -1], -f["p1"]
-    dt, n = meta["dt"], meta["steps"]
-    co, si = np.cos(dt / 2), np.sin(dt / 2)
+    count = meta.get("inner_steps", 1)
+    dt, n = meta["dt"] / count, meta["steps"] * count
 
-    def rotate(q, v):
-        return origin + co * (q - origin) + si * v, co * v - si * (q - origin)
+    def rotate(q, v, boundary):
+        angle = np.where(np.arange(q.shape[-1]) < 6, meta["dt"] / 2 if boundary else 0.0, dt / 2)
+        co, si = np.cos(angle), np.sin(angle)
+        a = origin + co * (q - origin) + si * v
+        return np.where(angle != 0, a, q), co * v - si * (q - origin)
 
     def cell_mismatch(a, c):
         return int(np.any(np.rint(a * 2**24) != np.rint(c * 2**24), axis=-1).sum())
@@ -47,7 +50,7 @@ def diagnose(folder):
         gf = np.max(np.abs(g - b["force"][:, r]), axis=-1)
         phys = np.abs(f["trial"][:, j, :, :6] - b["trial"][:, r, :, :6])
         low = f["parts"][:, j, :, 2] - b["parts"][:, r, :, 2]
-        z, p = rotate(z, p)
+        z, p = rotate(z, p, r % count == 0)
         different = gf > 1e-10
         rows.append(
             dict(
@@ -64,7 +67,7 @@ def diagnose(folder):
                 fixed_force_replay_grid_disagreements=cell_mismatch(z, left),
             )
         )
-        z, p = rotate(z, p + dt * (g + z - origin))
+        z, p = rotate(z, p + dt * (g + z - origin), (r + 1) % count == 0)
     delta = np.max(abs(b["position"][:, -1] - entry), axis=-1)
     return dict(
         paths=int(delta.size),

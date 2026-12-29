@@ -21,6 +21,7 @@ def interleave(
     adjoint=False,
     join_values=False,
     grid_kicks=False,
+    inner_steps=1,
 ):
     """Step one group at a time, filling the host queue once per orbit.
 
@@ -32,6 +33,10 @@ def interleave(
         raise ValueError("Need at least two equal independent groups of complete pairs")
     if join_values and (groups < 4 or groups % 2):
         raise ValueError("Need at least four equal groups to overlap a double-width endpoint")
+    if inner_steps < 1 or (inner_steps > 1 and (not join_values or adjoint)):
+        raise ValueError("Inner steps require joined endpoints and explicit physical columns")
+    if inner_steps > 1:
+        from .timescale import half_angles, inner_orbit, regroup
     rows = len(shift) // groups
     shape = (groups, rows, shift.shape[1])
     origins, offsets = center.reshape(shape), shift.reshape(shape)
@@ -42,7 +47,7 @@ def interleave(
             raise ValueError("Invalid grouped orbit")
         first_value = groups * steps
         count = first_value if join_values else first_value + groups
-        half = 0.5 * dt
+        half = 0.5 * dt if inner_steps == 1 else half_angles(dt, inner_steps, shift.shape[-1])
         z, p = rotate(initial.position, initial.momentum, center, half)
         first_probe = probe(z) if grid_kicks else z
         x = decode(first_probe @ root.T + shift)[0]
@@ -77,15 +82,41 @@ def interleave(
                 c = value(trial[:, :6], target_inputs, queue=queue)
                 return c, score(trial, c), jnp.zeros_like(trial)
 
-            c, parts, gradient = kick() if join_values else jax.lax.cond(at_end, endpoint, kick)
-            location = jnp.where(at_end, u, probe(u)) if grid_kicks else u
-            _, ld, backward = physical_pullback(location, root, lambda a: decode(a + offset))
-            g = jnp.where(at_end, jnp.zeros_like(u), backward(gradient))
-            record = {"position": u, "force": g, "parts": parts, "ld": ld, "trial": trial, "c": c}
+            if inner_steps > 1:
+                c, jac = joint(trial[:, :6], force_inputs, queue=queue)
+                pair, record = inner_orbit(
+                    u,
+                    w,
+                    trial,
+                    origin,
+                    offset,
+                    root,
+                    dt,
+                    inner_steps,
+                    c,
+                    jac,
+                    decode,
+                    proposal,
+                    grid_kicks=grid_kicks,
+                )
+                moved = rotate(*pair, origin, half)
+            else:
+                c, parts, gradient = kick() if join_values else jax.lax.cond(at_end, endpoint, kick)
+                location = jnp.where(at_end, u, probe(u)) if grid_kicks else u
+                _, ld, backward = physical_pullback(location, root, lambda a: decode(a + offset))
+                g = jnp.where(at_end, jnp.zeros_like(u), backward(gradient))
+                record = {
+                    "position": u,
+                    "force": g,
+                    "parts": parts,
+                    "ld": ld,
+                    "trial": trial,
+                    "c": c,
+                }
 
-            # Keep the two original half rotations around each kick.
-            # The final rotation stops at the physical MH endpoint.
-            moved = rotate(u, w + dt * (g + (u - origin)), origin, half)
+                # Keep the two original half rotations around each kick.
+                # The final rotation stops at the physical MH endpoint.
+                moved = rotate(u, w + dt * (g + (u - origin)), origin, half)
             further = rotate(*moved, origin, half)
             again = index + groups < first_value
             nq, nv = jax.tree.map(lambda a, b: jnp.where(again, a, b), further, moved)
@@ -102,6 +133,8 @@ def interleave(
             ), record
 
         (q, momentum, physical, receipt), path = jax.lax.scan(advance, carry, jnp.arange(count))
+        if inner_steps > 1:
+            path = jax.tree.map(lambda a: regroup(a, steps, groups, inner_steps), path)
         if join_values:
             # The value-only solve carries no parameter directions. Merge
             # groups only after their last kick, preserving pair ordering.
@@ -135,7 +168,9 @@ def interleave(
 
             path = jax.tree.map(append, path, end)
 
-        trace = jax.tree.map(lambda t: t.reshape(steps + 1, len(shift), *t.shape[2:]), path)
+        trace = jax.tree.map(
+            lambda t: t.reshape(steps * inner_steps + 1, len(shift), *t.shape[2:]), path
+        )
         last = jax.tree.map(lambda t: t[-1], trace)
         state = IntegratorState(
             last["position"],

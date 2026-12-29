@@ -130,6 +130,7 @@ def launch(
             adjoint=reference_force is not None,
             join_values=args.join_values,
             grid_kicks=args.grid_kicks,
+            inner_steps=args.inner_steps,
         )
     kernel = block(None, steps=args.steps, count=args.block, orbit=orbit, after=after)
     advance(args, report, state, (root, *arrays), kernel, device, physical, compile_call)
@@ -197,6 +198,7 @@ def _run(args, ahead, finish=None):
         scales=scale.tolist(),
         components=["Plik", "Commander", "SimAll", "prior"],
         steps=args.steps,
+        inner_steps=args.inner_steps,
         block=args.block,
         blocks=args.blocks,
         chains=args.chains,
@@ -264,11 +266,13 @@ def _run(args, ahead, finish=None):
         limit_curvature, shift, base, c, jac, decode, score
     )
     after = None
-    if args.foreground:
+    if args.foreground or args.inner_steps > 1:
         from foreground import triangular_root
-        from .conditional_step import build as conditional
 
         root = np.asarray(triangular_root(root))
+    if args.foreground:
+        from .conditional_step import build as conditional
+
         after, columns = conditional(
             args.data, names, center, spec, score, args.foreground, args.seed, shift, encode, decode
         )
@@ -478,6 +482,12 @@ if __name__ == "__main__":
         default=2,
         help="Physical kicks before the value-only endpoint",
     )
+    p.add_argument(
+        "--inner-steps",
+        type=int,
+        default=1,
+        help="Nuisance substeps per slow drift, sharing one physical sky and six derivatives",
+    )
     p.add_argument("--dt", type=float, default=0.58)
     p.add_argument("--block", type=int, default=8)
     p.add_argument("--blocks", type=int, default=4)
@@ -495,6 +505,10 @@ if __name__ == "__main__":
         or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0
     ):
         p.error("Require positive finite step and counts")
+    if args.inner_steps < 1 or (
+        args.inner_steps > 1 and (not args.join_values or args.adjoint_sky or args.group_pullback)
+    ):
+        p.error("Use positive inner steps, joined endpoints and explicit columns for subcycling")
     if args.force_cells and not args.late_tau:
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:

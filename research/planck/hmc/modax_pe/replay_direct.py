@@ -12,7 +12,18 @@ from dynamics import amplitude_coordinates, coordinates, refresh
 from reference.cost import telemetry
 
 
-def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False, kick_scale=None):
+def trace(
+    initial,
+    blocks,
+    dt,
+    seed,
+    physical,
+    *,
+    origin=None,
+    foreground=False,
+    kick_scale=None,
+    inner_steps=1,
+):
     """Use only stored forces and components, without rerunning the solver."""
     q = initial["z"]
     force = initial["force"]
@@ -29,6 +40,8 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False,
     decisions = jax.jit(jax.vmap(jax.random.bernoulli))
     if kick_scale is not None and (origin is None or kick_scale != 2**24):
         raise ValueError("Unexpected interior probe grid")
+    if inner_steps < 1 or (inner_steps != 1 and origin is None):
+        raise ValueError("Nested steps require a split trajectory")
     conditional = None
     if foreground:
         from .conditional_replay import validator
@@ -51,6 +64,12 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False,
             check("momentum", record["p0"][i], p)
             y, g = q, force
             length = record["position"].shape[1]
+            if inner_steps > 1:
+                if (length - 1) % inner_steps:
+                    raise ValueError("Partial inner step sequence")
+                for key_name in ("trial", "position"):
+                    fixed = record[key_name][i, :-1, :, :6].reshape(-1, inner_steps, len(q), 6)
+                    np.testing.assert_array_equal(fixed, np.broadcast_to(fixed[:, :1], fixed.shape))
             for step in range(length):
                 if origin is None:
                     p = p + 0.5 * dt * g
@@ -58,6 +77,9 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False,
                 else:
                     # Replay adjacent half rotations as one full angle in NumPy.
                     angle = 0.5 * dt if step in (0, length - 1) else dt
+                    if inner_steps > 1:
+                        slow = angle if step % inner_steps == 0 else 0.0
+                        angle = np.where(np.arange(y.shape[-1]) < 6, slow, angle / inner_steps)
                     c, s = np.cos(angle), np.sin(angle)
                     u = y - origin
                     y, p = origin + c * u + s * p, c * p - s * u
@@ -76,7 +98,7 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False,
                 if origin is None:
                     p = p + 0.5 * dt * g
                 elif step < length - 1:
-                    p = p + dt * (g + y - origin)
+                    p = p + (dt / inner_steps) * (g + y - origin)
                 else:
                     np.testing.assert_array_equal(g, np.zeros_like(g))
             check("kick", record["p1"][i], p)
@@ -188,7 +210,8 @@ def audit(folder, samples):
                 data = dict(f)
                 if data["z"].shape != (report["block"], report["chains"], len(names)):
                     raise ValueError("Unexpected scan length")
-                calls = report["steps"] + int(origin is not None)
+                m = report.get("inner_steps", 1)
+                calls = report["steps"] * m + int(origin is not None)
                 shape = (report["block"], calls, report["chains"], 4, 2509)
                 if (
                     data["position"].shape[1] != calls
@@ -200,6 +223,11 @@ def audit(folder, samples):
                         expected = (calls + int(foreground), *shape[2:])
                         if sky["c"].shape != expected or not np.isfinite(sky["c"]).all():
                             raise ValueError("Missing first-orbit spectra")
+                        if m > 1:
+                            fields = sky["c"][: calls - 1].reshape(report["steps"], m, *shape[2:])
+                            np.testing.assert_array_equal(
+                                fields, np.broadcast_to(fields[:, :1], fields.shape)
+                            )
                         for k in ("trial", "parts"):
                             np.testing.assert_array_equal(sky[k][:calls], data[k][0])
                         if foreground:
@@ -222,6 +250,7 @@ def audit(folder, samples):
             origin=origin,
             foreground=foreground,
             kick_scale=report.get("kick_scale"),
+            inner_steps=report.get("inner_steps", 1),
         )
     with (
         np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,
@@ -259,7 +288,7 @@ def audit(folder, samples):
         block_transitions=report["block"],
         chains=report["chains"],
         per_round_s=float(np.median(t[1:]) / report["block"]) if len(t) > 1 else None,
-        batch_drifts=report["completed"] * report["steps"],
+        batch_drifts=report["completed"] * report["steps"] * report.get("inner_steps", 1),
         jax_peak_so_far_MiB=(
             max(a["peak_bytes"] for a in clocks) / 2**20
             if all(a["peak_bytes"] is not None for a in clocks)
