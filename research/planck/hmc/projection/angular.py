@@ -98,9 +98,77 @@ def geometry(ss, block=64, *, fraction=None, precision="float64"):
     return geom
 
 
-def correlate(geom, unlensed, pp, nout):
+def _correlations(powers, sigma, g, fixed, *, correction, panel=False):
+    d, L = fixed
+    d00, d11, d1m1, d22, d2m2, d20, d31, d3m1, d3m3, d40, d4m2, d4m4 = d
+    tt, te, ee = powers
+    # Every X in the native equation contains exp(-L*sigma/4).
+    # Pull two such factors out of each term and keep the offsets.
+    if correction:
+        # expm1 avoids subtracting two large nearly equal correlations at low ell.
+        change = jnp.expm1(-0.5*L*sigma)
+        atten = 1.+change
+    else:
+        atten = jnp.exp(-0.5*L*sigma)
+    x0p = -0.25*L
+    x22 = 0.25*jnp.sqrt(L*(L-2.))*jnp.exp(0.5*sigma)
+    x02 = jnp.exp(sigma)
+    x02p = -0.25*(L-4.)*x02
+    x12 = -0.5*jnp.sqrt(L-2.)*jnp.exp((2./3.)*sigma)
+    x13 = -0.5*jnp.sqrt(L-6.)*jnp.exp((5./3.)*sigma)
+    x24 = 0.25*jnp.sqrt((L-12.)*(L-6.))*jnp.exp(2.5*sigma)
+
+    def sum_terms(power, dmn, leading, first, second):
+        if panel:
+            # All directional spectra use the same angular kernels.
+            terms = (leading*dmn+atten*(first+second) if correction
+                     else atten*(leading*dmn+first+second))
+            return jnp.dot(power[:, 0], terms, precision="highest")
+        if correction:
+            return jnp.sum(power*(leading*dmn+atten*(first+second)), axis=0)
+        return jnp.sum(power*atten*(leading*dmn+first+second), axis=0)
+
+    t, p, x = 1., x02*x02, x02
+    if correction:
+        t = change
+        p = change+atten*jnp.expm1(2.*sigma)
+        x = change+atten*jnp.expm1(sigma)
+    xi = sum_terms(tt, d00, t, 0.5*L*g*d1m1, g*g*(x0p*x0p*d00+x22*x22*d2m2))
+    plus = sum_terms(ee, d22, p, 2.*g*x13*x12*d31, g*g*(x02p*x02p*d22+x24*x22*d40))
+    minus = sum_terms(ee, d2m2, p, g*(x12*x12*d1m1+x13*x13*d3m3),
+                      0.5*g*g*(2.*x02p*x02p*d2m2+x22*x22*d00+x24*x24*d4m4))
+    cross = sum_terms(te, d20, x, g*2.*x0p/jnp.sqrt(L)*(x12*d11+x13*d3m1),
+                      0.5*g*g*((2.*x02p*x0p+x22*x22)*d20+x22*x24*d4m2))
+    return xi, plus, minus, cross
+
+
+def _response(correlations, powers, variance, shear, geometry):
+    """Different angles do not mix until the final Wigner transform.
+
+    The input powers enter linearly. For each output angle only two
+    scalar derivatives of the nonlinear kernels are needed, regardless
+    of how many physical columns surround this function.
+    """
+    @jax.custom_jvp
+    def evaluate(p, s, g, fixed):
+        return correlations(p, s, g, fixed)
+
+    @evaluate.defjvp
+    def rule(primals, tangents):
+        p, s, g, fixed = primals
+        dp, ds, dg, _ = tangents
+        value, apply = jax.linearize(lambda a, b: correlations(p, a, b, fixed), s, g)
+        d_s = apply(jnp.ones_like(s), jnp.zeros_like(g))
+        d_g = apply(jnp.zeros_like(s), jnp.ones_like(g))
+        direct = correlations(dp, s, g, fixed, panel=True)
+        return value, jax.tree.map(lambda a, b, c: a+b*ds+c*dg, direct, d_s, d_g)
+
+    return evaluate(powers, variance, shear, jax.lax.stop_gradient(geometry))
+
+
+def correlate(geom, unlensed, pp, nout, *, response=False):
     """Unbatched ABCMB correlation functions, with a single exponential per (l, mu)."""
-    table, weights, reference = geom
+    table, weights, reference = jax.lax.stop_gradient(geom) if response else geom
     if unlensed.shape != (3, len(pp)) or len(pp) != table.shape[2] or not 0 < nout <= len(pp):
         raise ValueError("Invalid dimensions for lensed spectra")
     correction = isinstance(geom, CorrectionGeometry)
@@ -113,46 +181,22 @@ def correlate(geom, unlensed, pp, nout):
     tt, te, ee = (unlensed.astype(dtype)*factor)[:, :, None]
     L = L[:, None]
 
+    correlations = partial(_correlations, correction=correction)
+
     def angle(tile):
         d, w = tile
-        d00, d11, d1m1, d22, d2m2, d20, d31, d3m1, d3m3, d40, d4m2, d4m4 = d
+        d00, d11, d1m1, d22, d2m2, d20 = d[:6]
         if correction:
             sigma = jnp.dot(deflection, reference[:, None]-d11, precision="highest")
             g = jnp.dot(deflection, d1m1, precision="highest")
         else:
             sigma = c0 - deflection @ d11
             g = deflection @ d1m1
-        # Every X in the native equation contains exp(-L*sigma/4).
-        # Pull two such factors out of each term and keep the offsets.
-        if correction:
-            # expm1 avoids subtracting two large nearly equal correlations at low ell.
-            change = jnp.expm1(-0.5*L*sigma)
-            atten = 1.+change
-        else:
-            atten = jnp.exp(-0.5*L*sigma)
-        x0p = -0.25*L
-        x22 = 0.25*jnp.sqrt(L*(L-2.))*jnp.exp(0.5*sigma)
-        x02 = jnp.exp(sigma)
-        x02p = -0.25*(L-4.)*x02
-        x12 = -0.5*jnp.sqrt(L-2.)*jnp.exp((2./3.)*sigma)
-        x13 = -0.5*jnp.sqrt(L-6.)*jnp.exp((5./3.)*sigma)
-        x24 = 0.25*jnp.sqrt((L-12.)*(L-6.))*jnp.exp(2.5*sigma)
-        def sum_terms(power, dmn, leading, first, second):
-            if correction:
-                return jnp.sum(power*(leading*dmn+atten*(first+second)), axis=0)
-            return jnp.sum(power*atten*(leading*dmn+first+second), axis=0)
 
-        t, p, x = 1., x02*x02, x02
-        if correction:
-            t = change
-            p = change+atten*jnp.expm1(2.*sigma)
-            x = change+atten*jnp.expm1(sigma)
-        xi = sum_terms(tt, d00, t, 0.5*L*g*d1m1, g*g*(x0p*x0p*d00+x22*x22*d2m2))
-        plus = sum_terms(ee, d22, p, 2.*g*x13*x12*d31, g*g*(x02p*x02p*d22+x24*x22*d40))
-        minus = sum_terms(ee, d2m2, p, g*(x12*x12*d1m1+x13*x13*d3m3),
-                          0.5*g*g*(2.*x02p*x02p*d2m2+x22*x22*d00+x24*x24*d4m4))
-        cross = sum_terms(te, d20, x, g*2.*x0p/jnp.sqrt(L)*(x12*d11+x13*d3m1),
-                          0.5*g*g*((2.*x02p*x0p+x22*x22)*d20+x22*x24*d4m2))
+        if response:
+            xi, plus, minus, cross = _response(correlations, (tt, te, ee), sigma, g, (d, L))
+        else:
+            xi, plus, minus, cross = correlations((tt, te, ee), sigma, g, (d, L))
 
         def integrate(dmn, corr):
             if correction:
@@ -171,7 +215,7 @@ def correlate(geom, unlensed, pp, nout):
     return tt_out, te_out, ee_out, pp[:nout], (plus-minus)/2.
 
 
-def from_nodes(ss, geom, raw, table, bg, params):
+def from_nodes(ss, geom, raw, table, bg, params, *, response=False):
     """Use ABCMB's interpolation and physical lensing potential at fixed geometry."""
     from abcmb.utils import bessel
     from interpax import CubicSpline
@@ -179,7 +223,7 @@ def from_nodes(ss, geom, raw, table, bg, params):
     nodes = bessel.table_ells(ss.lensing_ells_indices)
     smooth = jax.vmap(lambda c: CubicSpline(nodes, c, check=False)(ss.lensing_ells))(raw)
     potential = ss.lensing_Cl(ss.lensing_ells, table, bg, params)
-    result = correlate(geom, smooth, potential, len(ss.ells))
+    result = correlate(geom, smooth, potential, len(ss.ells), response=response)
     return tuple(c[ss.ells - 2] for c in result)
 
 

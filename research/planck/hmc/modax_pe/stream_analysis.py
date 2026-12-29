@@ -121,6 +121,7 @@ def analyze(base, out, controls):
         endpoint_projection=s["projection"],
         host_workers=s.get("host_workers", 1),
         atomic_rates=s.get("atomic_rates", False),
+        angular_response=s.get("angular_response", False),
         scan_s=s["series"][-1]["end"] - s["series"][0]["start"],
         through_first_block_s=s["series"][0]["end"] - s["start"],
         setup_s=s["model_s"],

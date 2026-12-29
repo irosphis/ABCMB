@@ -1,6 +1,7 @@
 """Limit live optical workspaces while integrating several physical chains together."""
 
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import jax
 import jax.numpy as jnp
@@ -95,16 +96,20 @@ def full_inputs(solver, variant):
     return table, angular, solver.projection
 
 
-def moving_projector(ss, dual, *, radial=None, factored=False):
+def moving_projector(ss, dual, *, radial=None, factored=False, response=False):
     """Share the same panel algebra between direct gradients and split proposals."""
-    from projection import channels, lens_map
+    from projection import angular, channels, lens_map
     from projection.radial import projector
 
     kwargs = dict(source=channels.source(ss), lensing=lens_map.from_nodes) if factored else {}
+    if response:
+        if not dual:
+            raise ValueError("An angular response requires a differentiated projector")
+        kwargs["lensing"] = partial(kwargs.get("lensing", angular.from_nodes), response=True)
     return projector(ss, dual, radial, "full", **kwargs)
 
 
-def build(solver, example, options, *, workers=1, variant="native"):
+def build(solver, example, options, *, workers=1, variant="native", response=False):
     """A single physical discretization for the initial metric and every subsequent drift."""
     from boltzmann import stages
 
@@ -120,7 +125,11 @@ def build(solver, example, options, *, workers=1, variant="native"):
     evolve = solve(np.asarray(pe.k_axis_perturbations), len(example), options)
     table, angular, projection = full_inputs(solver, variant)
     sky = moving_projector(
-        solver.model.SS, True, radial=projection.radial, factored=variant != "native"
+        solver.model.SS,
+        True,
+        radial=projection.radial,
+        factored=variant != "native",
+        response=response,
     )
     context = jax.block_until_ready((table, angular))
     return (

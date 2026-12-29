@@ -83,9 +83,9 @@ class LinearLens:
         return jnp.where(query <= nodes[-1], jnp.abs(inside), tail).reshape(jnp.shape(k))
 
 
-def from_nodes(ss, context, raw, pt, bg, params):
+def from_nodes(ss, context, raw, pt, bg, params, *, response=False):
     geom, maps = context
     smooth = jnp.matmul(raw, maps.multipoles.T, precision="highest")
     potential = LinearLens(ss, maps).lensing_Cl(ss.lensing_ells, pt, bg, params)
-    result = correlate(geom, smooth, potential, len(ss.ells))
+    result = correlate(geom, smooth, potential, len(ss.ells), response=response)
     return tuple(c[ss.ells - 2] for c in result)

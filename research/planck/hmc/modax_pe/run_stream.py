@@ -171,6 +171,7 @@ def run(args):
         kernel=describe(),
         ode_precision=args.ode_precision,
         endpoint_sky=args.endpoint_sky,
+        angular_response=args.angular_response,
         host_workers=args.host_workers,
         atomic_rates=args.atomic_rates,
         diagnostic_precision=args.ode_precision != "double",
@@ -204,7 +205,12 @@ def run(args):
     )
     begin_host = time.perf_counter()
     joint, r["host"], context, projection = build(
-        solver, rows[:, :6], opts, workers=args.host_workers, variant=args.endpoint_sky
+        solver,
+        rows[:, :6],
+        opts,
+        workers=args.host_workers,
+        variant=args.endpoint_sky,
+        response=args.angular_response,
     )
     r["projection"] = projection.options()
     r.update(
@@ -264,6 +270,7 @@ if __name__ == "__main__":
     p.add_argument("--wave-tiles", type=int, default=1)
     p.add_argument("--host-workers", type=int, choices=(1, 2, 4), default=1)
     p.add_argument("--atomic-rates", action="store_true")
+    p.add_argument("--angular-response", action="store_true")
     p.add_argument(
         "--endpoint-sky",
         choices=("native", "linear", "paired"),

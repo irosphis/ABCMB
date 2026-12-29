@@ -52,6 +52,10 @@ adds a small approximation to the Debye expression. The reference
 choice remains `native`. The shared, rescaled quadrature and the
 reduced-angle proposal have no role in this direct driver.
 
+The optional [two-response angular derivative](../projection/RESPONSE.md)
+uses `--angular-response`. It changes the contraction order in the
+full lensing derivative, independently of the selected moving grid.
+
 Two independent switches control host work. `--host-workers 2` schedules
 two independent HyRex pairs concurrently. `--atomic-rates` enables
 [direct cell lookup](../atomic_rates.py) for the pinned uniform HyRex
