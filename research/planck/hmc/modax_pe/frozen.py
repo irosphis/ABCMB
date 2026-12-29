@@ -42,15 +42,49 @@ def evolving(source):
     return tuple(i for i, expr in enumerate(body[-1].value.elts) if not disabled(expr))
 
 
+def system_key(phase, *, early, late):
+    """Choose one reusable early specialization for the two pre-fluid regimes."""
+    if phase in (0, 1) and early:
+        return "early"
+    if phase in (2, 3) and late:
+        return phase
+    return None
+
+
+def thread_limit(key, compact, width, budget):
+    """Choose the direction grouping from the active system, independent of physical values."""
+    if not budget:
+        return width
+    if width is not None or type(budget) is not int or budget < 2:
+        raise ValueError("Choose either a fixed width or a positive sensitivity state budget")
+    n = N if key is None else len(layout(key, compact).active)
+    return max(1, budget // n - 1)
+
+
 @lru_cache(None)
 def layout(phase, compact, split_quotients=False):
-    if phase not in (0, 1, 2, 3):
+    if phase not in (0, 1, 2, 3, "early"):
         raise ValueError("Use a fixed physical interval")
     setup, rows = expressions(split_quotients)
     # The static phase specifies exactly the gates in the hierarchy.
-    flags = {"rsa": phase == 3, "ufa": phase >= 1, "fluid": phase >= 2}
+    if phase == "early":
+        # The first two regimes differ only by the UFA switch. One
+        # compiled kernel can serve both. Rows 100..102 are stationary
+        # on both sides. h' and eta' still read their entry values.
+        flags = {"rsa": False, "fluid": False}
+    else:
+        flags = {"rsa": phase == 3, "ufa": phase >= 1, "fluid": phase >= 2}
 
     class Specialize(ast.NodeTransformer):
+        def visit_Assign(self, node):
+            if phase == "early" and isinstance(node.targets[0], ast.Name):
+                name = node.targets[0].id
+                if name in flags:
+                    node.value = ast.Constant(flags[name])
+                elif name == "ufa":
+                    node.value = ast.parse("region == 1.0", mode="eval").body
+            return self.generic_visit(node)
+
         def visit_IfExp(self, node):
             if isinstance(node.test, ast.Name) and node.test.id in flags:
                 return self.visit(node.body if flags[node.test.id] else node.orelse)

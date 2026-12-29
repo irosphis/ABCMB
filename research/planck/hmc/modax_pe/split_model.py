@@ -76,7 +76,9 @@ def build(solver, example, args, log):
     opts = replace(
         settings("reduced", precision="single"),
         scan_phases=True,
-        max_directions_per_thread=1,
+        max_directions_per_thread=None if args.sensitivity_budget else 1,
+        early_system=args.early_system,
+        sensitivity_budget=args.sensitivity_budget,
         split_quotients=True,
         wave_tiles=args.wave_tiles,
     )
@@ -100,7 +102,11 @@ def build(solver, example, args, log):
         linear = args.projection == "linear"
         optics = moving(ss, decode, True, factored=linear)
         samples = jax.device_put(initial_values(solver.table[0], mixed.radial), solver.gpu)
-        ref_arrays = (*solver.table, samples), (angle, lens_map.build(ss)) if linear else angle, ()
+        ref_arrays = (
+            (*solver.table, samples),
+            (angle, lens_map.build(ss)) if linear else angle,
+            (),
+        )
     integrate = solve(k, len(example), opts)
 
     def joint(y, arrays):

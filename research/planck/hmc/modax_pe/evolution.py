@@ -9,6 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import events
+from .frozen import system_key, thread_limit
 from .groups import grouped, sizes
 from .hierarchy import KEEP
 from .reader import restore_fields, scales, segment
@@ -33,16 +34,21 @@ class Options:
     move_saves: bool = True
     wave_tiles: int = 1
     save_windows: tuple[tuple[int, ...], ...] = ()
+    early_system: bool = False
+    sensitivity_budget: int = 0
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
+        if type(self.sensitivity_budget) is not int or self.sensitivity_budget < 0:
+            raise ValueError("A nonnegative state budget is required")
+        thread_limit(None, self.compact, self.max_directions_per_thread, self.sensitivity_budget)
         if self.save_windows and (
             len(self.save_windows) != 4 or not self.aligned or self.wave_tiles != 1
         ):
             raise ValueError("Save windows require one ordered wave grid and all four phases")
         if type(self.wave_tiles) is not int or self.wave_tiles < 1:
             raise ValueError("Use a positive integer for the number of wave tiles")
-        if self.drop_frozen and not self.aligned:
+        if (self.drop_frozen or self.early_system) and not self.aligned:
             raise ValueError("A reduced state requires phase-aligned integration")
         if self.stage_loop and self.fused:
             raise ValueError("Fused stages require an unrolled primal")
@@ -158,14 +164,19 @@ def _reader(k_host, batch, opts):
                 -1,
             )
             before = events.translate(y, k, left, tab, opts.rate, phase, -1.0)
-            reduced = opts.drop_frozen and phase >= 2
+            reduced = system_key(phase, early=opts.early_system, late=opts.drop_frozen)
             integrate = partial(
                 grouped,
                 segment,
                 upstream,
                 constants=constants,
-                limit=opts.max_directions_per_thread,
-                phase=phase if reduced else None,
+                limit=thread_limit(
+                    reduced,
+                    opts.compact,
+                    opts.max_directions_per_thread,
+                    opts.sensitivity_budget,
+                ),
+                phase=reduced,
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,
@@ -194,8 +205,8 @@ def _reader(k_host, batch, opts):
             y = events.translate(after, k, right, tab, opts.rate, phase, 1.0)
             valid &= (work[..., 2] < opts.max_steps) & jnp.all(jnp.isfinite(y), axis=(0, 3))
             count += jnp.sum(active, axis=-1, dtype=jnp.int32)
-            if reduced:
-                history = restore_fields(history, before, phase, opts.compact)
+            if reduced is not None:
+                history = restore_fields(history, before, reduced, opts.compact)
             moving = events.moving_saves(
                 history,
                 k,

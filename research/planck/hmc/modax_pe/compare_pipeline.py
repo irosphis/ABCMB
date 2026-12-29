@@ -75,11 +75,60 @@ def signals(ref, cand, scales, names):
     return out
 
 
+def regime_summary(trace):
+    """Aggregate only synchronized warm solves, keeping the actual row pairing."""
+    from .regime_cost import order
+
+    keys = ("union", "early", "budget")
+    runs = trace["runs"]
+    if len(runs) != 6 or not trace["start"] < trace["end"]:
+        raise ValueError("Incomplete hierarchy profile")
+    if any(set(r) != set(keys) for r in runs):
+        raise ValueError("Missing hierarchy or repeat")
+    output = dict(
+        elapsed_s=trace["end"] - trace["start"],
+        order=[order(i, keys) for i in range(len(runs))],
+        arms={},
+    )
+    for key in keys:
+        values = [r[key] for r in runs]
+        t = np.asarray([row["s"] for row in values])
+        if not np.isfinite(t).all() or np.any(t <= 0):
+            raise ArithmeticError("Invalid evolution time")
+        attempts = np.asarray([row["attempts"] for row in values])
+        counts = np.asarray([row["phase_counts"] for row in values])
+        if counts.shape[:2] != (6, 4) or not np.array_equal(attempts, counts[:, :, :2].sum((1, 2))):
+            raise ArithmeticError("Adaptive counts do not match the recorded work")
+        other = "early" if key == "budget" else "union"
+        ratio = np.asarray([r[other]["s"] for r in runs]) / t
+        output["arms"][key] = dict(
+            cold_s=trace["warmup"][key]["evolution_s"],
+            mean_s=float(np.mean(t)),
+            median_s=float(np.median(t)),
+            warm_s=t.tolist(),
+            paired_against=other,
+            paired_median_speedup=float(np.median(ratio)),
+            paired_range=[float(ratio.min()), float(ratio.max())],
+            resources=trace["resources"][key],
+            max_force_relative=max(v["max_force_relative"] for v in values),
+            max_spectrum_derivative_relative=max(
+                v["max_spectrum_derivative_relative"] for v in values
+            ),
+            max_loglike_change=max(v["max_loglike_change"] for v in values),
+            lowE_changes=sum(v["lowE_changes"] for v in values),
+            changed_mode_counters=sum(v["counter_changes"] for v in values),
+            physical_attempts=int(attempts.sum()),
+            phase_counts=counts.sum(0).tolist(),
+        )
+    return output
+
+
 def report(out, baseline, mode):
     folder = out / ("pipeline" + mode)
     d = json.loads((folder / "summary.json").read_text())
     trace = telemetry(out / "gpu_samples.csv")
-    span = trace[(trace[:, 0] >= d["start"]) & (trace[:, 0] <= d["end"])]
+    end = d.get("pipeline_end", d["end"])
+    span = trace[(trace[:, 0] >= d["start"]) & (trace[:, 0] <= end)]
     modes = [mode] if mode == "double" else ["single", "double"]
     dirs = {m: baseline / ("forces" + m) for m in modes}
     if (baseline / "disco/summary.json").exists():
@@ -110,7 +159,7 @@ def report(out, baseline, mode):
     ans = dict(
         peak_board_MiB=float(span[:, 1].max()),
         telemetry_gap_s=float(np.max(np.diff(span[:, 0]))),
-        wall_s=d["end"] - d["start"],
+        wall_s=end - d["start"],
         stages={},
     )
     for label in ["value", "dual"]:
@@ -177,6 +226,27 @@ def report(out, baseline, mode):
 
                         info["max_relative_jacobian_" + kind] = float(np.max(norm(diff) / norm(a)))
                 entry["comparisons"][key] = info
+    if "regimes" in d:
+        regimes = d["regimes"]
+        result = ans["hierarchy"] = regime_summary(regimes)
+        samples = trace[(trace[:, 0] >= regimes["start"]) & (trace[:, 0] <= regimes["end"])]
+        result["peak_board_MiB"] = float(samples[:, 1].max())
+        fields = ["rows", "c", "parts", "grad", "secant", "stats", "recorded", "work"]
+        main = records(folder, [f"dual_{i:03d}" for i in range(6)], fields)
+        for key, arm in result["arms"].items():
+            probe = records(folder, [f"regime_{key}_{i:03d}" for i in range(6)], fields)
+            if np.any(probe["stats"][..., 0]) or not np.all(probe["stats"][..., 3] == 500):
+                raise ArithmeticError("Incomplete hierarchy evaluation")
+            signals(main, probe, scales, d["names"])
+            np.testing.assert_array_equal(probe["work"].sum((0, 1)), arm["phase_counts"])
+            delta = probe["parts"][:, :3] - main["parts"][:, :3]
+            np.testing.assert_allclose(
+                np.max(abs(delta.sum(-1))),
+                arm["max_loglike_change"],
+                rtol=1e-9,
+                atol=1e-10,
+            )
+            arm["unchanged"] = {name: np.array_equal(main[name], probe[name]) for name in fields}
     return ans
 
 

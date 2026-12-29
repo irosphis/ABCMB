@@ -1,0 +1,118 @@
+{
+  "packages": {
+    "modax-solvers": "0.9.0",
+    "disco-eb": "2.7.0",
+    "disco-cmb": "1.1.0"
+  },
+  "disco_outputs": [
+    "m0",
+    "m1",
+    "m2",
+    "phi",
+    "opacity",
+    "kappa",
+    "tau"
+  ],
+  "disco_published": [
+    "tau",
+    "opacity",
+    "cs2",
+    "kappa",
+    "thermo_0",
+    "thermo_1",
+    "thermo_2"
+  ],
+  "sensitivity_budget": 330,
+  "budgeted": {
+    "early": {
+      "states": 100,
+      "entries": 346,
+      "colours": 18,
+      "factor_entries": 491,
+      "off_diagonal": 391,
+      "directions_per_thread": 2,
+      "copies": 2,
+      "joint_stage_solves": 48,
+      "joint_triangular_terms": 18768
+    },
+    "fluid": {
+      "states": 34,
+      "entries": 144,
+      "colours": 14,
+      "factor_entries": 177,
+      "off_diagonal": 143,
+      "directions_per_thread": 4,
+      "copies": 1,
+      "joint_stage_solves": 40,
+      "joint_triangular_terms": 5720
+    },
+    "streaming": {
+      "states": 7,
+      "entries": 34,
+      "colours": 6,
+      "factor_entries": 38,
+      "off_diagonal": 31,
+      "directions_per_thread": 4,
+      "copies": 1,
+      "joint_stage_solves": 40,
+      "joint_triangular_terms": 1240
+    }
+  },
+  "matrix": {
+    "disco": {
+      "states": 98,
+      "entries": 365,
+      "colours": 17,
+      "factor_entries": 497,
+      "off_diagonal": 399,
+      "directions_per_thread": 2,
+      "copies": 2,
+      "joint_stage_solves": 48,
+      "joint_triangular_terms": 19152
+    },
+    "abcmb_union": {
+      "states": 103,
+      "entries": 431,
+      "colours": 20,
+      "factor_entries": 597,
+      "off_diagonal": 494,
+      "directions_per_thread": 1,
+      "copies": 4,
+      "joint_stage_solves": 64,
+      "joint_triangular_terms": 31616
+    },
+    "abcmb_early": {
+      "states": 100,
+      "entries": 346,
+      "colours": 18,
+      "factor_entries": 491,
+      "off_diagonal": 391,
+      "directions_per_thread": 1,
+      "copies": 4,
+      "joint_stage_solves": 64,
+      "joint_triangular_terms": 25024
+    },
+    "abcmb_fluid": {
+      "states": 34,
+      "entries": 144,
+      "colours": 14,
+      "factor_entries": 177,
+      "off_diagonal": 143,
+      "directions_per_thread": 1,
+      "copies": 4,
+      "joint_stage_solves": 64,
+      "joint_triangular_terms": 9152
+    },
+    "abcmb_streaming": {
+      "states": 7,
+      "entries": 34,
+      "colours": 6,
+      "factor_entries": 38,
+      "off_diagonal": 31,
+      "directions_per_thread": 1,
+      "copies": 4,
+      "joint_stage_solves": 64,
+      "joint_triangular_terms": 1984
+    }
+  }
+}

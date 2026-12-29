@@ -4,6 +4,12 @@ width=${5:-4}
 groups=${6:-2}
 batches=${7:-6}
 read -r -a modes <<< "${8:-double single}"
+extra=()
+budget=3600
+if [[ ${9:-} == regimes ]]; then
+    extra=(--regimes)
+    budget=5100
+fi
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
@@ -19,8 +25,8 @@ for mode in "${modes[@]}"; do
         export PYTHONPATH="$root/scratch/pipeline-src:$PYTHONPATH"
         export JAX_COMPILATION_CACHE_DIR="$root/jit-$tag"
         export NUMBA_CACHE_DIR="$root/cache-$tag"
-        run "$tag" 3600 python -m modax_pe.run_pipeline "$positions" "$PLANCK_DATA" "out/$tag" \
-            --precision "$mode" --width "$width" --groups "$groups" --batches "$batches"
+        run "$tag" "$budget" python -m modax_pe.run_pipeline "$positions" "$PLANCK_DATA" "out/$tag" \
+            --precision "$mode" --width "$width" --groups "$groups" --batches "$batches" "${extra[@]}"
     )
     test -s "$tag.exit" && test "$(cat "$tag.exit")" = 0 || failed=1
 done

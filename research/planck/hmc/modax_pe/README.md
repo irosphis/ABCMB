@@ -10,6 +10,8 @@ The [architecture analysis](ARCHITECTURE.md) separates the equations,
 numerical work, data movement and scheduling from the timings.
 [Shared radial projection](SKY.md) describes the physical partition,
 phase windows and CPU/GPU pipeline.
+[Early hierarchy](EARLY.md) derives the reduced system, compares its
+sparsity with DISCO and measures the effect on physical histories.
 
 [Eight-chain Planck results](PLANCK.md) give the constraints, cost
 and numerical limitations for 16,384 physical endpoint proposals.

@@ -15,7 +15,7 @@ import modax
 import numpy as np
 
 from .events import READ
-from .frozen import layout
+from .frozen import layout, system_key, thread_limit
 from .hierarchy import KEEP, PATTERN, N, build, compile_callback, keep, rhs
 
 if version("modax-solvers") != "0.9.0":
@@ -30,7 +30,8 @@ from modax._solve import (
 )
 
 read = compile_callback(
-    "read", "def read(y, t, p, u):\n    return (" + ", ".join(f"y[{i}]" for i in READ) + ")\n"
+    "read",
+    "def read(y, t, p, u):\n    return (" + ", ".join(f"y[{i}]" for i in READ) + ")\n",
 )
 
 
@@ -52,7 +53,8 @@ def _specialization(directions, stage_loop, fused, lu, compact, phase=None, spli
         columns = tuple(sub.active.index(i) for i in columns if i in sub.active)
         fn = f"keep_{phase}_{int(bool(directions))}"
         hook = compile_callback(
-            fn, f"def {fn}(y,t,p,u):\n    return (" + ",".join(f"y[{i}]" for i in columns) + ")\n"
+            fn,
+            f"def {fn}(y,t,p,u):\n    return (" + ",".join(f"y[{i}]" for i in columns) + ")\n",
         )
     elif compact:
         from .compact import reduced_rhs
@@ -100,8 +102,11 @@ def gpu_resources(config, directions, count, phase=None):
         raise RuntimeError("Resource queries require a live GPU")
     from .groups import sizes
 
-    copies, width = sizes(directions, config.max_directions_per_thread)
-    tag = phase if config.drop_frozen and phase in (2, 3) else None
+    tag = system_key(phase, early=config.early_system, late=config.drop_frozen)
+    limit = thread_limit(
+        tag, config.compact, config.max_directions_per_thread, config.sensitivity_budget
+    )
+    copies, width = sizes(directions, limit)
     system, options = _specialization(
         width,
         config.stage_loop,
@@ -216,7 +221,15 @@ def segment(
         )
     t = times.transpose(1, 0, 2).reshape(count, -1)
     last, q, stats = _run(
-        system, joint, t, params, table, rows, options=options, settings=settings, return_stats=True
+        system,
+        joint,
+        t,
+        params,
+        table,
+        rows,
+        options=options,
+        settings=settings,
+        return_stats=True,
     )
     end = last.reshape(waves, batch, columns, states).transpose(2, 1, 0, 3)
     saved = q.reshape(waves, batch, times.shape[-1], columns, -1).transpose(3, 1, 0, 2, 4)

@@ -1,0 +1,115 @@
+"""Compare three physical designs for the four sensitivities after the projection run."""
+
+from dataclasses import asdict, replace
+import time
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from .measure import save, snapshot
+
+
+def options(config):
+    """Omit output grouping to isolate the change in each thread's ODE system."""
+    base = replace(
+        config,
+        save_windows=(),
+        early_system=False,
+        sensitivity_budget=0,
+        max_directions_per_thread=1,
+    )
+    early = replace(base, early_system=True)
+    return dict(
+        union=base,
+        early=early,
+        budget=replace(early, max_directions_per_thread=None, sensitivity_budget=330),
+    )
+
+
+def order(i, labels):
+    """Rotate the first launch, then reverse the second half of a six-batch comparison."""
+    if len(labels) != 3:
+        raise ValueError("Expected the three fixed hierarchy layouts")
+    q = i % 3
+    seq = labels[q:] + labels[:q]
+    return seq if (i // 3) % 2 == 0 else seq[::-1]
+
+
+def profile(out, log, x, recorded, k, config, prepare, consume, check, reference, secant):
+    """Run on identical host arrays. Time only the synchronized evolution for each layout."""
+    from .evolution import solve
+    from .reader import gpu_resources
+
+    choices = options(config)
+    if len(x) < 6 or len(x[0]) != 8 or config.wave_tiles != 1:
+        raise ValueError("Profile full eight-row batches")
+    call = {key: jax.jit(solve(k, 8, v)) for key, v in choices.items()}
+    trace = log["regimes"] = dict(
+        start=time.time(),
+        settings={key: asdict(v) for key, v in choices.items()},
+        warmup={},
+        runs=[],
+        resources={},
+    )
+    scales = jnp.asarray(log["scales"])[:6]
+    for i, y in enumerate(x[:6]):
+        host = prepare(y)
+        if i == 0:
+            for key, fn in call.items():
+                result, t = consume(y, host, fn)
+                check(result)
+                trace["warmup"][key] = t
+                del result
+                resources = [gpu_resources(choices[key], 4, 8 * len(k), p) for p in range(4)]
+                trace["resources"][key] = jax.tree.map(int, resources)
+                snapshot(out, log)
+                print("Hierarchy setup", key, t["evolution_s"], flush=True)
+        at = {}
+        for key in order(i, tuple(call)):
+            got, clock = consume(y, host, call[key])
+            check(got)
+            ref = reference[i]
+            jac = got.pop("jac")
+            g = got["grad"][:, :6] * scales
+            base = ref["grad"][:, :6] * scales
+            shift = jnp.linalg.norm(g - base, axis=-1) / jnp.maximum(
+                jnp.linalg.norm(base, axis=-1), 1.0e-9
+            )
+            delta = got["parts"] - ref["parts"]
+            jref = ref["jac"].reshape(6, 8, -1)
+            residual = jnp.linalg.norm(jac.reshape(6, 8, -1) - jref, axis=-1) / jnp.linalg.norm(
+                jref, axis=-1
+            )
+            if not bool(jnp.all(jnp.isfinite(residual))) or not bool(jnp.all(jnp.isfinite(shift))):
+                raise ArithmeticError("Invalid normalized sensitivity comparison")
+            info = dict(
+                s=clock["evolution_s"],
+                peak_MiB=clock["peak_bytes"] / 2**20,
+                max_force_relative=float(jnp.max(shift)),
+                max_spectrum_derivative_relative=float(jnp.max(residual)),
+                max_loglike_change=float(abs(delta[:, :3].sum(-1)).max()),
+                lowE_changes=int(jnp.sum(abs(delta[:, 2]) > 1e-9)),
+                counter_changes=int(jnp.sum(jnp.any(got["stats"] != ref["stats"], axis=-1))),
+                phase_counts=np.asarray(got["work"]).sum(axis=(0, 1)).tolist(),
+                attempts=int(jnp.sum(got["stats"][..., 1])),
+            )
+            at[key] = info
+            save(
+                out,
+                f"regime_{key}_{i:03d}",
+                rows=y,
+                recorded=recorded[i],
+                secant=secant(y, got["c"], jac),
+                **got,
+            )
+            del got, jac
+        trace["runs"].append(at)
+        snapshot(out, log)
+        print(
+            "Hierarchy times",
+            i + 1,
+            {k: round(v["s"], 5) for k, v in at.items()},
+            flush=True,
+        )
+    trace["end"] = time.time()

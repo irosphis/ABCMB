@@ -1,0 +1,83 @@
+"""Measure three hierarchy choices with controlled host inputs and no device dependency."""
+
+import json
+from collections import Counter
+
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from . import regime_cost
+from .compare_pipeline import regime_summary
+
+
+def test_balanced_schedule():
+    keys = ("union", "early", "budget")
+    table = [regime_cost.order(i, keys) for i in range(6)]
+    assert len(set(table)) == 6
+    for column in zip(*table, strict=True):
+        assert Counter(column) == {k: 2 for k in keys}
+
+
+def test_profile(monkeypatch, tmp_path):
+    pytest.importorskip("modax")
+    from . import evolution, reader
+
+    opts = evolution.Options(drop_frozen=True, compact=True, max_directions_per_thread=1)
+    choices = regime_cost.options(opts)
+    assert choices["union"] == opts
+    assert choices["early"].early_system
+    assert choices["budget"].sensitivity_budget == 330
+    assert choices["budget"].max_directions_per_thread is None
+    calls = []
+    t = (3.0, 2.0, 2.5)
+
+    def solve(k, batch, config):
+        i = list(choices.values()).index(config)
+        return lambda v: v + i
+
+    monkeypatch.setattr(evolution, "solve", solve)
+    monkeypatch.setattr(reader, "gpu_resources", lambda *a: dict(grid=(np.int32(8), 1, 1)))
+
+    def mock(i):
+        return dict(
+            grad=jnp.ones((8, 27)),
+            jac=jnp.ones((6, 8, 4, 3)),
+            parts=jnp.ones((8, 4)) + i * 0.1,
+            c=jnp.ones((8, 4, 3)),
+            stats=jnp.tile(jnp.array([0, 8, 4, 500]), (8, 2, 1)),
+            work=jnp.ones((8, 2, 4, 3), dtype=jnp.int32),
+        )
+
+    def consume(y, host, fn):
+        assert y is host
+        index = int(fn(jnp.int32(0)))
+        calls.append(index)
+        return mock(index), dict(evolution_s=t[index], peak_bytes=2**20)
+
+    log = dict(scales=[1.0] * 27)
+    regime_cost.profile(
+        tmp_path,
+        log,
+        np.zeros((6, 8, 27)),
+        np.zeros((6, 8, 3)),
+        np.ones(2),
+        opts,
+        lambda x: x,
+        consume,
+        lambda _: None,
+        [mock(0) for _ in range(6)],
+        lambda y, c, jac: jnp.zeros_like(y),
+    )
+    assert len(calls) == 21
+    assert len(list(tmp_path.glob("regime_*.npz"))) == 18
+    trace = log["regimes"]
+    result = regime_summary(trace)["arms"]
+    json.dumps(result, allow_nan=False)
+    assert result["early"]["paired_median_speedup"] == 1.5
+    assert result["budget"]["paired_median_speedup"] == 0.8
+    assert result["early"]["lowE_changes"] == 48
+    assert result["budget"]["physical_attempts"] == 768
+    trace["runs"][2]["early"]["attempts"] += 1
+    with pytest.raises(ArithmeticError):
+        regime_summary(trace)

@@ -215,7 +215,21 @@ if __name__ == "__main__":
     p.add_argument("--width", type=int, choices=(2, 4, 8), default=2)
     p.add_argument("--wave-tiles", type=int, default=1)
     p.add_argument(
-        "--steps", type=int, default=2, help="Physical kicks before the value-only endpoint"
+        "--early-system",
+        action="store_true",
+        help="Use the reduced early hierarchy for forces only",
+    )
+    p.add_argument(
+        "--sensitivity-budget",
+        type=int,
+        default=0,
+        help="Primal plus tangent state budget per thread, or zero for one direction per thread",
+    )
+    p.add_argument(
+        "--steps",
+        type=int,
+        default=2,
+        help="Physical kicks before the value-only endpoint",
     )
     p.add_argument("--dt", type=float, default=0.58)
     p.add_argument("--block", type=int, default=8)
@@ -229,6 +243,8 @@ if __name__ == "__main__":
         or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0
     ):
         p.error("Require positive finite step and counts")
+    if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
+        p.error("The state budget must be zero or at least two")
     if args.chains % args.width or (args.groups and args.wave_tiles != 1):
         p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
     run(args)

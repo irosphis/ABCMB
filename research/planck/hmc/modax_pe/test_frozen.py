@@ -15,9 +15,19 @@ def complex_math(callback):
     return FunctionType(callback.__code__, {**callback.__globals__, "math": cmath})
 
 
-@pytest.mark.parametrize("phase, size", [(0, 100), (1, 85), (2, 34), (3, 7)])
+@pytest.mark.parametrize(
+    "phase, tag, size",
+    [
+        (0, 0, 100),
+        (1, 1, 85),
+        (2, 2, 34),
+        (3, 3, 7),
+        (0, "early", 100),
+        (1, "early", 100),
+    ],
+)
 @pytest.mark.parametrize("compact", [False, True])
-def test_frozen_rhs_and_coefficients(phase, size, compact):
+def test_frozen_rhs_and_coefficients(phase, tag, size, compact):
     # A basis in the original variables checks all active and frozen coefficients.
     # Complex steps also exercise the derivatives of the coefficients and clock.
     rng = np.random.default_rng(89128)
@@ -32,7 +42,7 @@ def test_frozen_rhs_and_coefficients(phase, size, compact):
     u = row + 1.0e-20j * rng.normal(size=row.shape)
     p = (0.17, phase, -0.81) + tuple(physical + 1.0e-20j * rng.normal(size=physical.shape))
     t = -0.5 + 1.0e-20j
-    sub = layout(phase, compact)
+    sub = layout(tag, compact)
     assert len(sub.active) == size
     whole = complex_math(reduced_rhs() if compact else rhs)
     reference = np.stack(np.broadcast_arrays(*whole(state, t, p, u)))
@@ -50,7 +60,7 @@ def test_frozen_rhs_and_coefficients(phase, size, compact):
     assert not np.any(a[np.ix_(sub.active, sub.active)][~sub.pattern])
 
 
-@pytest.mark.parametrize("phase", [2, 3])
+@pytest.mark.parametrize("phase", ["early", 2, 3])
 @pytest.mark.parametrize("nd", [0, 4])
 @pytest.mark.parametrize("compact", [False, True])
 def test_abi(monkeypatch, phase, nd, compact):
@@ -80,7 +90,8 @@ def test_abi(monkeypatch, phase, nd, compact):
         np.testing.assert_array_equal(params[..., -len(spec.frozen) :], center[..., spec.frozen])
         np.testing.assert_array_equal(rows, np.tile([0, 1], modes))
         np.testing.assert_allclose(
-            settings.error_weights, weights[:, spec.active] * np.sqrt(len(spec.active) / N)
+            settings.error_weights,
+            weights[:, spec.active] * np.sqrt(len(spec.active) / N),
         )
         if compact:
             np.testing.assert_array_equal(
@@ -123,7 +134,7 @@ def test_abi(monkeypatch, phase, nd, compact):
     )
 
 
-@pytest.mark.parametrize("phase", [2, 3])
+@pytest.mark.parametrize("phase", ["early", 2, 3])
 @pytest.mark.parametrize("compact", [False, True])
 @pytest.mark.parametrize("directions, width", [(0, 1), (4, 1), (4, 2), (5, 2)])
 def test_delayed_reconstruction(phase, compact, directions, width):
@@ -154,7 +165,11 @@ def test_delayed_reconstruction(phase, compact, directions, width):
                         stable[..., None, :], (*stable.shape[:-1], saves, len(keep))
                     )
                     history = out.at[..., active].set(history)
-                return state, history, jnp.zeros((*state.shape[1:3], 3), dtype=jnp.int32)
+                return (
+                    state,
+                    history,
+                    jnp.zeros((*state.shape[1:3], 3), dtype=jnp.int32),
+                )
 
             _, history, _ = grouped(
                 reader_stub,
@@ -174,3 +189,20 @@ def test_delayed_reconstruction(phase, compact, directions, width):
     old, new = jax.jit(compare)(full, times)
     assert old.shape == (cols, batch, modes, saves - 2, len(keep))
     assert np.asarray(old).tobytes() == np.asarray(new).tobytes()
+
+
+def test_phase_budget():
+    from .frozen import system_key, thread_limit
+    from .groups import sizes
+
+    keys = [system_key(p, early=True, late=True) for p in range(4)]
+    assert keys == ["early", "early", 2, 3]
+    assert [sizes(4, thread_limit(k, True, None, 330)) for k in keys] == [
+        (2, 2),
+        (2, 2),
+        (1, 4),
+        (1, 4),
+    ]
+    assert all(sizes(4, thread_limit(k, True, 1, 0)) == (4, 1) for k in keys)
+    with pytest.raises(ValueError):
+        thread_limit("early", True, 1, 330)

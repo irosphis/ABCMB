@@ -60,7 +60,8 @@ def run(args):
         raise ValueError("Expected the ABCMB step ceiling")
     optical = Projection("float32", 0.125, "float32", "full")
     solver, log["model_s"] = measured(
-        lambda y: Endpoint(y, projection=optical, atomic_rates=True), jnp.asarray(x[0, :2, :6])
+        lambda y: Endpoint(y, projection=optical, atomic_rates=True),
+        jnp.asarray(x[0, :2, :6]),
     )
     pe, ss = solver.model.PE, solver.model.SS
     _, (native, _, _) = stages(solver.model, map_recombination=True)
@@ -133,21 +134,26 @@ def run(args):
                     fixed_bytes=sum(a.nbytes for a in jax.tree.leaves(static)),
                 )
                 save(args.out, "reference", chi=cache.chi, measure=cache.measure, k=k)
-                print("Reference grid", log["radial_bytes"], config.save_windows, flush=True)
+                print(
+                    "Reference grid",
+                    log["radial_bytes"],
+                    config.save_windows,
+                    flush=True,
+                )
             else:
                 raise ValueError("Missing frozen reference")
         del physical, background
         integrate = jax.jit(solve(k, 8, config))
         probe = jax.jit(lambda a: pipeline.inspect(a, k, config.save_windows, config.rate))
 
-        def consume(y, host):
+        def consume(y, host, kernel=integrate):
             x_device = jax.device_put(y, device)
             (physical, background), prep_s = measured(on_device, host)
             if config.save_windows:
                 (counts, overflow), audit = measured(probe, physical)
             else:
                 counts, overflow, audit = np.array([]), np.array([]), 0.0
-            (h, status, work), ode = measured(integrate, *physical)
+            (h, status, work), ode = measured(kernel, *physical)
             times = physical[-1]
             del physical
             (c, jac), optics = measured(sky, h, times, background, static)
@@ -199,8 +205,18 @@ def run(args):
                         values["secant"] = secant(data[i], result["c"], result["jac"])
                         if i == 0:
                             for j in (0, 4):
-                                save(args.out, f"columns_{j}", jac=result["jac"][:, j : j + 4])
-                    save(args.out, f"{label}_{i:03d}", rows=data[i], recorded=recorded[i], **values)
+                                save(
+                                    args.out,
+                                    f"columns_{j}",
+                                    jac=result["jac"][:, j : j + 4],
+                                )
+                    save(
+                        args.out,
+                        f"{label}_{i:03d}",
+                        rows=data[i],
+                        recorded=recorded[i],
+                        **values,
+                    )
                 if name == "overlap":
                     for field, v in result.items():
                         np.testing.assert_array_equal(v, prior[i][field])
@@ -209,6 +225,23 @@ def run(args):
             if name == "overlap":
                 d["identical"] = True
             snapshot(args.out, log)
+        if dual and args.regimes and args.precision == "single":
+            from .regime_cost import profile
+
+            log["pipeline_end"] = time.time()
+            profile(
+                args.out,
+                log,
+                x,
+                recorded,
+                k,
+                config,
+                prepare,
+                consume,
+                check,
+                prior,
+                secant,
+            )
         return config, static, sky
 
     state = exercise(False, None, None, None)
@@ -226,4 +259,9 @@ if __name__ == "__main__":
     p.add_argument("--width", type=int, choices=(2, 4, 8), default=4)
     p.add_argument("--groups", type=int, choices=(0, 1, 2, 4), default=2)
     p.add_argument("--batches", type=int, default=6)
+    p.add_argument(
+        "--regimes",
+        action="store_true",
+        help="Profile the reduced early system and the DISCO direction policy in single precision",
+    )
     run(p.parse_args())
