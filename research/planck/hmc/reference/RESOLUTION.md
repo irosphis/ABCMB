@@ -73,3 +73,50 @@ JAX_ENABLE_X64=true JAX_PLATFORMS=cpu python -m reference.compare_resolution \
 
 Omit --bands-data to compare the recorded likelihoods without reading
 the Planck installation. The band calculation additionally needs clipy.
+
+## Resolution dependence on the 384 historical positions
+
+[Numeric summary](resolution-summary.json) · [ABCMB run](../modax_pe/PLANCK.md) ·
+[Separate reference posterior](CLASS-HMC.md)
+
+The reference used CLASS 3.4.4.0, Cobaya 3.6.2 and clipy 0.16.
+For each row below the signed change is the second weighted mean
+minus the first, divided by the unweighted standard deviation of the
+384 positions. Parentheses give one paired Monte Carlo standard error
+in those units. All contrasts reuse the same positions. The likelihood
+RMS is computed after subtracting the mean difference. The SimAll
+column counts positions with a different total score for that component.
+
+| Comparison | Log likelihood RMS | SimAll | Tilt | Hubble parameter |
+|---|---:|---:|---:|---:|
+| CLASS base to refined | 0.2354 | 332 | −0.1001 (0.0126) | −0.0681 (0.0124) |
+| CLASS refined to tight | 0.0231 | 88 | −0.0078 (0.0012) | −0.0050 (0.0010) |
+| CLASS base to tight | 0.2549 | 336 | −0.1079 (0.0136) | −0.0731 (0.0133) |
+| ABCMB to CLASS base | 0.3110 | 266 | +0.0686 (0.0155) | +0.0052 (0.0162) |
+| ABCMB to CLASS refined | 0.1661 | 335 | −0.0315 (0.0084) | −0.0629 (0.0085) |
+| ABCMB to CLASS tight | 0.1663 | 335 | −0.0392 (0.0086) | −0.0678 (0.0084) |
+
+The largest shift among the six basic parameters against tight CLASS is
+in the Hubble parameter. Other shifts are −0.0211 (0.0091) for the
+physical baryon density, +0.0510 (0.0082) for the physical CDM density,
++0.0040 (0.0094) for optical depth and +0.0237 (0.0093) for log amplitude.
+The pairwise differences are small in posterior units but some are
+resolved relative to the Monte Carlo errors. A change of sign in the
+tilt invalidates an interpretation tied solely to the ABCMB solver.
+
+The $1000 \leq \ell < 1500$ TT band contributes −0.08187 to the tilt
+shift from base to tight CLASS. Its contribution from ABCMB to tight
+CLASS is only −0.00007. For this last contrast the TT, TE and EE totals
+are −0.02196, −0.02602 and +0.00936. Raw SimAll contributes +0.00039,
+despite the large number of table changes. A decomposition into bands
+and components identifies where a change occurs in the data. It does
+not isolate a single numerical parameter among the CLASS overrides.
+
+The refined and tight replays used three CPU workers. The median
+worker times per position were 24.76 s and 57.06 s under changing
+load. The tight calculation resumed after 63 of 96 four-row groups.
+The paired comparison includes all 96 groups at each resolution.
+These results concern fixed points and the original mixed ABCMB optics.
+No posterior chain has been run here at the two finer CLASS resolutions.
+Use the base grid to replay the previous reference chain and tight
+CLASS to check sensitivity to the chosen reference settings.
