@@ -159,7 +159,9 @@ def run(args):
             (c, jac), optics = measured(sky, h, times, background, static)
             del h
             (parts, grad), like = measured(target, x_device, c, jac)
-            keep = dict(c=c, parts=parts, stats=status, work=work)
+            keep = dict(c=c, parts=parts, stats=status, work=work[..., :3])
+            if work.shape[-1] == 4:
+                keep["skipped"] = work[..., 3]
             if dual:
                 keep.update(jac=jac, grad=grad)
             if any(v.devices() != {device} for v in keep.values()):
@@ -273,6 +275,32 @@ def run(args):
                 prior,
                 dict(columns=columns, adjoint=fused),
             )
+        if dual and args.dynamics and args.precision == "single":
+            from .regime_cost import profile
+            from .thermal import matched
+
+            log.setdefault("pipeline_end", time.time())
+            _, (late, _, _) = stages(solver.model, map_recombination=True, late_tau=True)
+            (cpu_late, _), host_info = paired_background(late, x[0, :, :6], dual=True, split=True)
+            log["thermal"] = dict(host=host_info, runs=[])
+
+            def delayed(y):
+                return matched(prepare, lambda row: cpu_late(row[:, :6]), y, log["thermal"]["runs"])
+
+            profile(
+                args.out,
+                log,
+                x,
+                recorded,
+                k,
+                config,
+                delayed,
+                consume,
+                check,
+                prior,
+                secant,
+                dynamics=True,
+            )
         return config, static, sky, native_low
 
     state = exercise(False, None, None, None)
@@ -299,5 +327,10 @@ if __name__ == "__main__":
         "--optical-work",
         action="store_true",
         help="Compare six forward spectral columns with a scalar Planck pullback in single-precision mode",
+    )
+    p.add_argument(
+        "--dynamics",
+        action="store_true",
+        help="Apply delayed optical-depth propagation and profile tangent elision and radiation time",
     )
     run(p.parse_args())

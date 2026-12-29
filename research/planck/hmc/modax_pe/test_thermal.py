@@ -16,3 +16,26 @@ def test_late_seed():
     assert not jax.jit(inputs)(pars, dots)[2]
     with pytest.raises(ValueError):
         inputs({"h": pars["h"]}, {"h": dots["h"]})
+
+
+def test_packed_order_and_errors():
+    from .thermal import matched
+    import numpy as np
+
+    calls, log = [], []
+
+    def sample(k):
+        def call(y):
+            calls.append(k)
+            return (y + k * 1.0e-12, np.array([False]))
+
+        return call
+
+    for _ in range(2):
+        result = matched(sample(0), sample(1), np.ones(4), log)
+        assert result[0][0] > 1.0 and log[-1]["max_scaled_delta"] < 1.0e-11
+    assert calls == [0, 1, 1, 0]
+    with pytest.raises(ArithmeticError):
+        matched(sample(0), sample(1.0e8), np.ones(4), log)
+    with pytest.raises(ArithmeticError):
+        matched(sample(0), sample(np.nan), np.ones(4), log)

@@ -73,4 +73,12 @@ def evaluate(launch, y0, t, p, table, rows, settings, prefix):
         h = restore(final.reshape(len(keep), 1, 2, -1)).reshape(len(rows), 1, -1)
         return h, restore(saved), jax.tree.map(lambda a: a[inverse], stats)
 
-    return jax.lax.cond(ok, run, lambda: launch(y0, t, p, rows, settings))
+    end, history, stats = jax.lax.cond(ok, run, lambda: launch(y0, t, p, rows, settings))
+    return end, history, {**stats, "elided": ok}
+
+
+def audit(steps, elided, prefix):
+    """Record avoided copies per mode on the actual branch, with zero for a fallback."""
+    use = jnp.arange(steps.shape[1]) < prefix
+    saved = jnp.where(elided & use[None, :], steps[..., 2], 0)
+    return jnp.concatenate((steps, saved[..., None]), axis=-1)

@@ -45,3 +45,29 @@ def delayed(model, params, tangent):
         return jnp.where(valid, a, jnp.nan)
 
     return bg, jax.tree.map(guard, dbg)
+
+
+def matched(native, delayed, y, log):
+    """Validate packed backgrounds and alternate timing order before device execution."""
+    import time
+
+    out, times = {}, {}
+    keys = ("native", "late")
+    for key in keys if len(log) % 2 == 0 else keys[::-1]:
+        start = time.perf_counter()
+        out[key] = (native if key == "native" else delayed)(y)
+        times[key] = time.perf_counter() - start
+    largest = 0.0
+    for src, dst in zip(out["native"], out["late"], strict=True):
+        if src.shape != dst.shape or src.dtype != dst.dtype:
+            raise ValueError("Background layout changed")
+        if not np.issubdtype(src.dtype, np.inexact):
+            np.testing.assert_array_equal(src, dst)
+            continue
+        if not np.all(np.isfinite(src)) or not np.all(np.isfinite(dst)):
+            raise ArithmeticError("Nonfinite thermal data")
+        largest = max(largest, float(np.max(abs(src - dst) / (1 + abs(src)), initial=0.0)))
+    if largest > 1.0e-9:
+        raise ArithmeticError(f"Background disagreement {largest}")
+    log.append(dict(timing=times, max_scaled_delta=largest))
+    return out["late"]

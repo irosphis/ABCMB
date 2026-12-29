@@ -1,6 +1,7 @@
 """Compare three physical designs for the four sensitivities after the projection run."""
 
 from dataclasses import asdict, replace
+from functools import partial
 import time
 
 import jax
@@ -27,6 +28,16 @@ def options(config):
     )
 
 
+def dynamics_options(config):
+    """Hold the early equations fixed and isolate zero directions or a new time variable."""
+    base = options(config)["early"]
+    return dict(
+        early=base,
+        quiet=replace(base, quiet_prefix=(120, 120, 55, 0)),
+        radiation=replace(base, radiation_time=True),
+    )
+
+
 def order(i, labels):
     """Rotate the first launch, then reverse the second half of a six-batch comparison."""
     if len(labels) != 3:
@@ -36,16 +47,24 @@ def order(i, labels):
     return seq if (i // 3) % 2 == 0 else seq[::-1]
 
 
-def profile(out, log, x, recorded, k, config, prepare, consume, check, reference, secant):
+def profile(
+    out, log, x, recorded, k, config, prepare, consume, check, reference, secant, *, dynamics=False
+):
     """Run on identical host arrays. Time only the synchronized evolution for each layout."""
     from .evolution import solve
     from .reader import gpu_resources
 
-    choices = options(config)
+    choices = dynamics_options(config) if dynamics else options(config)
+    tag = "dynamics" if dynamics else "regime"
     if len(x) < 6 or len(x[0]) != 8 or config.wave_tiles != 1:
         raise ValueError("Profile full eight-row batches")
-    call = {key: jax.jit(solve(k, 8, v)) for key, v in choices.items()}
-    trace = log["regimes"] = dict(
+    call = {}
+    for key, v in choices.items():
+        fn = solve(k, 8, v)
+        if v.quiet_prefix:
+            fn = partial(fn, audit_skips=True)
+        call[key] = jax.jit(fn)
+    trace = log["dynamics" if dynamics else "regimes"] = dict(
         start=time.time(),
         settings={key: asdict(v) for key, v in choices.items()},
         warmup={},
@@ -61,10 +80,16 @@ def profile(out, log, x, recorded, k, config, prepare, consume, check, reference
                 check(result)
                 trace["warmup"][key] = t
                 del result
-                resources = [gpu_resources(choices[key], 4, 8 * len(k), p) for p in range(4)]
+                # Quiet launches have data-dependent geometry, so a full-grid
+                # resource query would describe the fallback only.
+                resources = (
+                    []
+                    if choices[key].quiet_prefix
+                    else [gpu_resources(choices[key], 4, 8 * len(k), p) for p in range(4)]
+                )
                 trace["resources"][key] = jax.tree.map(int, resources)
                 snapshot(out, log)
-                print("Hierarchy setup", key, t["evolution_s"], flush=True)
+                print(tag, "setup", key, t["evolution_s"], flush=True)
         at = {}
         for key in order(i, tuple(call)):
             got, clock = consume(y, host, call[key])
@@ -94,10 +119,12 @@ def profile(out, log, x, recorded, k, config, prepare, consume, check, reference
                 phase_counts=np.asarray(got["work"]).sum(axis=(0, 1)).tolist(),
                 attempts=int(jnp.sum(got["stats"][..., 1])),
             )
+            if "skipped" in got:
+                info["skipped"] = np.asarray(got["skipped"]).sum(axis=(0, 1)).tolist()
             at[key] = info
             save(
                 out,
-                f"regime_{key}_{i:03d}",
+                f"{tag}_{key}_{i:03d}",
                 rows=y,
                 recorded=recorded[i],
                 secant=secant(y, got["c"], jac),
@@ -107,7 +134,8 @@ def profile(out, log, x, recorded, k, config, prepare, consume, check, reference
         trace["runs"].append(at)
         snapshot(out, log)
         print(
-            "Hierarchy times",
+            tag,
+            "times",
             i + 1,
             {k: round(v["s"], 5) for k, v in at.items()},
             flush=True,

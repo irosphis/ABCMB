@@ -75,11 +75,11 @@ def signals(ref, cand, scales, names):
     return out
 
 
-def regime_summary(trace):
+def regime_summary(trace, *, dynamics=False):
     """Aggregate only synchronized warm solves, keeping the actual row pairing."""
     from .regime_cost import order
 
-    keys = ("union", "early", "budget")
+    keys = ("early", "quiet", "radiation") if dynamics else ("union", "early", "budget")
     runs = trace["runs"]
     if len(runs) != 6 or not trace["start"] < trace["end"]:
         raise ValueError("Incomplete hierarchy profile")
@@ -99,7 +99,7 @@ def regime_summary(trace):
         counts = np.asarray([row["phase_counts"] for row in values])
         if counts.shape[:2] != (6, 4) or not np.array_equal(attempts, counts[:, :, :2].sum((1, 2))):
             raise ArithmeticError("Adaptive counts do not match the recorded work")
-        other = "early" if key == "budget" else "union"
+        other = "early" if dynamics or key == "budget" else "union"
         ratio = np.asarray([r[other]["s"] for r in runs]) / t
         output["arms"][key] = dict(
             cold_s=trace["warmup"][key]["evolution_s"],
@@ -120,6 +120,15 @@ def regime_summary(trace):
             physical_attempts=int(attempts.sum()),
             phase_counts=counts.sum(0).tolist(),
         )
+        if any("skipped" in r for r in values):
+            skip = np.asarray([r["skipped"] for r in values])
+            if skip.shape != counts.shape[:2] or np.any(skip < 0) or np.any(skip > counts[..., 2]):
+                raise ArithmeticError("Impossible elided work count")
+            output["arms"][key].update(
+                skipped_per_phase=skip.sum(0).tolist(),
+                avoided_copies=int(skip.sum()),
+                elision_fraction=float(skip.sum() / (4 * attempts.sum())),
+            )
     return output
 
 
@@ -226,15 +235,20 @@ def report(out, baseline, mode):
 
                         info["max_relative_jacobian_" + kind] = float(np.max(norm(diff) / norm(a)))
                 entry["comparisons"][key] = info
-    if "regimes" in d:
-        regimes = d["regimes"]
-        result = ans["hierarchy"] = regime_summary(regimes)
+    for source, tag, name in (
+        ("regimes", "regime", "hierarchy"),
+        ("dynamics", "dynamics", "dynamics"),
+    ):
+        if source not in d:
+            continue
+        regimes = d[source]
+        result = ans[name] = regime_summary(regimes, dynamics=source == "dynamics")
         samples = trace[(trace[:, 0] >= regimes["start"]) & (trace[:, 0] <= regimes["end"])]
         result["peak_board_MiB"] = float(samples[:, 1].max())
         fields = ["rows", "c", "parts", "grad", "secant", "stats", "recorded", "work"]
         main = records(folder, [f"dual_{i:03d}" for i in range(6)], fields)
         for key, arm in result["arms"].items():
-            probe = records(folder, [f"regime_{key}_{i:03d}" for i in range(6)], fields)
+            probe = records(folder, [f"{tag}_{key}_{i:03d}" for i in range(6)], fields)
             if np.any(probe["stats"][..., 0]) or not np.all(probe["stats"][..., 3] == 500):
                 raise ArithmeticError("Incomplete hierarchy evaluation")
             signals(main, probe, scales, d["names"])
@@ -247,6 +261,21 @@ def report(out, baseline, mode):
                 atol=1e-10,
             )
             arm["unchanged"] = {name: np.array_equal(main[name], probe[name]) for name in fields}
+        if source == "dynamics":
+            early = records(folder, [f"dynamics_early_{i:03d}" for i in range(6)], fields)
+            for key, arm in result["arms"].items():
+                probe = records(folder, [f"dynamics_{key}_{i:03d}" for i in range(6)], fields)
+                arm["same_as_early"] = {
+                    field: np.array_equal(early[field], probe[field]) for field in fields
+                }
+                arm["vs_early"] = signals(early, probe, scales, d["names"])
+                if key == "quiet":
+                    saved = records(
+                        folder, [f"dynamics_quiet_{i:03d}" for i in range(6)], ["skipped"]
+                    )["skipped"]
+                    np.testing.assert_array_equal(saved.sum((0, 1)), arm["skipped_per_phase"])
+                    if not all(arm["same_as_early"].values()):
+                        raise ArithmeticError("Eliding exact zeros changed the output")
     if "optical_work" in d:
         from .optical_work import summarize
 

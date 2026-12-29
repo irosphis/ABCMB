@@ -103,6 +103,40 @@ cover the function and its first two time derivatives up to 11.
 The CPU control uses the library hyperbolic sine. Numerical agreement
 of the scalar expressions does not guarantee identical adaptive paths.
 
+## A change of state variables that did not earn a sampling option
+
+One concern is the small amplitude of the growing adiabatic mode
+outside the horizon. Many nonmetric fields are $O((k\tau)^2)$ or
+smaller, while the initial metric variable remains of order unity.
+An [experimental basis](growth.py) uses $D=1+(H_r/(ak))^2$, with
+$H_r=2.16\times10^{-6}$ per Mpc fixed in every cosmology. This
+constant sets a numerical normalization only. Write $z_0=y_0$ for
+the metric and $z_i=D y_i$ for the other early variables. For
+$x=\ln a$ and linear $F$ including frozen entries, define
+$w=D y=(D z_0,z_1,\ldots)$ and scale the frozen entries too. Then
+
+$$
+z_0'=F_0(w)/D,\qquad z_i'=F_i(w)+(2/D-2)z_i .
+$$
+
+The change and its inverse act at fixed time, between the two
+moving-boundary corrections. The extra Jacobian terms are diagonal.
+The [operator tests](test_growth.py) include the basis columns,
+nonzero frozen fields, time variation and parameter derivatives.
+A T4 binary including the transformed callback and nested Enzyme
+derivatives compiled offline. This is a compilation result only.
+
+The [two-position host replay](growth-host.json) took 179,717
+attempts against 178,892 without the rescaling. The maximum relative
+L2 error in one full history derivative grew from 0.55% to 12.63%.
+The largest changes were in the high-wavenumber matter transfer.
+The relative spectral derivative discrepancy against log time reached
+1.54%. The final smooth-force differences against log time were 0.61%
+and 0.98%. A better final force at one point cannot compensate for
+the deterioration of the individual derivatives. A nonsingular change
+of variables can change the effective error norm and the discretized
+stiff system. The experimental basis is excluded from the sampler CLI.
+
 ## Reproduction
 
 Use the pinned joint environment in a separate CPU process with

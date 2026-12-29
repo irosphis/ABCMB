@@ -14,6 +14,10 @@ if [[ ${10:-} == optics ]]; then
     extra+=(--optical-work)
     budget=6000
 fi
+if [[ ${11:-} == dynamics ]]; then
+    extra+=(--dynamics)
+    budget=9000
+fi
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

@@ -83,3 +83,17 @@ def test_reject_invalid_shapes():
         quiet.layout(10, 7, 3)
     with pytest.raises(ValueError):
         quiet.layout(10, 4, 11)
+
+
+def test_actual_elision_counter():
+    y, t, p, table, rows = problem()
+    tally = jnp.arange(36).reshape(2, 6, 3)
+    for variation in [0.0, 1.0]:
+        mark = jax.jit(exercise)(y.at[3, -1].set(variation), t, p, table, rows)[2]["elided"]
+        history = quiet.audit(tally, mark, 4)
+        assert history.shape == (2, 6, 4)
+        np.testing.assert_array_equal(history[:, :, :3], tally)
+        np.testing.assert_array_equal(
+            history[:, :, 3],
+            np.where(np.arange(6) < 4, tally[:, :, 2], 0) if not variation else np.zeros((2, 6)),
+        )

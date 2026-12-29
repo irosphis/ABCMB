@@ -220,6 +220,22 @@ if __name__ == "__main__":
         help="Use the reduced early hierarchy for forces only",
     )
     p.add_argument(
+        "--force-time",
+        choices=("log", "radiation"),
+        default="log",
+        help="Use log scale factor or the radiation clock for kicks",
+    )
+    p.add_argument(
+        "--late-tau",
+        action="store_true",
+        help="Delay the fourth thermal derivative until reionization",
+    )
+    p.add_argument(
+        "--quiet-tau",
+        action="store_true",
+        help="Skip certified zero perturbation tangents on independent, untiled rows",
+    )
+    p.add_argument(
         "--sensitivity-budget",
         type=int,
         default=0,
@@ -247,4 +263,6 @@ if __name__ == "__main__":
         p.error("The state budget must be zero or at least two")
     if args.chains % args.width or (args.groups and args.wave_tiles != 1):
         p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
+    if args.quiet_tau and (args.sensitivity_budget or args.wave_tiles != 1 or args.groups):
+        p.error("Quiet optical depth needs independent directions and the full untiled output grid")
     run(args)

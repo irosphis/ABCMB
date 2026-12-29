@@ -56,7 +56,7 @@ def build(solver, example, args, log):
     if solver.projection != Projection() or solver.evolution.pcr_precision != "fp64":
         raise ValueError("Require the full FP64 acceptance calculation")
     pe, ss = solver.model.PE, solver.model.SS
-    _, (native, _, _) = stages(solver.model, map_recombination=True)
+    _, (native, _, _) = stages(solver.model, map_recombination=True, late_tau=args.late_tau)
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)
     value_host, log["value_host"] = paired_background(native, example, dual=False)
@@ -78,6 +78,8 @@ def build(solver, example, args, log):
         scan_phases=True,
         max_directions_per_thread=None if args.sensitivity_budget else 1,
         early_system=args.early_system,
+        radiation_time=args.force_time == "radiation",
+        quiet_prefix=(120, 120, 55, 0) if args.quiet_tau else (),
         sensitivity_budget=args.sensitivity_budget,
         split_quotients=True,
         wave_tiles=args.wave_tiles,
@@ -116,6 +118,7 @@ def build(solver, example, args, log):
 
     log.update(
         force_options=asdict(opts),
+        delayed_tau=args.late_tau,
         force_projection=mixed.options(),
         optics=args.projection,
         target_options=solver.evolution.options(),

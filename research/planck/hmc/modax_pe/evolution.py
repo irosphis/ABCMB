@@ -38,12 +38,19 @@ class Options:
     sensitivity_budget: int = 0
     quiet_prefix: tuple[int, ...] = ()
     radiation_time: bool = False
+    normalize_growth: bool = False
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
         if type(self.sensitivity_budget) is not int or self.sensitivity_budget < 0:
             raise ValueError("A nonnegative state budget is required")
         thread_limit(None, self.compact, self.max_directions_per_thread, self.sensitivity_budget)
+        if self.normalize_growth and not (
+            self.early_system and self.compact and self.split_quotients
+        ):
+            raise ValueError(
+                "Growth normalization requires the compact pre-fluid system and stable quotients"
+            )
         if self.radiation_time and not (self.aligned and self.compact and self.split_quotients):
             raise ValueError(
                 "Radiation time requires aligned compact inputs and the stable quotients"
@@ -126,7 +133,7 @@ def solve(waves, batch, options=Options()):
 def _reader(k_host, batch, opts):
     fac, weights = scales(k_host[::-1], batch)
 
-    def evaluate(table, start, cut, initial, saves, *, tile_k=None):
+    def evaluate(table, start, cut, initial, saves, *, tile_k=None, audit_skips=False):
         cols = initial.shape[0]
         if opts.quiet_prefix and (cols != 5 or max(opts.quiet_prefix) > len(k_host)):
             raise ValueError("Quiet rows require four physical tangents and an in-bounds prefix")
@@ -201,7 +208,9 @@ def _reader(k_host, batch, opts):
                 ),
                 phase=reduced,
                 quiet=opts.quiet_prefix[phase] if opts.quiet_prefix else 0,
+                audit_skips=audit_skips,
                 radiation_time=opts.radiation_time,
+                normalize_growth=opts.normalize_growth and reduced == "early",
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,

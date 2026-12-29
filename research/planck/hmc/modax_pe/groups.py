@@ -55,7 +55,7 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, **kwargs):
     )
     end, primals = restore(end)
     saved, histories = restore(saved)
-    steps = steps.reshape(batch, copies, modes, 3)
+    steps = steps.reshape(batch, copies, modes, steps.shape[-1])
     # Any divergence between copies invalidates that mode. A different
     # primal would make the reassembled Jacobian inconsistent.
     ok = jnp.all(steps == steps[:, :1], axis=(1, 3))

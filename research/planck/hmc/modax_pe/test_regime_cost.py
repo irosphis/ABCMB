@@ -19,22 +19,31 @@ def test_balanced_schedule():
         assert Counter(column) == {k: 2 for k in keys}
 
 
-def test_profile(monkeypatch, tmp_path):
+@pytest.mark.parametrize("dynamics", [False, True])
+def test_profile(monkeypatch, tmp_path, dynamics):
     pytest.importorskip("modax")
     from . import evolution, reader
 
     opts = evolution.Options(drop_frozen=True, compact=True, max_directions_per_thread=1)
-    choices = regime_cost.options(opts)
-    assert choices["union"] == opts
+    if dynamics:
+        from dataclasses import replace
+
+        opts = replace(opts, split_quotients=True)
+        choices = regime_cost.dynamics_options(opts)
+        assert choices["quiet"].quiet_prefix == (120, 120, 55, 0)
+        assert choices["radiation"].radiation_time
+    else:
+        choices = regime_cost.options(opts)
+        assert choices["union"] == opts
+        assert choices["budget"].sensitivity_budget == 330
+        assert choices["budget"].max_directions_per_thread is None
     assert choices["early"].early_system
-    assert choices["budget"].sensitivity_budget == 330
-    assert choices["budget"].max_directions_per_thread is None
     calls = []
     t = (3.0, 2.0, 2.5)
 
     def solve(k, batch, config):
         i = list(choices.values()).index(config)
-        return lambda v: v + i
+        return lambda v, **kw: v + i
 
     monkeypatch.setattr(evolution, "solve", solve)
     monkeypatch.setattr(reader, "gpu_resources", lambda *a: dict(grid=(np.int32(8), 1, 1)))
@@ -68,16 +77,18 @@ def test_profile(monkeypatch, tmp_path):
         lambda _: None,
         [mock(0) for _ in range(6)],
         lambda y, c, jac: jnp.zeros_like(y),
+        dynamics=dynamics,
     )
     assert len(calls) == 21
-    assert len(list(tmp_path.glob("regime_*.npz"))) == 18
-    trace = log["regimes"]
-    result = regime_summary(trace)["arms"]
+    assert len(list(tmp_path.glob("*.npz"))) == 18
+    trace = log["dynamics" if dynamics else "regimes"]
+    result = regime_summary(trace, dynamics=dynamics)["arms"]
     json.dumps(result, allow_nan=False)
-    assert result["early"]["paired_median_speedup"] == 1.5
-    assert result["budget"]["paired_median_speedup"] == 0.8
-    assert result["early"]["lowE_changes"] == 48
-    assert result["budget"]["physical_attempts"] == 768
+    _, second, third = choices
+    assert result[second]["paired_median_speedup"] == 1.5
+    assert result[third]["paired_median_speedup"] == (1.2 if dynamics else 0.8)
+    assert result[second]["lowE_changes"] == 48
+    assert result[third]["physical_attempts"] == 768
     trace["runs"][2]["early"]["attempts"] += 1
     with pytest.raises(ArithmeticError):
-        regime_summary(trace)
+        regime_summary(trace, dynamics=dynamics)

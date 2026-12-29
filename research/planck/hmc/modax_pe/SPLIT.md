@@ -27,6 +27,14 @@ with a Gaussian part whose flow is analytic. Approximate nonconservative
 kicks additionally require the explicit reversibility and volume
 argument below.
 
+The optional delayed thermal derivative and the checked zero-direction
+elision are described in [the optical-depth analysis](OPTICAL-DEPTH.md).
+The [radiation coordinate](RADIATION.md) is an opt-in change to the
+dynamics used for the kicks. The independent CUDA endpoint uses
+the original log scale factor, physical background, full radial
+formula and full-angle lensing calculation. Neither the trial
+clock nor a secant of the lowE table enters its acceptance score.
+
 ## Coordinates and map
 
 Use the [fixed metric](STREAM.md) with the pilot covariance and curvature

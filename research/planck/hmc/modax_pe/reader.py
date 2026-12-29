@@ -45,6 +45,7 @@ def _specialization(
     phase=None,
     split_quotients=False,
     radiation_time=False,
+    normalize_growth=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -71,6 +72,14 @@ def _specialization(
         callback = reduced_rhs(split_quotients)
     elif split_quotients:
         callback, sparse = build(True)
+    if normalize_growth:
+        from .growth import condition
+
+        if phase != "early" or columns[0] != 0:
+            raise ValueError("Growth normalization needs metric-first pre-fluid data")
+        callback = condition(callback)
+        sparse = sparse.copy()
+        np.fill_diagonal(sparse, True)
     if radiation_time:
         from .radiation_time import reparameterize
 
@@ -130,6 +139,7 @@ def gpu_resources(config, directions, count, phase=None):
         tag,
         config.split_quotients,
         config.radiation_time,
+        config.normalize_growth and tag == "early",
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -198,7 +208,9 @@ def segment(
     constants=None,
     phase=None,
     quiet=0,
+    audit_skips=False,
     radiation_time=False,
+    normalize_growth=False,
     split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -211,7 +223,15 @@ def segment(
     if not 0.0 < tighten <= 1.0:
         raise ValueError("Use a positive tolerance multiplier at most one")
     system, options = _specialization(
-        columns - 1, stage_loop, fused, lu, compact, phase, split_quotients, radiation_time
+        columns - 1,
+        stage_loop,
+        fused,
+        lu,
+        compact,
+        phase,
+        split_quotients,
+        radiation_time,
+        normalize_growth,
     )
     if phase is not None:
         sub = layout(phase, compact)
@@ -220,6 +240,11 @@ def segment(
         initial = full[..., np.asarray(sub.active)]
         # Keep the same RMS error including the exact zeros of omitted rows.
         weights = weights[:, sub.active] * np.sqrt(states / N)
+    if normalize_growth:
+        from .growth import basis, scale
+
+        factor = scale(times, p[..., :1])
+        initial = basis(initial, factor[..., 0])
     settings = SolveSettings(1.0e-4 * tighten, 1.0e-6 * tighten, 0.01, max_steps, weights)
     count = batch * waves
     table = tab.reshape(batch, tab.shape[1], -1)
@@ -272,6 +297,9 @@ def segment(
         )
     end = last.reshape(waves, batch, columns, states).transpose(2, 1, 0, 3)
     saved = q.reshape(waves, batch, times.shape[-1], columns, -1).transpose(3, 1, 0, 2, 4)
+    if normalize_growth:
+        end = basis(end, factor[..., -1], undo=True)
+        saved = basis(saved, factor, undo=True)
     if phase is not None:
         end = full.at[..., np.asarray(sub.active)].set(end)
     counts = jnp.stack(
@@ -281,4 +309,8 @@ def segment(
         ],
         -1,
     )
+    if audit_skips:
+        from .quiet import audit
+
+        counts = audit(counts, stats.get("elided", False), quiet)
     return end, saved, counts
