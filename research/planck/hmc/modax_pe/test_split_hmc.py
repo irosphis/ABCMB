@@ -140,3 +140,53 @@ def test_momentum_error_cancels_the_common_rotation_force():
         compare_forces(0 * a, b, 0.2, 2)
     with pytest.raises(ValueError):
         compare_forces(a, b, -0.1, 2)
+
+
+def test_grouped_columns_match_separate_whitened_forces():
+    from score import make_force
+    from .split_model import grouped_score
+    from .split_hmc import contracted
+
+    rng = np.random.default_rng(9)
+    z = jnp.array(rng.normal(size=(16, 27)))
+    root = jnp.eye(27).at[4, 23].set(0.15)
+    weights = jnp.array(rng.normal(size=(6, 4, 5)))
+
+    def decode(q):
+        return jnp.sinh(q), jnp.sum(jnp.log(jnp.cosh(q)), axis=-1)
+
+    def theory(rows):
+        return jnp.einsum("ij,jkl->ikl", jnp.sin(rows[:, :6]), weights)
+
+    def score(rows, c):
+        return jnp.stack(
+            (
+                rows[:, 8] * c[:, 0, 2],
+                c[:, 2, 1] ** 2,
+                jnp.floor(c[:, 1, 3]),
+                -0.05 * jnp.sum(rows**2, axis=1),
+            ),
+            axis=1,
+        )
+
+    def optics(h, t, b, arrays):
+        return theory(h), jnp.einsum("ij,jkl->jikl", jnp.cos(h[:, :6]), weights)
+
+    def reference(position):
+        x, ld = decode(position @ root.T)
+        parts = score(x, theory(x))
+        return (parts.sum(-1) + ld).sum()
+
+    project = grouped_score(optics, make_force(score))
+
+    def joint(x, arrays, *, contract):
+        assert contract
+        return project(x, None, None, arrays, x)
+
+    force = contracted(joint, decode)
+    batch = jax.jit(jax.vmap(lambda p: force(p, root, None)))
+    result = batch(z.reshape(4, 4, -1))
+    np.testing.assert_allclose(
+        result[1].reshape(z.shape), jax.grad(reference)(z), rtol=1.0e-11, atol=1.0e-11
+    )
+    np.testing.assert_allclose(result[0].sum(), reference(z), rtol=1.0e-12, atol=1.0e-12)

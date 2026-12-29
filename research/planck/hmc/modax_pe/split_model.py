@@ -40,7 +40,21 @@ def endpoint_sky(solver, decode, variant):
     return sky, (table, angular, ()), projection
 
 
-def build(solver, example, args, log, *, projection_force=None, ahead=None):
+def grouped_score(optics, score):
+    """Reduce six physical columns to one force before crossing a chain-group boundary."""
+    from score import pullback
+
+    def project(h, times, background, arrays, rows):
+        c, jac = optics(h, times, background, arrays)
+        if jac.shape != (6, *c.shape) or c.shape[0] != len(rows):
+            raise ValueError("Expected six independent spectral columns per physical row")
+        parts, gx, gc = score(rows, c)
+        return c, parts, pullback(gx, gc, jac)
+
+    return project
+
+
+def build(solver, example, args, log, *, projection_force=None, group_force=None, ahead=None):
     """One compiled scan may use modax FP32 and the independent FP64 warp kernel.
 
     modax precision is process-wide. The warp implementation does not share
@@ -181,6 +195,11 @@ def build(solver, example, args, log, *, projection_force=None, ahead=None):
             (),
         )
 
+    if group_force is not None:
+        if projected is not None:
+            raise ValueError("Choose either grouped columns or the optical adjoint")
+        projected = grouped_score(optics, group_force)
+
     def joint(y, arrays, *, contract=False, queue=()):
         # The pilot needs spectral columns for the metric. The orbit only
         # needs their contraction with one score cotangent per cosmology.
@@ -217,7 +236,8 @@ def build(solver, example, args, log, *, projection_force=None, ahead=None):
 
     log.update(
         force_options=asdict(opts),
-        adjoint_sky=projected is not None,
+        adjoint_sky=projection_force is not None,
+        group_pullback=group_force is not None,
         delayed_tau=args.late_tau,
         force_cell_order=args.force_cells,
         host_workers=args.host_workers,

@@ -67,6 +67,7 @@ def launch(
     state = jax.random.PRNGKey(args.seed), z, logp, dummy, parts
     snapshot(args.out, report)
     first, report["force_build"] = compile_call(proposal, force_inputs)
+    snapshot(args.out, report)
     trial, report["force"] = timed(first, force_inputs, args.warm)
     if ahead is not None:
         from .chain_groups import compare_schedule
@@ -206,6 +207,7 @@ def _run(args, ahead):
         args,
         r,
         projection_force=proposal_force if args.adjoint_sky else None,
+        group_force=proposal_force if args.group_pullback else None,
         ahead=ahead,
     )
     r.update(
@@ -264,7 +266,7 @@ def _run(args, ahead):
         root,
         origin,
         compile_call,
-        reference_force=grad if args.adjoint_sky else None,
+        reference_force=grad if args.adjoint_sky or args.group_pullback else None,
         ahead=ahead,
         pilot_rows=pilot_rows,
     )
@@ -326,6 +328,11 @@ if __name__ == "__main__":
         help="Stream wave panels and Limber evaluations within the shared projector",
     )
     p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
+    p.add_argument(
+        "--group-pullback",
+        action="store_true",
+        help="Contract the six spectral columns with the score inside each chain group",
+    )
     p.add_argument(
         "--adjoint-sky",
         action="store_true",
@@ -426,6 +433,8 @@ if __name__ == "__main__":
         p.error("The lensing moment and response options require the shared projection")
     if args.bounded_sky and args.projection != "shared":
         p.error("Panel and Limber streaming require the shared projection")
+    if args.adjoint_sky and args.group_pullback:
+        p.error("Choose either grouped columns or the optical adjoint")
     if args.adjoint_sky and args.projection != "shared":
         p.error("The optical adjoint requires the shared projection")
     if args.reduce_waves and (not args.bounded_sky or args.adjoint_sky):
