@@ -103,7 +103,14 @@ def advance(args, report, state, context, kernel, device, physical, compile_call
 
     for i in range(first, args.blocks):
         before = state
+        counters = report.get("host_counters", [])
+        previous = [dict(d) for d in counters]
         (state, trace), record = timed(runner, (state, dt, *context))
+        if counters:
+            record["host"] = [
+                {k: now[k] - start[k] for k in now}
+                for now, start in zip(counters, previous, strict=True)
+            ]
         if any(t.devices() != {device} for t in jax.tree.leaves((state, trace))):
             raise RuntimeError("All retained state and trace arrays must be on the selected device")
         if not bool(finite(state, trace)):

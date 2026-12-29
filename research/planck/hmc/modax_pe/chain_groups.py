@@ -10,7 +10,7 @@ from jax.experimental import io_callback
 
 
 class Ahead:
-    """One queued exact background, checked before use and drained within each solve.
+    """One queued exact background, drained within each solve or interleaved orbit.
 
     A context belongs to one sequential sampler. An ordered callback
     starts the next group's host calculation before returning this one.
@@ -21,6 +21,7 @@ class Ahead:
         self.pending = None
         self.pool = None
         self.counters = []
+        self.endpoint = None
         self.enabled = True
 
     def configure(self, enabled):
@@ -47,16 +48,31 @@ class Ahead:
         if kind is None and pending is not None:
             raise RuntimeError("An independent background was never consumed")
 
-    def bind(self, callback, structs):
-        clock = dict(calls=0, queued=0, ready=0, producer_s=0.0, visible_s=0.0, queued_wait_s=0.0)
+    def bind(self, callback, structs, *, endpoint=False):
+        if endpoint:
+            if self.endpoint is not None:
+                raise ValueError("Only one endpoint producer may be bound")
+            self.endpoint = callback
+        clock = dict(
+            calls=0,
+            queued=0,
+            ready=0,
+            producer_s=0.0,
+            visible_s=0.0,
+            queued_wait_s=0.0,
+            crossing=0,
+            crossing_ready=0,
+            crossing_producer_s=0.0,
+            crossing_wait_s=0.0,
+        )
         self.counters.append(clock)
 
-        def timed(x):
+        def timed(producer, x):
             start = perf_counter()
-            result = callback(x)
+            result = producer(x)
             return result, perf_counter() - start
 
-        def take(x, following, more, receipt):
+        def take(x, following, more, receipt, to_endpoint, first):
             del receipt  # A data dependency on the preceding GPU result.
             if self.pool is None:
                 raise RuntimeError("A closed background producer cannot execute")
@@ -77,12 +93,15 @@ class Ahead:
                 ready = future.done()
                 result, cost = future.result()
             else:
-                result, cost = timed(now)
+                result, cost = timed(callback, now)
             duration = perf_counter() - start
             if bool(more) and self.enabled:
                 # The callback argument belongs to JAX. The host job owns a separate buffer.
                 next_rows = np.array(following, order="C", copy=True)
-                self.pending = callback, next_rows, self.pool.submit(timed, next_rows)
+                producer = self.endpoint if bool(to_endpoint) else callback
+                if producer is None:
+                    raise RuntimeError("An endpoint background was requested before binding it")
+                self.pending = producer, next_rows, self.pool.submit(timed, producer, next_rows)
             clock["calls"] += 1
             clock["queued"] += int(queued)
             clock["ready"] += int(ready)
@@ -90,10 +109,17 @@ class Ahead:
             clock["visible_s"] += duration
             if queued:
                 clock["queued_wait_s"] += duration
+                if bool(first):
+                    clock["crossing"] += 1
+                    clock["crossing_ready"] += int(ready)
+                    clock["crossing_producer_s"] += cost
+                    clock["crossing_wait_s"] += duration
             return result
 
-        def submit(x, following, more, receipt):
-            return io_callback(take, structs, x, following, more, receipt, ordered=True)
+        def submit(x, following, more, receipt, to_endpoint=False, first=False):
+            return io_callback(
+                take, structs, x, following, more, receipt, to_endpoint, first, ordered=True
+            )
 
         return submit
 
@@ -139,6 +165,38 @@ def evaluate(rows, host, device, groups, *, prefetch=False, columns=False):
             raise ValueError("Expected six physical sensitivity columns per group")
         return flatten(c), jnp.swapaxes(jac, 0, 1).reshape(6, len(rows), *jac.shape[3:])
     return jax.tree.map(flatten, stacked)
+
+
+def production_work(report):
+    """Check calls across sealed blocks, excluding pilots, compilation and reverse diagnostics."""
+    if "host_counters" not in report or "host" not in report["series"][0]:
+        return None
+    groups, steps, count = report["chain_groups"], report["steps"], report["block"]
+    crossing = report.get("interleave", False)
+    result = {"endpoint": {}, "force": {}, "prefetched_blocks": 0}
+    for block in report["series"]:
+        # split_model binds the endpoint first. A resumed allocation may
+        # independently enable or disable prefetch after its paired check.
+        value, force = block["host"]
+        enabled = bool(value["queued"])
+        result["prefetched_blocks"] += int(enabled)
+        for name, stats, calls, changes in (
+            ("endpoint", value, 1, 1),
+            ("force", force, steps, steps - 1),
+        ):
+            across = changes * count if crossing and enabled else 0
+            queued = calls * (groups - 1) * count + across if enabled else 0
+            if (
+                stats["calls"] != calls * groups * count
+                or stats["crossing"] != across
+                or stats["queued"] != queued
+                or not (0 <= stats["crossing_ready"] <= across)
+                or not (stats["crossing_ready"] <= stats["ready"] <= queued)
+            ):
+                raise ValueError(f"Incomplete host schedule for {name}")
+            for k, v in stats.items():
+                result[name][k] = result[name].get(k, 0) + v
+    return result
 
 
 def compare_schedule(service, compiled, batches, *args):

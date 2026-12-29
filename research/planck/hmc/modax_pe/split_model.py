@@ -100,12 +100,14 @@ def build(solver, example, args, log, *, projection_force=None, ahead=None):
     accept = make_call(pe, Grid(), 0, warp=True, evolution=solver.evolution)
     full, target_arrays, target_projection = endpoint_sky(solver, decode, args.endpoint_sky)
 
-    def value(y, arrays):
+    def value(y, arrays, *, queue=()):
         def one(rows, prepared):
             physical, background = prep(prepared)
             h, stats = accept(*physical, pe.k_axis_perturbations)
             return checked(h, stats, full, (physical[-1], background, arrays), solver.samples)[0]
 
+        if queue:
+            return one(y, value_host(y[:, :6], *queue))
         return evaluate(y, value_host, one, groups, prefetch=args.prefetch)
 
     opts = replace(
@@ -173,13 +175,15 @@ def build(solver, example, args, log, *, projection_force=None, ahead=None):
             (),
         )
 
-    def joint(y, arrays, *, contract=False):
+    def joint(y, arrays, *, contract=False, queue=()):
         # The pilot needs spectral columns for the metric. The orbit only
         # needs their contraction with one score cotangent per cosmology.
         if (contract and (projected is None or y.shape[-1] != 27)) or (
             not contract and y.shape[-1] != 6
         ):
             raise ValueError("Supply six physical inputs for a pilot or 27 for a projected force")
+        if queue:
+            return joint_group(y, force_host(y[:, :6], *queue), arrays, contract)
         return evaluate(
             y,
             force_host,

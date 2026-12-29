@@ -39,7 +39,7 @@ def paired_background(native, example, *, dual=True, split=False, workers=1, ahe
         with ThreadPoolExecutor(min(workers, len(pairs))) as pool:
             return stack(*pool.map(run, tuple(pairs)))
 
-    return host_tree(produce, example, split=split, ahead=ahead)
+    return host_tree(produce, example, split=split, ahead=ahead, endpoint=not dual)
 
 
 def pack(x):

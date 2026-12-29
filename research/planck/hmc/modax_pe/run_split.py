@@ -109,6 +109,20 @@ def launch(
         lambda z, b, f, t: proposal(z, b, f),
         lambda z, b, f, t: endpoint(z, b, t),
     )
+    if args.interleave:
+        from .kick_groups import interleave
+
+        orbit = interleave(
+            jnp.asarray(origin),
+            shift,
+            args.chain_groups,
+            decode,
+            joint,
+            value,
+            score,
+            lowe=lowe,
+            adjoint=reference_force is not None,
+        )
     kernel = block(None, steps=args.steps, count=args.block, orbit=orbit)
     advance(args, report, state, (root, *arrays), kernel, device, physical, compile_call)
 
@@ -155,6 +169,7 @@ def _run(args, ahead):
         endpoint="CUDA Rodas5P FP64",
         atomic_rates=True,
         integrator="split",
+        interleave=args.interleave,
         pilot=info,
         seed=args.seed,
         names=names,
@@ -273,6 +288,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Prepare the following independent group on the CPU during a GPU evaluation",
     )
+    p.add_argument(
+        "--interleave",
+        action="store_true",
+        help="Carry the CPU queue across kicks and into the FP64 endpoint",
+    )
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument(
         "--reduce-waves",
@@ -387,6 +407,8 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.interleave and not args.prefetch:
+        p.error("Interleaving needs the ordered chain-group producer (--prefetch)")
     if args.prefetch and args.chain_groups == 1:
         p.error("Prefetch needs at least two independent chain groups")
     if args.chains % args.chain_groups or args.chains // args.chain_groups not in (2, 4, 8):

@@ -32,7 +32,7 @@ The actual schedule also includes the callback and scan overhead.
   checks producer identity, shape, dtype and all input bytes. A scalar
   from the preceding spectrum ties the next transfer to its computation.
   A mismatch, an incomplete queue or a callback failure aborts the run.
-* Look-ahead lasts only within one physical evaluation. No speculative
+* With `--prefetch` alone, look-ahead lasts only within one physical evaluation. No speculative
   next kick or next transition is started. The force and endpoint keep
   distinct producers. Flattening restores the full chain order, including
   the separate direction axis on the six spectral columns. The existing
@@ -61,6 +61,58 @@ number of submissions, ready jobs, cumulative producer time, visible
 host time and waiting time for queued data. Visible work and producer
 work overlap. They must not be added.
 
+## Carrying work across kicks
+
+With `--prefetch --interleave` the [orbit](kick_groups.py) scans the
+pairs (physical evaluation, group) in time order. Immediately after a
+force is available for group zero, apply its momentum update and the
+same half rotations as in the [reference integrator](split_hmc.py). Its
+next physical coordinates are now known. While the last group runs on
+the GPU, the CPU can start group zero's next background. The final
+handoff changes producer from a differentiated background to the FP64
+endpoint's value-only background. Neither host result is reused at a
+different position. Store the decoded input in the scan carry to
+preserve its bit pattern across the queue boundary.
+
+For two groups A and B and two kicks the schedule is
+
+| GPU consumes | CPU may prepare |
+| --- | --- |
+| A, kick 1 | B, kick 1 |
+| B, kick 1 | A, kick 2 |
+| A, kick 2 | B, kick 2 |
+| B, kick 2 | A, endpoint |
+| A, endpoint | B, endpoint |
+| B, endpoint | Nothing |
+
+The GPU only needs one group's history and optical derivatives. All
+chains keep their individual position, momentum and likelihood. Random
+draws and the Metropolis correction stay outside this scan. The queue
+is empty before every new momentum draw. There is no prediction of
+future acceptances.
+
+With $g$ groups and $s$ kicks, both schedules do $g(s+1)$ host jobs
+per transition. Prefetch within each evaluation queues $(g-1)(s+1)$
+jobs. Continuous prefetch queues $g(s+1)-1$. Each new handoff can
+hide at most the smaller of the preceding device time and the next
+host job. A queued job need not be finished at the time of use.
+
+Block records contain counter differences. The [analysis](stream_analysis.py)
+checks expected job counts and reports production-only work by producer.
+`crossing` counts jobs taken by the first group of the next physical
+evaluation. `crossing_wait_s` counts time waiting to retrieve them.
+`crossing_producer_s` measures how long the jobs ran. The difference
+estimates hidden producer time, excluding changes in GPU scheduling,
+transfer and compilation. Measure total throughput separately. The
+pre-run force comparison still measures only within-evaluation prefetch.
+
+The [CPU tests](test_kick_groups.py) exercise both column and contracted
+forces, a nonlinear transform, a guide, a different value-only endpoint
+and discontinuous scores. For 16 chains the complete five-transition
+blocks match the reference within $5\times10^{-13}$ absolute and
+relative tolerances. They also check disabling host look-ahead on the
+interleaved path and rejecting a missing or duplicate endpoint binding.
+
 ## Host evidence and commands
 
 On CPU, for both value and derivative paths, the [replay](group_replay.py)
@@ -84,9 +136,9 @@ bit pattern, and switching schedules with a pending job.
 ```bash
 export PYTHONPATH="$HMC:$HMC/..:$HMC/../../.."
 JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m modax_pe.group_replay "$WORK/positions.npz" group-host.json
-JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m pytest -q --import-mode=importlib "$HMC/modax_pe/test_chain_groups.py"
+JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m pytest -q --import-mode=importlib "$HMC/modax_pe/test_chain_groups.py" "$HMC/modax_pe/test_kick_groups.py"
 bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" stream "$WORK/positions.npz" \
-    --split --chains 16 --chain-groups 2 --prefetch --host-workers 2 \
+    --split --chains 16 --chain-groups 2 --prefetch --interleave --host-workers 2 \
     --projection shared --width 4 --bounded-sky --radial-families 2 \
     --steps 2 --dt .58 --block 8 --blocks 4
 ```

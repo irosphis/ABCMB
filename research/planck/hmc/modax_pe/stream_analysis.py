@@ -145,6 +145,8 @@ def analyze(base, out, controls):
         min_joint_bulk_per_second=stats["joint"]["min_ess_bulk"] / duration,
     )
     if split:
+        from .chain_groups import production_work
+
         if s["endpoint"] != "CUDA Rodas5P FP64" or s["diagnostic_precision"]:
             raise ValueError("Unexpected split endpoint")
         perf.update(
@@ -156,8 +158,10 @@ def analyze(base, out, controls):
             chain_groups=s.get("chain_groups", 1),
             group_size=s.get("group_size", s["chains"]),
             prefetch=s.get("prefetch", False),
+            interleave=s.get("interleave", False),
             prefetch_check=s.get("prefetch_check"),
             host_counters=s.get("host_counters"),
+            production_host=production_work(s),
             initial_force_vs_columns=s.get("initial_force_vs_columns"),
             target_build=s["target_build"],
             target=s["target_cost"]["median_s"],
