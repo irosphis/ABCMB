@@ -410,7 +410,7 @@ if __name__ == "__main__":
     )
     p.add_argument(
         "--endpoint-sky",
-        choices=("native", "linear", "paired"),
+        choices=("native", "linear", "paired", "packed"),
         default="native",
         help="Full-angle moving FP64 projection for both sides of the Metropolis test",
     )

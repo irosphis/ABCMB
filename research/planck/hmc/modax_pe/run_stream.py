@@ -226,6 +226,7 @@ def run(args):
         scan_phases=True,
         max_directions_per_thread=1,
         wave_tiles=args.wave_tiles,
+        merge_saves=args.merge_saves,
     )
     r.update(
         kernel=kernel_info,
@@ -360,6 +361,11 @@ if __name__ == "__main__":
     p.add_argument("--early-system", action="store_true", help="Use the reduced early hierarchy")
     p.add_argument("--angular-response", action="store_true")
     p.add_argument(
+        "--merge-saves",
+        action="store_true",
+        help="Apply the moving-output derivative after combining the aligned intervals",
+    )
+    p.add_argument(
         "--foreground",
         type=int,
         default=0,
@@ -372,7 +378,7 @@ if __name__ == "__main__":
     )
     p.add_argument(
         "--endpoint-sky",
-        choices=("native", "linear", "paired"),
+        choices=("native", "linear", "paired", "packed"),
         default="native",
         help="The same full-angle FP64 moving projection at every drift, including the endpoint.",
     )

@@ -25,7 +25,8 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
     monopoles = object()
     monkeypatch.setattr(lens_map, "build", lambda ss: monopoles)
     monkeypatch.setattr(debye_pair, "coefficients", lambda spec: spec + 2)
-    for variant in ("native", "linear", "paired"):
+    monkeypatch.setattr(debye_pair, "pack", lambda values: values + 4)
+    for variant in ("native", "linear", "paired", "packed"):
         t, a, mode = full_inputs(solver, variant)
         assert all(v is ref for v, ref in zip(t[:2], solver.table, strict=True))
         assert mode.fraction is None and mode.angular == "float64" and mode.support == "full"
@@ -33,9 +34,9 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
             assert a is solver.angular
         else:
             assert a == (solver.angular, monopoles)
-        if variant == "paired":
-            assert mode.radial == "paired64" and len(t) == 3
-            np.testing.assert_array_equal(t[-1], [3, 3])
+        if variant in ("paired", "packed"):
+            assert mode.radial == variant + "64" and len(t) == 3
+            np.testing.assert_array_equal(t[-1], [3, 3] if variant == "paired" else [7, 7])
         else:
             assert mode.radial is None and len(t) == 2
     with pytest.raises(ValueError):

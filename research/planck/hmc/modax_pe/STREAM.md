@@ -102,8 +102,11 @@ spline operators](../projection/CHANNELS.md). The optional `paired` choice
 also replaces the tail evaluations with the [adjacent-order table](../projection/DEBYE.md).
 Each applies throughout the pilot, trajectory, acceptance calculation
 and reverse run. Both keep the moving grid, original wave range, all
-angles in FP64 and the original six spectral columns. The paired table
-adds a small approximation to the Debye expression. The reference
+angles in FP64 and the original six spectral columns. The `packed` variant uses the same coefficients as `paired` in tiles.
+Both direct and split drivers support `--merge-saves` for differentiating
+the moving outputs once after joining intervals.
+The [endpoint measurements](ENDPOINTS.md) include both effects.
+The paired table adds a small approximation to the Debye expression. The reference
 choice remains `native`. The shared, rescaled quadrature and the
 reduced-angle proposal have no role in this direct driver.
 
@@ -219,3 +222,19 @@ chain and reports rank diagnostics, effective sample sizes, Monte
 Carlo errors, quantiles and correlations. It exports all 27 parameters
 and a six-dimensional corner plot. A short run, an experimental
 precision or poor joint mixing requires a separate qualification.
+
+For each independent control, [limits.py](../reference/limits.py)
+reports Monte Carlo uncertainty of the median and both ends of the
+central 68% and 95% intervals for all six cosmological coordinates.
+It estimates ESS on split-chain indicators of draws below the
+quantile. Following [Vehtari et al.](https://arxiv.org/abs/1903.08008)
+it maps a central one-standard-deviation beta interval for the rank
+back through the empirical quantile function. Half the resulting
+width estimates the Monte Carlo error. Errors of independent runs
+combine in quadrature. The 30 differences are correlated and should
+be interpreted together with the joint diagnostics and the
+fixed-position numerical comparisons.
+
+```bash
+python -m reference.limits analysis/direct controls/class analysis/class-limits.json
+```

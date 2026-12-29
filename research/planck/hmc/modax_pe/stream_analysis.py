@@ -9,6 +9,7 @@ import numpy as np
 from reference.contours import CAPTION, plot
 from reference.cost import telemetry
 from reference.diagnose import comparison, summarize, write
+from reference.limits import run as compare_limits
 from reference.samples import NAMES, read_json
 
 from .compare_interior import round_trip
@@ -156,6 +157,7 @@ def analyze(base, out, controls):
         host_workers=s.get("host_workers", 1),
         atomic_rates=s.get("atomic_rates", False),
         angular_response=s.get("angular_response", False),
+        merged_saves=s.get("options", {}).get("merge_saves", False),
         scan_s=s["series"][-1]["end"] - s["series"][0]["start"],
         through_first_block_s=s["series"][0]["end"] - first_start,
         allocations=1 + len(earlier) + s.get("missing_boards", 0),
@@ -226,6 +228,7 @@ def analyze(base, out, controls):
         if other["run"].get("seed") == s["seed"]:
             raise ValueError("Independent random streams required")
         write(comparison(stats, other), out / (p.name + "-contrast.json"))
+        compare_limits(stem, p, out / (p.name + "-limits.json"))
         plot(
             stem,
             p,

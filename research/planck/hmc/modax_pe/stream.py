@@ -82,17 +82,19 @@ def chunks(background, encode, evolve, decode, project, samples):
 
 def full_inputs(solver, variant):
     """Build one set of full-angle FP64 arrays for a moving-grid trajectory or endpoint."""
-    from projection import debye_pair, lens_map
+    from projection import lens_map
+    from projection.local import initial_values
     from projection.options import Projection
 
-    if variant not in ("native", "linear", "paired") or solver.projection != Projection():
+    if variant not in ("native", "linear", "paired", "packed") or solver.projection != Projection():
         raise ValueError("Require an unmodified full-angle FP64 geometry")
     table, angular = solver.table, solver.angular
     if variant != "native":
         angular = (angular, lens_map.build(solver.model.SS))
-    if variant == "paired":
-        coefficients = jax.device_put(debye_pair.coefficients(table[0]), solver.gpu)
-        return (*table, coefficients), angular, Projection(radial="paired64")
+    if variant in ("paired", "packed"):
+        radial = variant + "64"
+        coefficients = jax.device_put(initial_values(table[0], radial), solver.gpu)
+        return (*table, coefficients), angular, Projection(radial=radial)
     return table, angular, solver.projection
 
 
