@@ -2,10 +2,15 @@
 positions=$(realpath "${4:?Supply the frozen posterior positions}")
 test -s "$positions"
 shift 4
+driver=modax_pe.run_stream
+if [[ ${1:-} == --split ]]; then
+    driver=modax_pe.run_split
+    shift
+fi
 python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03
 export PYTHONPATH="$root/scratch/stream-src:$PYTHONPATH"
 export NUMBA_CACHE_DIR="$root/cache-stream"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
 ulimit -c 0
-run stream 34200 python -m modax_pe.run_stream out/stream "$PLANCK_DATA" "$positions" "$@"
+run stream 34200 python -m "$driver" out/stream "$PLANCK_DATA" "$positions" "$@"
 test "$(cat stream.exit)" = 0 && test -s out/stream/reverse.npz || exit 4

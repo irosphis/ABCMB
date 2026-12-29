@@ -71,13 +71,16 @@ def verlet(evaluate):
     )
 
 
-def block(evaluate, *, steps, count, interior=None):
+def block(evaluate, *, steps, count, interior=None, orbit=None):
     """Batch chains along the leading axis and advance time sequentially.
 
     Optionally use a second deterministic force only on internal points.
     The endpoint forces and target values are always from evaluate. The
     same sequence of force policies applies on the reversed orbit.
+    Alternatively, an explicit orbit can supply the full reversible map.
     """
+    if (orbit is None) == (evaluate is None) or (orbit is not None and interior is not None):
+        raise ValueError("Choose the Verlet force path or a single explicit orbit")
     if min(steps, count) < 1:
         raise ValueError("Use a positive number of steps and transitions")
 
@@ -85,7 +88,8 @@ def block(evaluate, *, steps, count, interior=None):
         raise ValueError("A separate interior force needs at least two drifts")
 
     def run(state, dt, root, *context, launches=None):
-        step = verlet(lambda y: evaluate(y, root, *context))
+        if orbit is None:
+            step = verlet(lambda y: evaluate(y, root, *context))
         if interior is not None:
             inner = verlet(lambda y: interior(y, root, *context))
 
@@ -101,7 +105,9 @@ def block(evaluate, *, steps, count, interior=None):
                     (start, parts),
                     (initial, components),
                 )
-            if interior is None:
+            if orbit is not None:
+                end, history = orbit(start, dt, steps, root, *context)
+            elif interior is None:
                 end, history = jax.lax.scan(lambda s, _: step(s, dt), start, None, length=steps)
             else:
                 mid, prefix = jax.lax.scan(lambda s, _: inner(s, dt), start, None, length=steps - 1)

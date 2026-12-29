@@ -1,4 +1,4 @@
-"""Reconstruct every Verlet substep and BlackJAX acceptance test on CPU."""
+"""Reconstruct every substep and BlackJAX acceptance test on CPU."""
 
 import argparse
 import json
@@ -12,7 +12,7 @@ from dynamics import amplitude_coordinates, coordinates, refresh
 from reference.cost import telemetry
 
 
-def trace(initial, blocks, dt, seed, physical):
+def trace(initial, blocks, dt, seed, physical, *, origin=None):
     """Use only stored forces and components, without rerunning the solver."""
     q = initial["z"]
     force = initial["force"]
@@ -43,15 +43,28 @@ def trace(initial, blocks, dt, seed, physical):
             p = np.asarray(start.momentum)
             check("momentum", record["p0"][i], p)
             y, g = q, force
-            for step in range(record["position"].shape[1]):
-                p = p + 0.5 * dt * g
-                y = y + dt * p
+            length = record["position"].shape[1]
+            for step in range(length):
+                if origin is None:
+                    p = p + 0.5 * dt * g
+                    y = y + dt * p
+                else:
+                    # Replay adjacent half rotations as one full angle in NumPy.
+                    angle = 0.5 * dt if step in (0, length - 1) else dt
+                    c, s = np.cos(angle), np.sin(angle)
+                    u = y - origin
+                    y, p = origin + c * u + s * p, c * p - s * u
                 check("drift", record["position"][i, step], y)
                 x, ld = physical(y)
                 check("inputs", record["trial"][i, step], x)
                 check("log_jacobian", record["ld"][i, step], ld)
                 g = record["force"][i, step]
-                p = p + 0.5 * dt * g
+                if origin is None:
+                    p = p + 0.5 * dt * g
+                elif step < length - 1:
+                    p = p + dt * (g + y - origin)
+                else:
+                    np.testing.assert_array_equal(g, np.zeros_like(g))
             check("kick", record["p1"][i], p)
             raw = record["parts"][i, -1]
             proposed = raw.sum(-1) + ld
@@ -110,6 +123,20 @@ def audit(folder, samples):
         _, decode = amplitude_coordinates(encode, decode, center, scale)
     with np.load(folder / "metric.npz", allow_pickle=False) as f:
         shift, root = f["shift"], f["root"]
+        origin = None
+        if report.get("integrator") == "split":
+            origin = f["origin"]
+            if (
+                sha256(np.ascontiguousarray(origin).tobytes()).hexdigest()
+                != report["origin_sha256"]
+            ):
+                raise ValueError("Inconsistent rotation center")
+            np.testing.assert_allclose(
+                shift + origin @ root.T,
+                np.broadcast_to(f["pilot_mean"], shift.shape),
+                atol=1e-11,
+                rtol=0,
+            )
 
     if sha256(np.ascontiguousarray(root).tobytes()).hexdigest() != report["metric_sha256"]:
         raise ValueError("The preconditioner differs from the recorded metric")
@@ -126,7 +153,13 @@ def audit(folder, samples):
                 data = dict(f)
                 if data["z"].shape != (report["block"], report["chains"], len(names)):
                     raise ValueError("Unexpected scan length")
-                shape = (report["block"], report["steps"], report["chains"], 4, 2509)
+                calls = report["steps"] + int(origin is not None)
+                shape = (report["block"], calls, report["chains"], 4, 2509)
+                if (
+                    data["position"].shape[1] != calls
+                    or data["force"].shape != data["position"].shape
+                ):
+                    raise ValueError("Unexpected number of physical calls")
                 if report.get("spectra") == "first orbit per block":
                     with np.load(folder / f"sky_{i:04d}.npz", allow_pickle=False) as sky:
                         if sky["c"].shape != shape[1:] or not np.isfinite(sky["c"]).all():
@@ -142,7 +175,7 @@ def audit(folder, samples):
                 yield data
 
     with np.load(folder / "initial.npz", allow_pickle=False) as f:
-        result = trace(dict(f), blocks(), report["dt"], report["seed"], physical)
+        result = trace(dict(f), blocks(), report["dt"], report["seed"], physical, origin=origin)
     with (
         np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,
         np.load(folder / f"block_{report['blocks'] - 1:04d}.npz", allow_pickle=False) as last,

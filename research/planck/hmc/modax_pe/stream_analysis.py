@@ -80,8 +80,10 @@ def analyze(base, out, controls):
     if raw["x"].shape != (s["completed"], s["chains"], 27):
         raise ValueError("Missing positions")
     duration = s["end"] - s["start"]
+    split = s.get("integrator") == "split"
+    source = "ABCMB-split" if split else "ABCMB-modax-direct"
     info = dict(
-        source="ABCMB-modax-direct",
+        source=source,
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
         chains=s["chains"],
@@ -98,14 +100,20 @@ def analyze(base, out, controls):
     stem = out / "direct"
     write(stats, stem.with_suffix(".json"))
     np.savez(stem.with_suffix(".npz"), x=x, names=np.asarray(NAMES))
-    export(out / "ABCMB-direct-HMC-27.csv", x, raw, stats["discarded_per_chain"])
+    export(
+        out / ("ABCMB-split-HMC-27.csv" if split else "ABCMB-direct-HMC-27.csv"),
+        x,
+        raw,
+        stats["discarded_per_chain"],
+    )
     span = log[(log[:, 0] >= s["start"]) & (log[:, 0] <= s["end"])]
     if span.size == 0:
         raise ValueError("Missing board samples")
     perf = dict(
         per_round_s=checked["per_round_s"],
         chains=s["chains"],
-        drifts_per_proposal=s["steps"],
+        physical_gradients_per_proposal=s["steps"],
+        value_only_endpoints_per_proposal=int(split),
         monitor_gap_s=float(np.max(np.diff(span[:, 0]))),
         session_wall_s=duration,
         session_peak_MiB=float(np.max(span[:, 1])),
@@ -118,28 +126,42 @@ def analyze(base, out, controls):
         force_build=s["force_build"],
         force=s["force"]["median_s"],
         scan_build=s["scan_build"],
-        forward_orbit_solutions=s["completed"] * s["steps"] * s["chains"],
+        forward_orbit_solutions=s["completed"] * (s["steps"] + int(split)) * s["chains"],
         orbits_per_second=s["chains"] / checked["per_round_s"],
         min_cosmology_bulk_per_second=stats["cosmology"]["min_ess_bulk"] / duration,
         min_joint_bulk_per_second=stats["joint"]["min_ess_bulk"] / duration,
     )
+    if split:
+        if s["endpoint"] != "CUDA Rodas5P FP64" or s["diagnostic_precision"]:
+            raise ValueError("Unexpected split endpoint")
+        perf.update(
+            projection=s["optics"],
+            proposal_precision=s["proposal_precision"],
+            endpoint=s["endpoint"],
+            target_build=s["target_build"],
+            target=s["target_cost"]["median_s"],
+        )
     write(perf, out / "performance.json")
     draft = (
         stats["joint"]["max_rhat"] > 1.01
         or min(stats["joint"]["min_ess_bulk"], stats["joint"]["min_ess_tail"]) < 400
     )
     CAPTION["ABCMB-modax-direct"] = "modax   /   direct HMC"
+    CAPTION["ABCMB-split"] = "ABCMB   /   split HMC"
     if s["diagnostic_precision"]:
         draft = True
         CAPTION["ABCMB-modax-direct"] = "modax   /   " + s["ode_precision"] + " test"
-    plot(stem, None, out / "ABCMB-direct-HMC", draft)
+    plot(stem, None, out / ("ABCMB-split-HMC" if split else "ABCMB-direct-HMC"), draft)
     for p in controls:
         other = read_json(p.with_suffix(".json"))
         if other["run"].get("seed") == s["seed"]:
             raise ValueError("Independent random streams required")
         write(comparison(stats, other), out / (p.name + "-contrast.json"))
         plot(
-            stem, p, out / ("ABCMB-direct-vs-" + p.name), draft or other["joint"]["max_rhat"] > 1.01
+            stem,
+            p,
+            out / (("ABCMB-split-vs-" if split else "ABCMB-direct-vs-") + p.name),
+            draft or other["joint"]["max_rhat"] > 1.01,
         )
     print(info)
     print(stats["cosmology"], stats["joint"])

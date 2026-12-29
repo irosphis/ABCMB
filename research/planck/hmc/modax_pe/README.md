@@ -46,7 +46,9 @@ startup cost and all 32 decisions per backend.
 
 The [multi-chain direct driver](STREAM.md) combines a full batched
 modax evolution with pairwise FP64 projection, a fixed pilot metric,
-and a fresh physical force at each drift.
+and a fresh physical force at each drift. [Split HMC](SPLIT.md)
+uses exact Gaussian rotations between direct modax/Enzyme kicks and
+an independent, value-only FP64 evaluation at the endpoint.
 
 The [eight-chain comparison](ENSEMBLE.md) uses the existing fixed
 BlackJAX proposal and evaluates a direct spectrum at each Metropolis

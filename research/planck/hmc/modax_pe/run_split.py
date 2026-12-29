@@ -1,0 +1,234 @@
+"""Use the physical modax/Enzyme force on interior kicks and full FP64 ABCMB for MH."""
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from dynamics import amplitude_coordinates, coordinates
+from score import make_force, pullback
+
+from .direct_hmc import block, value_force
+from .measure import begin, digest, measured, save, snapshot, timed
+from .paired import positions
+from .pilot_metric import limit_curvature, pilot
+from .run_stream import advance
+from .split_hmc import split
+
+
+def launch(
+    args,
+    report,
+    device,
+    joint,
+    value,
+    arrays,
+    shift,
+    decode,
+    score,
+    lowe,
+    root,
+    origin,
+    compile_call,
+):
+    """Keep the two sets of projection arguments dynamic and reuse them over a full scan."""
+
+    def physical(q):
+        return decode(q + shift)
+
+    def endpoint(z, b, table):
+        x, ld = physical(z @ b.T)[:2]
+        c = value(x[:, :6], table)
+        return score(x, c), ld, x, c
+
+    proposal = value_force(joint, score, physical, independent=True, lowe=lowe)
+    root = jnp.asarray(root)
+    z = jnp.zeros_like(shift)
+    force_inputs, value_inputs = (z, root, arrays[0]), (z, root, arrays[1])
+    baseline, report["target_build"] = compile_call(endpoint, value_inputs)
+    (parts, ld, x, c), report["target_cost"] = timed(baseline, value_inputs, args.warm)
+    del baseline
+    logp = parts.sum(-1) + ld
+    if not bool(jnp.isfinite(logp).all() & jnp.isfinite(c).all()):
+        raise ArithmeticError("Invalid FP64 target")
+    dummy = jnp.zeros_like(z)
+    save(args.out, "initial", z=z, force=dummy, value=logp, parts=parts, x=x, c=c, ld=ld)
+    state = jax.random.PRNGKey(args.seed), z, logp, dummy, parts
+    snapshot(args.out, report)
+    first, report["force_build"] = compile_call(proposal, force_inputs)
+    trial, report["force"] = timed(first, force_inputs, args.warm)
+    del first
+    if not all(np.isfinite(np.asarray(v)).all() for v in trial):
+        raise ArithmeticError("Invalid physical force")
+    np.testing.assert_allclose(trial[4], x, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(trial[3], ld, rtol=0, atol=1e-12)
+    report["initial_score_delta"] = np.asarray(trial[2] - parts).tolist()
+    report["initial_whitened_force_rms"] = float(jnp.mean(trial[1] ** 2) ** 0.5)
+    print(
+        "Split warm force, target",
+        report["force"]["median_s"],
+        report["target_cost"]["median_s"],
+        flush=True,
+    )
+    snapshot(args.out, report)
+
+    orbit = split(
+        jnp.asarray(origin),
+        lambda z, b, f, t: proposal(z, b, f),
+        lambda z, b, f, t: endpoint(z, b, t),
+    )
+    kernel = block(None, steps=args.steps, count=args.block, orbit=orbit)
+    advance(args, report, state, (root, *arrays), kernel, device, physical, compile_call)
+
+
+def run(args):
+    import modax
+    from endpoint import Endpoint
+    from lowe_force import LowEForce
+    from research.planck.hmc.operator.device.options import Evolution
+    from target import build_target
+
+    from .run_direct import compile_call
+    from .split_model import build
+    from .step_limit import describe
+
+    modax.set_precision("single")
+    out = args.out
+    r = begin(out, "modax", ["blackjax", "modax-solvers", "numba-enzyme-cuda"])
+    spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
+    names, center, scale, score, _ = build_target(args.data, spec)
+    encode, decode = amplitude_coordinates(*coordinates(names, center, scale, spec), center, scale)
+    lowe = LowEForce.read(args.data, names) if args.lowe_secant else None
+    start, base, eigen, info = pilot(args.positions, encode, names, args.chains)
+    _, fixture, _ = positions(args.positions, len(names), 4)
+    mean = encode(fixture.reshape(-1, len(names))[8:]).mean(axis=0)
+    shift = jnp.asarray(encode(start))
+    rows = decode(shift)[0]
+    np.testing.assert_allclose(start, rows, rtol=1e-12, atol=1e-12)
+    r.update(
+        kernel=describe(),
+        ode_precision="double",
+        diagnostic_precision=False,
+        proposal_precision="single",
+        endpoint="CUDA Rodas5P FP64",
+        atomic_rates=True,
+        integrator="split",
+        pilot=info,
+        seed=args.seed,
+        names=names,
+        center=center.tolist(),
+        scales=scale.tolist(),
+        components=["Plik", "Commander", "SimAll", "prior"],
+        steps=args.steps,
+        block=args.block,
+        blocks=args.blocks,
+        chains=args.chains,
+        dt=args.dt,
+        independent_rows=True,
+        clock="ABCMB",
+        completed=0,
+        series=[],
+        amplitude=True,
+        lowE_force="one-bin secant" if lowe is not None else "omitted",
+        endpoint_lowE="SimAll table",
+        spectra="first orbit per block",
+        lens_reconstruction=False,
+    )
+    if r["kernel"]["max_step"] != 0.03:
+        raise ValueError("Expected the isolated 0.03 ceiling")
+    snapshot(out, r)
+    evolution = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
+    solver, r["model_s"] = measured(
+        lambda x: Endpoint(x, 512, evolution, atomic_rates=True), rows[:2, :6]
+    )
+    begin_host = time.perf_counter()
+    joint, value, arrays = build(solver, rows[:, :6], args, r)
+    r.update(
+        host_setup_s=time.perf_counter() - begin_host,
+        background_bytes_per_round=r["force_host"]["bytes"] * args.steps + r["value_host"]["bytes"],
+    )
+    snapshot(out, r)
+    print("Split setup", r["model_s"], r["host_setup_s"], flush=True)
+    (c, jac), r["initial_joint"] = timed(jax.jit(joint), (rows[:, :6], arrays[0]), 0)
+    terms, gx, gc = make_force(score, lowe)(rows, c)
+    grad = pullback(gx, gc, jac)
+    for i in range(0, len(rows), 4):
+        sl = slice(i, i + 4)
+        save(
+            out,
+            f"columns_{i:02d}",
+            rows=rows[sl],
+            c=c[sl],
+            jac=jac[:, sl],
+            parts=terms[sl],
+            grad=grad[sl],
+        )
+    (root, r["curvature"]), r["metric_s"] = measured(
+        limit_curvature, shift, base, c, jac, decode, score
+    )
+    origin = np.linalg.solve(root, (mean - np.asarray(shift)).T).T
+    np.testing.assert_allclose(
+        shift + origin @ root.T, np.broadcast_to(mean, shift.shape), rtol=0, atol=1e-11
+    )
+    save(
+        out,
+        "metric",
+        root=root,
+        x=rows,
+        scale=scale,
+        shift=shift,
+        pilot_root=base,
+        eigen=eigen,
+        origin=origin,
+        pilot_mean=mean,
+    )
+    r["metric_sha256"], r["origin_sha256"] = digest(root), digest(origin)
+    snapshot(out, r)
+    launch(
+        args,
+        r,
+        solver.gpu,
+        joint,
+        value,
+        arrays,
+        shift,
+        decode,
+        score,
+        lowe,
+        root,
+        origin,
+        compile_call,
+    )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("out", type=Path)
+    p.add_argument("data", type=Path)
+    p.add_argument("positions", type=Path)
+    p.add_argument("--chains", type=int, choices=(2, 4, 8), default=8)
+    p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
+    p.add_argument("--groups", type=int, choices=(0, 1, 2, 4), default=0)
+    p.add_argument("--width", type=int, choices=(2, 4, 8), default=2)
+    p.add_argument("--wave-tiles", type=int, default=1)
+    p.add_argument(
+        "--steps", type=int, default=2, help="Physical kicks before the value-only endpoint"
+    )
+    p.add_argument("--dt", type=float, default=0.58)
+    p.add_argument("--block", type=int, default=8)
+    p.add_argument("--blocks", type=int, default=4)
+    p.add_argument("--warm", type=int, default=2)
+    p.add_argument("--lowe-secant", action="store_true")
+    p.add_argument("--seed", type=int, default=600191)
+    args = p.parse_args()
+    if (
+        not np.isfinite(args.dt)
+        or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0
+    ):
+        p.error("Require positive finite step and counts")
+    if args.chains % args.width or (args.groups and args.wave_tiles != 1):
+        p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
+    run(args)

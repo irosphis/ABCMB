@@ -78,16 +78,33 @@ def sample(
         flush=True,
     )
     state = (jax.random.PRNGKey(args.seed), z, value, g, parts)
-    dt = jnp.asarray(args.dt, dtype=z.dtype)
-    scan, disabled = instrument(block(fn, steps=args.steps, count=args.block), state, args.block)
+    kernel = block(fn, steps=args.steps, count=args.block)
+    advance(args, report, state, context, kernel, device, physical, compile_call)
+
+
+def advance(args, report, state, context, kernel, device, physical, compile_call):
+    """Run a complete warm scan with checkpointed history and a fresh reverse block."""
+    out = args.out
+    root = context[0]
+    dt = jnp.asarray(args.dt, dtype=state[1].dtype)
+    scan, disabled = instrument(kernel, state, args.block)
     context = (*context, disabled)
     runner, report["scan_build"] = compile_call(scan, (state, dt, *context))
     snapshot(out, report)
+
+    @jax.jit
+    def finite(carry, path):
+        return jax.tree.reduce(
+            jnp.logical_and, jax.tree.map(lambda v: jnp.isfinite(v).all(), (carry, path))
+        )
+
     for i in range(args.blocks):
         before = state
         (state, trace), record = timed(runner, (state, dt, *context))
         if any(t.devices() != {device} for t in jax.tree.leaves((state, trace))):
             raise RuntimeError("All retained state and trace arrays must be on the selected device")
+        if not bool(finite(state, trace)):
+            raise ArithmeticError("Nonfinite trajectory or endpoint score")
         kept = physical(trace["z"] @ root.T)[0]
         save_block(out, i, state, trace, kept)
         record.update(
