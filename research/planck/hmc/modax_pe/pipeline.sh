@@ -29,6 +29,9 @@ fi
 if [[ ${14:-} == bessel ]]; then
     extra+=(--radial-families 2)
 fi
+if [[ ${15:-} == bounded ]]; then
+    extra+=(--bounded-sky)
+fi
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

@@ -66,7 +66,8 @@ def build(ss, blocks, schedule, native, force):
         lens = lens_map.LinearLens(ss, maps)
 
         def matter(t, b, p):
-            return lens.lensing_Cl(ss.lensing_ells, t, b, p), p["A_s"], p["n_s"]
+            pp = lens_map.potential(lens, ss.lensing_ells, t, b, p, bounded=schedule.bounded)
+            return pp, p["A_s"], p["n_s"]
 
         (pp, amplitude, tilt), matter_dots = jvp_stage(
             jax.vmap(matter),

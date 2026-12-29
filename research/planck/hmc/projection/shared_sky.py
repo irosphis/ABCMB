@@ -28,8 +28,11 @@ class Schedule:
     margin: float = 0.06
     order: int = 6
     radials: int = 3
+    bounded: bool = False
 
     def __post_init__(self):
+        if type(self.bounded) is not bool:
+            raise ValueError("Invalid memory schedule")
         if self.radials not in (2, 3):
             raise ValueError("Use either two or three radial families")
         if self.tile < 1 or not 0 < self.margin < 0.25 or self.order not in (5, 6, 7):
@@ -187,8 +190,11 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales):
     ell = bessel.table_ells(ss.lensing_ells_indices).astype(jnp.float64)
     norm = jnp.sqrt(3.0 / 8.0 * (ell + 2.0) * (ell + 1.0) * ell * (ell - 1.0))
     k = ss.k_axis_transfer
-    pieces = []
-    for (lo, hi, left, right, nl), table in zip(blocks, cache.tables, strict=True):
+
+    def one(i, data):
+        inputs, scales, dscales = data
+        lo, hi, left, right, nl = blocks[i]
+        table = cache.tables[i]
         if table.shape != (hi - lo, nl, settings.radials, len(cache.chi)):
             raise ValueError("Grid does not match the projection layout")
         dense = refine(
@@ -208,8 +214,25 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales):
             )
         else:
             value = transfers(table, dense, ss.scale_pol, norm, k[lo:hi], cache.chi)
-        pieces.append(jnp.pad(value, ((0, 0), (0, 0), (0, 0), (0, len(ell) - nl), (0, 0))))
-    return jnp.concatenate(pieces, axis=-1)
+        return jnp.pad(value, ((0, 0), (0, 0), (0, 0), (0, len(ell) - nl), (0, 0)))
+
+    if len(blocks) != len(cache.tables) or not blocks:
+        raise ValueError("Require one table per wave tile")
+    data = inputs, scales, dscales
+    if not settings.bounded:
+        return jnp.concatenate([one(i, data) for i in range(len(blocks))], axis=-1)
+
+    # All tiles produce the same (column, row, T/E, ell, wave) shape.
+    # Their sparse input panels and radial tables can differ in shape.
+    # Keep each actual panel in its own branch without padding its arithmetic.
+    branches = tuple(partial(one, i) for i in range(len(blocks)))
+
+    def tile(i):
+        return jax.lax.switch(i, branches, data)
+
+    # In reverse, replay one tile instead of retaining every dense field.
+    parts = jax.lax.map(jax.checkpoint(tile, prevent_cse=False), jnp.arange(len(blocks)))
+    return parts.transpose(1, 2, 3, 4, 0, 5).reshape(*parts.shape[1:-1], -1)
 
 
 def projector(ss, blocks, settings=Schedule(), *, native=None):
@@ -247,7 +270,9 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
                 raw = node_spectra(
                     ss, transfer, dict(n_s=p["n_s"], A_s=p["A_s"] * scale ** (1 - p["n_s"]))
                 )
-            tt, te, ee, _, bb = lens_map.from_nodes(ss, angular, raw, t, bg, p)
+            tt, te, ee, _, bb = lens_map.from_nodes(
+                ss, angular, raw, t, bg, p, bounded=settings.bounded
+            )
             return jnp.pad(jnp.stack((tt, ee, bb, te)), ((0, 0), (2, 0))) * (2.7255e6) ** 2
 
         tangent = (

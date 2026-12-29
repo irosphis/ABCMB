@@ -83,9 +83,35 @@ class LinearLens:
         return jnp.where(query <= nodes[-1], jnp.abs(inside), tail).reshape(jnp.shape(k))
 
 
-def from_nodes(ss, context, raw, pt, bg, params, *, response=False):
+def potential(lens, ells, pt, bg, params, *, bounded=False):
+    """Evaluate the same Limber integral, limiting live wave lookups to one time block.
+
+    The original full vmap expands 500 times by 3761 multipoles by all
+    physical tangent directions. Keep the original ordered trapezoid over
+    its 500 scalar integrands. Only the producer of that array changes.
+    """
+    if not bounded:
+        return lens.lensing_Cl(ells, pt, bg, params)
+
+    # Mirror SpectrumSolver.lensing_Cl, including the safe observer point.
+    times = jnp.linspace(bg.lna_rec, 0.0, lens.n_lna_lensing)
+    last_scattering = bg.tau0 - bg.tau(bg.lna_rec)
+
+    def integrand(time):
+        at = jnp.where(time < 0.0, time, times[-2])
+        chi = bg.tau0 - bg.tau(at)
+        k = (ells + 0.5) / chi
+        window = (last_scattering - chi) / last_scattering / chi
+        power = lens.lensing_power_spectrum(k, at, pt, bg, params)
+        return jnp.where(time < 0.0, chi / bg.aH(at, params) * window**2 * power, 0.0)
+
+    values = jax.lax.map(integrand, times, batch_size=min(25, len(times)))
+    return 8.0 * jnp.pi**2 / (ells + 0.5) ** 3 * jnp.trapezoid(values, times, axis=0)
+
+
+def from_nodes(ss, context, raw, pt, bg, params, *, response=False, bounded=False):
     geom, maps = context
     smooth = jnp.matmul(raw, maps.multipoles.T, precision="highest")
-    potential = LinearLens(ss, maps).lensing_Cl(ss.lensing_ells, pt, bg, params)
-    result = correlate(geom, smooth, potential, len(ss.ells), response=response)
+    pp = potential(LinearLens(ss, maps), ss.lensing_ells, pt, bg, params, bounded=bounded)
+    result = correlate(geom, smooth, pp, len(ss.ells), response=response)
     return tuple(c[ss.ells - 2] for c in result)
