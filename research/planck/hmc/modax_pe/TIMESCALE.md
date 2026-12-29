@@ -162,3 +162,24 @@ groups. The pilot, which does not integrate a trajectory, still
 checks the local force against all six numerical columns computed
 before metric estimation. This check also covers the SimAll proposal
 term when enabled.
+
+## Metric identity across devices
+
+By default the comparison requires identical Cholesky factors and
+origins. Separate T4 allocations reproduced the parameter bank, initial
+positions, pilot mean, pilot covariance factor, scale and shift exactly.
+They did not reproduce the curvature adjustment bit for bit. Between
+the two-step run and the failed preflight above, the relative operator
+norm of the factor difference was 7.59e-7 and the largest change of a
+whitened origin was 3.44e-6. The former is the spectral norm of
+$L_0^{-1}(L_1-L_0)$, which bounds the change when mapping a unit
+vector and undoing the first map.
+
+For a comparison at matched nominal settings across allocations, pass
+`--metric-tolerance 1e-5` explicitly. This permits differences of at
+most that size in **both** quantities. The program still verifies both
+digests against the original run, the common pilot inputs, the
+transformed center identity and the shared physical settings. It
+reports the measured deviations with the performance ratios. Do not
+label such a comparison bit-identical. An intentional change of
+solver or trajectory length requires a separate comparison.

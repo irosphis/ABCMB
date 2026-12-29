@@ -1,6 +1,7 @@
 """Compare independent split HMC schedules with a common orbit length and metric."""
 
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 
@@ -29,7 +30,31 @@ def work(x, scale, seconds, random, samples=10000):
     ), rates
 
 
-def compute(reference, jobs):
+def metric_change(reference, current, tolerance):
+    """Compare whitened momenta rather than raw Cholesky coefficients."""
+    if not np.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("Invalid metric tolerance")
+    for key in ("pilot_root", "pilot_mean", "x", "scale", "shift"):
+        np.testing.assert_array_equal(reference[key], current[key], err_msg=key)
+    for row in (reference, current):
+        np.testing.assert_allclose(
+            row["origin"] @ row["root"].T + row["shift"],
+            np.broadcast_to(row["pilot_mean"], row["shift"].shape),
+            atol=1.0e-11,
+            rtol=0,
+        )
+    root = reference["root"]
+    # If p has unit norm, this bounds the difference between the
+    # two mapped steps, expressed in the first schedule's coordinates.
+    relative = np.linalg.solve(root, current["root"] - root)
+    operator = float(np.linalg.norm(relative, 2))
+    origin = float(np.max(np.abs(current["origin"] - reference["origin"])))
+    if not np.isfinite(operator + origin) or max(operator, origin) > tolerance:
+        raise ValueError(f"Unmatched pilot transport {operator}, {origin}")
+    return dict(relative_operator=operator, max_origin_change=origin)
+
+
+def compute(reference, jobs, *, metric_tolerance=0.0):
     scale = np.array([reference["parameters"][k]["sd"] for k in NAMES[:6]])
     numbers, ratios = {}, {}
     generator = np.random.default_rng(729347)
@@ -61,8 +86,6 @@ def compute(reference, jobs):
             for k in (
                 "chains",
                 "block",
-                "metric_sha256",
-                "origin_sha256",
                 "components",
                 "endpoint",
                 "target_options",
@@ -78,8 +101,20 @@ def compute(reference, jobs):
             )
         }
         invariant["duration"] = log["dt"] * log["steps"]
+        with np.load(path / "out/stream/metric.npz", allow_pickle=False) as src:
+            metric = dict(src)
+        for field, key in (("root", "metric_sha256"), ("origin", "origin_sha256")):
+            if sha256(np.ascontiguousarray(metric[field]).tobytes()).hexdigest() != log[key]:
+                raise ValueError(f"Corrupt {field}")
         if reference_meta is None:
             reference_meta = invariant
+            reference_metric = metric
+        change = metric_change(reference_metric, metric, metric_tolerance)
+        if metric_tolerance == 0:
+            for field in ("root", "origin"):
+                if reference_metric[field].tobytes() != metric[field].tobytes():
+                    raise ValueError(f"Need bit-identical {field}")
+
         if invariant != reference_meta:
             changed = [k for k in invariant if invariant[k] != reference_meta[k]]
             raise ValueError(f"Changed physical inputs or scheduling controls {changed}")
@@ -111,6 +146,9 @@ def compute(reference, jobs):
             and min(joint["min_ess_bulk"], joint["min_ess_tail"]) >= 400
         )
         numbers[label] = dict(
+            metric_sha256=log["metric_sha256"],
+            origin_sha256=log["origin_sha256"],
+            metric_difference=change,
             seed=log["seed"],
             rounds=log["completed"],
             kept_per_chain=stats["kept_per_chain"],
@@ -149,6 +187,7 @@ def compute(reference, jobs):
             timing="held fixed",
         ),
         common=reference_meta,
+        metric_tolerance=metric_tolerance,
         schedules=numbers,
         relative_motion_per_second=ratios,
     )
@@ -159,8 +198,13 @@ if __name__ == "__main__":
     parser.add_argument("reference", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("jobs", nargs="+", metavar="LABEL=FOLDER")
+    parser.add_argument("--metric-tolerance", type=float, default=0.0)
     args = parser.parse_args()
     folders = [item.split("=", 1) for item in args.jobs]
-    result = compute(read_json(args.reference), [(k, Path(v)) for k, v in folders])
+    result = compute(
+        read_json(args.reference),
+        [(k, Path(v)) for k, v in folders],
+        metric_tolerance=args.metric_tolerance,
+    )
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     print(result["relative_motion_per_second"])

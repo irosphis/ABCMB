@@ -23,3 +23,30 @@ def test_whole_chain_motion():
         work(x, np.zeros(6), 2.0, np.random.default_rng())
     with pytest.raises(ValueError):
         work(x, np.ones(6), np.nan, np.random.default_rng())
+
+
+def test_declare_pilot_variation():
+    from .compare_schedules import metric_change
+
+    def pilot(scale):
+        root = np.diag([1.0, scale])
+        shift = np.array([[0.1, 0.2], [0.3, 0.4]])
+        return dict(
+            root=root,
+            origin=-shift @ np.linalg.inv(root).T,
+            shift=shift,
+            pilot_mean=np.zeros(2),
+            pilot_root=np.eye(2),
+            x=shift,
+            scale=np.ones(2),
+        )
+
+    a, b = pilot(2.0), pilot(2.000001)
+    with pytest.raises(ValueError):
+        metric_change(a, b, 0.0)
+    report = metric_change(a, b, 1e-5)
+    np.testing.assert_allclose(report["relative_operator"], 5e-7)
+    with pytest.raises(AssertionError):
+        metric_change(a, b | {"x": b["x"] + 1e-12}, 1e-5)
+    with pytest.raises(ValueError):
+        metric_change(a, pilot(2.3), 1e-5)
