@@ -32,6 +32,10 @@ if [[ ${1:-} == --source-window ]]; then
     kernel_flags+=(--source-window)
     shift
 fi
+if [[ ${1:-} == --directed ]]; then
+    kernel_flags+=(--directed)
+    shift
+fi
 python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03 "${kernel_flags[@]}"
 export PYTHONPATH="$root/scratch/stream-src:$PYTHONPATH"
 export NUMBA_CACHE_DIR="$root/cache-stream"

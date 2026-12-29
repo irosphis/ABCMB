@@ -1,0 +1,247 @@
+{
+  "structure": {
+    "early": {
+      "n": 100,
+      "entries": 346,
+      "amd": {
+        "lu": 491,
+        "lower_multipliers": 208,
+        "rank_one_updates": 937,
+        "substitutions": 391,
+        "products_one_tangent": 7401
+      },
+      "directed": {
+        "lu": 450,
+        "lower_multipliers": 180,
+        "rank_one_updates": 613,
+        "substitutions": 350,
+        "products_one_tangent": 6393
+      }
+    },
+    "2": {
+      "n": 34,
+      "entries": 144,
+      "amd": {
+        "lu": 177,
+        "lower_multipliers": 75,
+        "rank_one_updates": 263,
+        "substitutions": 143,
+        "products_one_tangent": 2626
+      },
+      "directed": {
+        "lu": 159,
+        "lower_multipliers": 59,
+        "rank_one_updates": 161,
+        "substitutions": 125,
+        "products_one_tangent": 2220
+      }
+    },
+    "3": {
+      "n": 7,
+      "entries": 34,
+      "amd": {
+        "lu": 38,
+        "lower_multipliers": 15,
+        "rank_one_updates": 44,
+        "substitutions": 31,
+        "products_one_tangent": 555
+      },
+      "directed": {
+        "lu": 34,
+        "lower_multipliers": 14,
+        "rank_one_updates": 33,
+        "substitutions": 27,
+        "products_one_tangent": 479
+      }
+    }
+  },
+  "cpu": {
+    "inputs_sha256": {
+      "table": "a8b2500bce1bb49b2b6de31820f51d1d2a92d6569f59de6dedee311a4ed0c1e7",
+      "start": "502f983daedcc52af9871127ea6c92b00a6a42fb34758464b12acd8cf56e66a7",
+      "cut": "53561dcb02f3f8e86c6c52dbc8b6bf82640ee8a5f7d2a3bdc79b86957cbfb101",
+      "initial": "dcee1f2f2260dbef72a76701562f0d77cf9864bcac538f85c4313ba2677a029a",
+      "saves": "28f9a4b829664952f2cc7e3fd35de2c1928c38f4c758e3738ad6f06787d3bb06",
+      "k": "f0d7e17538b9bd0bc46aa6201e8781dca96df07c88f487ce5935396bd950d005"
+    },
+    "options": {
+      "rate": 512,
+      "aligned": true,
+      "compact": true,
+      "drop_frozen": true,
+      "scan_phases": true,
+      "split_quotients": false,
+      "max_directions_per_thread": 1,
+      "stage_loop": true,
+      "fused": false,
+      "lu": "fp64",
+      "tighten": 1.0,
+      "max_steps": 2048,
+      "move_boundaries": true,
+      "move_saves": true,
+      "wave_tiles": 1,
+      "save_windows": [],
+      "early_system": true,
+      "sensitivity_budget": 0,
+      "quiet_prefix": [],
+      "time_axis": "log",
+      "normalize_growth": false,
+      "colour_control": false,
+      "nested_control": false,
+      "full_saves_control": false,
+      "repeat_control": false,
+      "window_control": false
+    },
+    "amd": {
+      "ceiling": 0.03,
+      "attempted": [
+        103895,
+        1092,
+        62128,
+        40878
+      ],
+      "accepted": [
+        103042,
+        1092,
+        59788,
+        36766
+      ],
+      "mandatory": [
+        101160,
+        844,
+        35653,
+        25053
+      ],
+      "mandatory_total": 162710,
+      "minimum_to_attempts": 0.7822859423153664
+    },
+    "directed": {
+      "ceiling": 0.03,
+      "attempted": [
+        103895,
+        1092,
+        62137,
+        40877
+      ],
+      "accepted": [
+        103042,
+        1092,
+        59796,
+        36766
+      ],
+      "mandatory": [
+        101160,
+        844,
+        35653,
+        25053
+      ],
+      "mandatory_total": 162710,
+      "minimum_to_attempts": 0.7822558545391609
+    },
+    "changed_modes": 11,
+    "history_relative_l2": [
+      8.814945385020822e-09,
+      5.276586714133211e-07,
+      6.030946520985729e-07,
+      8.797021207009773e-08,
+      5.377334135169873e-08
+    ],
+    "planck": {
+      "max_abs_Dl_uk2": [
+        8.622372119197726e-10,
+        8.723399185108487e-13,
+        1.396546672813334e-13,
+        3.276842930311945e-12
+      ],
+      "diff_parts": [
+        [
+          2.305569068994373e-10,
+          1.9895196601282805e-13,
+          0.0,
+          0.0
+        ],
+        [
+          -2.091837814077735e-11,
+          1.9895196601282805e-13,
+          0.0,
+          0.0
+        ]
+      ],
+      "max_abs_like": 2.3075585886545014e-10,
+      "delta_simall_count": 0,
+      "relative_jacobian": 1.0755750605793464e-13,
+      "relative_jacobian_Dl": 7.649067447981345e-14,
+      "relative_force": 1.647575890504874e-11,
+      "force_error": [
+        7.643937396362309e-11,
+        6.779644534529726e-11
+      ]
+    },
+    "same_sky_cobaya": {
+      "count": 4,
+      "components": [
+        "planck_2018_highl_plik.TTTEEE",
+        "planck_2018_lowl.TT_clik",
+        "planck_2018_lowl.EE_clik",
+        "prior"
+      ],
+      "max_abs": [
+        2.5011104298755527e-12,
+        5.684341886080802e-14,
+        2.842170943040401e-14,
+        8.881784197001252e-16
+      ]
+    }
+  },
+  "offline_sm75": {
+    "amd": {
+      "mode": "coupled",
+      "threads": 32,
+      "kernel": {
+        "source_sha256": "8ad957b942c402e008575c1f9b5fb5c708ab73836b45177a48b87ad469915e1f",
+        "max_step": 0.03,
+        "saves": "selection",
+        "stage_fields": "repeated_time",
+        "coupling": "early_channels",
+        "stages": "rolled",
+        "jacobian": "abcmb_affine"
+      },
+      "elapsed_s": 63.235949296999024,
+      "instructions": 19184,
+      "local_access": 6823,
+      "loads": 3797,
+      "stores": 3026,
+      "ffma": 3834,
+      "f32_mul": 2981,
+      "registers": 255,
+      "stack_bytes": 15872,
+      "cubin_bytes": 367528,
+      "cubin_sha256": "cf1b8b2f627a76bf23491b19c13280470340963614e1b6b82b742e10ecd63016"
+    },
+    "directed": {
+      "mode": "coupled",
+      "threads": 32,
+      "kernel": {
+        "source_sha256": "ea94d710fe1774718c183ebad2dc11543c12669480d7aaec87b839bfe77406be",
+        "max_step": 0.03,
+        "ordering": "directed",
+        "saves": "selection",
+        "stage_fields": "repeated_time",
+        "coupling": "early_channels",
+        "stages": "rolled",
+        "jacobian": "abcmb_affine"
+      },
+      "elapsed_s": 49.898164715996245,
+      "instructions": 18560,
+      "local_access": 6534,
+      "loads": 3647,
+      "stores": 2887,
+      "ffma": 3481,
+      "f32_mul": 2977,
+      "registers": 255,
+      "stack_bytes": 15568,
+      "cubin_bytes": 355240,
+      "cubin_sha256": "7c4deef0eb35152a3963e3772a8b2004c493c93e6d54edb674d7776510c906bd"
+    }
+  }
+}

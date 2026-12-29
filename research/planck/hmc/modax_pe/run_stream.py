@@ -174,7 +174,7 @@ def run(args):
     rolled = kernel_info.get("stages") == "rolled"
     opts = replace(
         settings("reduced", precision=precision),
-        early_system=kernel_info.get("coupling") == "early_channels",
+        early_system=args.early_system or kernel_info.get("coupling") == "early_channels",
         stage_loop=rolled,
         fused=not rolled,
         lu="fp32" if args.ode_precision != "double" else "fp64",
@@ -286,6 +286,7 @@ if __name__ == "__main__":
     p.add_argument("--wave-tiles", type=int, default=1)
     p.add_argument("--host-workers", type=int, choices=(1, 2, 4), default=1)
     p.add_argument("--atomic-rates", action="store_true")
+    p.add_argument("--early-system", action="store_true", help="Use the reduced early hierarchy")
     p.add_argument("--angular-response", action="store_true")
     p.add_argument(
         "--endpoint-sky",

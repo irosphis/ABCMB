@@ -15,6 +15,13 @@ from pathlib import Path
 
 ORIGINAL = "61ff5c7b2de24a6b2463ebad4312b3f0b91e9c36fe92858725e02243a812cb09"
 LINE = "            dt_use = dt\n"
+SPARSE = '        solver = sparse_direct_solver_for(plan.pattern, meth.ordering, "never")\n'
+DIRECTED = """        if hasattr(plan.system.rhs, "_abcmb_interval") and meth.ordering == "amd":
+            from modax_pe.directed import solver as ordered_solver
+            solver = ordered_solver(plan.pattern)
+        else:
+            solver = sparse_direct_solver_for(plan.pattern, meth.ordering, "never")
+"""
 JAC = "    jac = R._make_literal_seed_jacobian(\n"
 DIRECT = """    if hasattr(plan.system.rhs, "_abcmb_interval"):
         from modax_pe.affine import writer
@@ -62,6 +69,9 @@ def describe():
     code = source().read_bytes()
     digest = sha256(code).hexdigest()
     tag = {}
+    if code.count(DIRECTED.encode()) == 1:
+        code = code.replace(DIRECTED.encode(), SPARSE.encode())
+        tag["ordering"] = "directed"
     if b"from modax_pe.selected_saves import" in code:
         from .selected_saves import transform
 
@@ -104,6 +114,7 @@ def build(
     rolled=False,
     coupled=False,
     selected_saves=False,
+    directed=False,
     stage_fields=False,
     source_window=False,
     probe_window=False,
@@ -140,6 +151,10 @@ def build(
         from .selected_saves import transform
 
         changed = transform(changed)
+    if directed:
+        if changed.count(SPARSE) != 1:
+            raise ValueError("Missing modax sparse factorization selector")
+        changed = changed.replace(SPARSE, DIRECTED)
     file = target / current.name
     file.write_text(changed)
     print(file, sha256(file.read_bytes()).hexdigest())
@@ -149,6 +164,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("destination", type=Path)
     p.add_argument("--step", type=float, default=0.03)
+    p.add_argument(
+        "--directed", action="store_true", help="Order the ABCMB sparse solve by directed fill"
+    )
     p.add_argument("--affine", action="store_true", help="Generate the ABCMB sparse state matrix")
     p.add_argument("--rolled", action="store_true", help="Share the solve in buffered stage loops")
     p.add_argument(
@@ -184,6 +202,7 @@ if __name__ == "__main__":
         rolled=args.rolled,
         coupled=args.coupled,
         selected_saves=args.selected_saves,
+        directed=args.directed,
         stage_fields=args.stage_fields,
         source_window=args.source_window,
         probe_window=args.probe_window,

@@ -43,6 +43,16 @@ compilation fields in that case refer to the last process. The
 state, RNG, proposal, sky, accept/reject history and reverse replay
 exactly, and rejects a step-size change or damaged trace.
 
+## Independent choices of hierarchy and ordering
+
+Both drivers accept `--early-system` after the sampler options to use
+the [100-state early subsystem](EARLY.md) with either a coloured or a
+direct matrix. The coupled stage loop always requires that subsystem.
+The optional [directed ordering](DIRECTED.md) is a build flag. Place
+`--directed` after the other build flags and before `--chains`. Without
+this flag the original modax permutation is used. Record these choices
+when matching runs since the elimination order can affect roundoff.
+
 ## Work at each drift
 
 1. A single host callback receives the first six physical coordinates of
