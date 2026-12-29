@@ -37,6 +37,7 @@ def launch(
     reference_force=None,
     ahead=None,
     pilot_rows=None,
+    after=None,
 ):
     """Keep the two sets of projection arguments dynamic and reuse them over a full scan."""
 
@@ -65,6 +66,8 @@ def launch(
     dummy = jnp.zeros_like(z)
     save(args.out, "initial", z=z, force=dummy, value=logp, parts=parts, x=x, c=c, ld=ld)
     state = jax.random.PRNGKey(args.seed), z, logp, dummy, parts
+    if after is not None:
+        state = (*state, c, jnp.asarray(0, jnp.int32))
     snapshot(args.out, report)
     first, report["force_build"] = compile_call(proposal, force_inputs)
     snapshot(args.out, report)
@@ -125,7 +128,7 @@ def launch(
             adjoint=reference_force is not None,
             join_values=args.join_values,
         )
-    kernel = block(None, steps=args.steps, count=args.block, orbit=orbit)
+    kernel = block(None, steps=args.steps, count=args.block, orbit=orbit, after=after)
     advance(args, report, state, (root, *arrays), kernel, device, physical, compile_call)
 
 
@@ -256,6 +259,20 @@ def _run(args, ahead, finish=None):
     (root, r["curvature"]), r["metric_s"] = measured(
         limit_curvature, shift, base, c, jac, decode, score
     )
+    after = None
+    if args.foreground:
+        from foreground import triangular_root
+        from .conditional_step import build as conditional
+
+        root = np.asarray(triangular_root(root))
+        after, columns = conditional(
+            args.data, names, center, spec, score, args.foreground, args.seed, shift, encode, decode
+        )
+        r.update(
+            foreground=args.foreground,
+            template_columns=columns,
+            spectra="first orbit per block plus one conditional foreground sky",
+        )
     origin = np.linalg.solve(root, (mean - np.asarray(shift)).T).T
     np.testing.assert_allclose(
         shift + origin @ root.T, np.broadcast_to(mean, shift.shape), rtol=0, atol=1e-11
@@ -291,6 +308,7 @@ def _run(args, ahead, finish=None):
         reference_force=grad if args.adjoint_sky or args.group_pullback else None,
         ahead=ahead,
         pilot_rows=pilot_rows,
+        after=after,
     )
 
 
@@ -350,6 +368,12 @@ if __name__ == "__main__":
         help="Stream wave panels and Limber evaluations within the shared projector",
     )
     p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
+    p.add_argument(
+        "--foreground",
+        type=int,
+        default=0,
+        help="Draw this many conditional foreground candidates per chain on the retained FP64 sky",
+    )
     p.add_argument(
         "--join-values",
         action="store_true",
@@ -456,6 +480,8 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.foreground < 0:
+        p.error("Use a nonnegative conditional foreground count")
     if args.join_values and (
         args.chain_groups != 4 or args.chains != 16 or not args.interleave or args.groups
     ):

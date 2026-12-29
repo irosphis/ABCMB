@@ -18,11 +18,24 @@ from .pilot_metric import limit_curvature, pilot
 from .roundtrip import audit, instrument
 
 
-def save_block(out, index, carry, trace, x):
+def save_block(out, index, carry, trace, x, *, previous_sky=None):
     """Keep all proposals, including rejected orbits. Retain one orbit of skies per block."""
     if not bool(jnp.all(jnp.isfinite(trace["c"]))):
         raise ArithmeticError("Nonfinite projected spectra")
-    save(out, f"sky_{index:04d}", **{k: trace[k][0] for k in ("trial", "parts", "c")})
+    skies = {k: trace[k][0] for k in ("trial", "parts", "c")}
+    cache = {}
+    if "fg_valid" in trace:
+        if previous_sky is None or len(carry) != 7 or not bool(trace["fg_valid"].all()):
+            raise ArithmeticError("Invalid foreground proposal or missing retained sky")
+        current = jnp.where(trace["accepted"][0, :, None, None], skies["c"][-1], previous_sky)
+        for k, extra in (
+            ("trial", trace["fg_y"][0]),
+            ("parts", trace["fg_raw"][0]),
+            ("c", current),
+        ):
+            skies[k] = jnp.concatenate([skies[k], extra[None]], axis=0)
+        cache = dict(retained_c=carry[5], iteration=carry[6])
+    save(out, f"sky_{index:04d}", **skies)
     save(out, f"block_{index:04d}", x=x, **{k: t for k, t in trace.items() if k != "c"})
     save(
         out,
@@ -33,6 +46,7 @@ def save_block(out, index, carry, trace, x):
         force=carry[3],
         parts=carry[4],
         block=index,
+        **cache,
     )
 
 
@@ -120,7 +134,13 @@ def advance(args, report, state, context, kernel, device, physical, compile_call
         if not bool(finite(state, trace)):
             raise ArithmeticError("Nonfinite trajectory or endpoint score")
         kept = physical(trace["z"] @ root.T)[0]
-        save_block(out, i, state, trace, kept)
+        save_block(out, i, state, trace, kept, previous_sky=before[5] if len(before) == 7 else None)
+        if "fg_accept" in trace:
+            record.update(
+                fg_accept=int(trace["fg_accept"].sum()),
+                fg_empty=int((trace["fg_count"] == 0).sum()),
+                fg_max_delta=float(jnp.max(abs(trace["fg_delta"]))),
+            )
         record.update(
             accept=int(jnp.sum(trace["accepted"])),
             max_abs_delta=float(jnp.max(abs(trace["delta"]))),

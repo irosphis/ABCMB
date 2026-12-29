@@ -1,0 +1,14 @@
+{
+  "skies": 16,
+  "choices": 512,
+  "iterations": 64,
+  "templates": 29,
+  "attempts": 1024,
+  "accepted": 914,
+  "empty": 0,
+  "max_delta_identity": 1.5958762089596235e-11,
+  "max_rescore": 3.410605131648481e-12,
+  "elapsed": 39.969818009005394,
+  "seed": 377819,
+  "platform": "cpu"
+}

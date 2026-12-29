@@ -91,7 +91,8 @@ def load_carry(path, example, index):
     with np.load(path, allow_pickle=False) as f:
         if int(f["block"]) != index:
             raise ValueError("Checkpoint index mismatch")
-        values = tuple(f[k] for k in FIELDS)
+        fields = (*FIELDS, "retained_c", "iteration") if len(example) == 7 else FIELDS
+        values = tuple(f[k] for k in fields)
     for a, b in zip(values, example, strict=True):
         if a.shape != b.shape or a.dtype != b.dtype or not np.isfinite(a).all():
             raise ValueError("Incompatible or nonfinite sampler state")
@@ -132,6 +133,8 @@ def recover(args, report, initial, device):
     for _ in range(count * args.block):
         key = jax.random.split(key, 3)[0]
     np.testing.assert_array_equal(carry[0], key)
+    if len(carry) == 7 and int(carry[6]) != count * args.block:
+        raise ValueError("The conditional random stream does not match the chain prefix")
     with np.load(src / names(count - 1)[0], allow_pickle=False) as b:
         for v, k in ((carry[1], "z"), (carry[2], "logp"), (carry[4], "retained")):
             np.testing.assert_array_equal(v, b[k][-1])

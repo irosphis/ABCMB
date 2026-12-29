@@ -12,7 +12,7 @@ from .measure import save
 
 def instrument(scan, state, count):
     """Prepare inactive overrides. Only the separate diagnostic run enables them."""
-    _, z, value, force, parts = state
+    _, z, value, force, parts = state[:5]
     blank = (jnp.asarray(False), IntegratorState(z, z, value, force), parts)
 
     def call(carry, dt, root, *context):
@@ -35,7 +35,7 @@ def reverse(trace):
 
 def compare(initial, forward, backward):
     """Measure every drift against its forward partner, in whitened coordinates."""
-    _, z, _, _, terms = initial
+    _, z, _, _, terms = initial[:5]
     entry = np.concatenate((np.asarray(z)[None], np.asarray(forward["z"][:-1])))
     old = np.concatenate((np.asarray(terms)[None], np.asarray(forward["retained"][:-1])))
 

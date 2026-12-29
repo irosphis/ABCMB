@@ -96,7 +96,7 @@ def verlet(evaluate):
     )
 
 
-def block(evaluate, *, steps, count, interior=None, orbit=None):
+def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
     """Batch chains along the leading axis and advance time sequentially.
 
     Optionally use a second deterministic force only on internal points.
@@ -106,6 +106,8 @@ def block(evaluate, *, steps, count, interior=None, orbit=None):
     """
     if (orbit is None) == (evaluate is None) or (orbit is not None and interior is not None):
         raise ValueError("Choose the Verlet force path or a single explicit orbit")
+    if after is not None and orbit is None:
+        raise ValueError("Conditional updates need an orbit with fresh interior forces")
     if min(steps, count) < 1:
         raise ValueError("Use a positive number of steps and transitions")
 
@@ -119,7 +121,8 @@ def block(evaluate, *, steps, count, interior=None, orbit=None):
             inner = verlet(lambda y: interior(y, root, *context))
 
         def move(carry, launch):
-            key, z, value, force, parts = carry
+            key, z, value, force, parts = carry[:5]
+            enabled = jnp.asarray(False)
             key, keys, start = refresh(key, z, value, force)
             if launch is not None:
                 # Diagnostic launches are supplied after the final checkpoint.
@@ -143,17 +146,21 @@ def block(evaluate, *, steps, count, interior=None, orbit=None):
             result, accepted, prob, delta = decide(keys, start, end)
             kept = jnp.where(accepted[:, None], history["parts"][-1], parts)
             new = (key, result.position, result.logdensity, result.logdensity_grad, kept)
+            extra = {}
+            if after is not None:
+                new, extra = after(new, carry[5:], history["c"][-1], accepted, root, enabled)
             trace = dict(
                 **history,
+                **extra,
                 accepted=accepted,
                 prob=prob,
                 delta=delta,
                 keys=keys,
                 p0=start.momentum,
                 p1=end.momentum,
-                retained=kept,
-                logp=result.logdensity,
-                z=result.position,
+                retained=new[4],
+                logp=new[2],
+                z=new[1],
             )
             return new, trace
 

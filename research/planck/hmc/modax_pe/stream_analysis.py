@@ -17,9 +17,12 @@ from .replay_direct import audit
 
 def load_runs(path, report):
     records = []
+    keys = ("x", "accepted", "retained", "delta", "prob")
+    if report.get("foreground"):
+        keys += ("fg_accept", "fg_count", "fg_delta")
     for i in range(report["blocks"]):
         with np.load(path / f"block_{i:04d}.npz", allow_pickle=False) as b:
-            records.append({k: b[k] for k in ("x", "accepted", "retained", "delta", "prob")})
+            records.append({k: b[k] for k in keys})
     return {k: np.concatenate([d[k] for d in records]) for k in records[0]}
 
 
@@ -32,6 +35,11 @@ def export(path, x, raw, burn):
                 "round",
                 "accepted",
                 "probability",
+                *(
+                    ["foreground_accepted", "foreground_valid_candidates", "foreground_log_ratio"]
+                    if "fg_accept" in raw
+                    else []
+                ),
                 "Plik",
                 "Commander",
                 "SimAll",
@@ -47,6 +55,15 @@ def export(path, x, raw, burn):
                         i + 1,
                         int(raw["accepted"][i, j]),
                         raw["prob"][i, j],
+                        *(
+                            [
+                                int(raw["fg_accept"][i, j]),
+                                int(raw["fg_count"][i, j]),
+                                raw["fg_delta"][i, j],
+                            ]
+                            if "fg_accept" in raw
+                            else []
+                        ),
                         *raw["retained"][i, j],
                         *row,
                     ]
@@ -100,6 +117,7 @@ def analyze(base, out, controls):
         max_abs_log_ratio=float(abs(raw["delta"]).max()),
         over_1000=int(np.sum(abs(raw["delta"]) > 1000)),
         original_lowE=True,
+        conditional_foreground=checked.get("foreground"),
     )
     stats, x = summarize(raw["x"], info)
     stem = out / "direct"
@@ -160,6 +178,8 @@ def analyze(base, out, controls):
             proposal_precision=s["proposal_precision"],
             endpoint=s["endpoint"],
             group_pullback=s.get("group_pullback", False),
+            foreground_candidates=s.get("foreground", 0),
+            conditional_foreground=checked.get("foreground"),
             double_build=s.get("double_build"),
             force_cell_order=s.get("force_cell_order", 0),
             saha_panels=s.get("saha_panels", False),

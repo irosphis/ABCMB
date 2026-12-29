@@ -12,7 +12,7 @@ from dynamics import amplitude_coordinates, coordinates, refresh
 from reference.cost import telemetry
 
 
-def trace(initial, blocks, dt, seed, physical, *, origin=None):
+def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False):
     """Use only stored forces and components, without rerunning the solver."""
     q = initial["z"]
     force = initial["force"]
@@ -27,6 +27,13 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None):
     changes = dict(gained=0, lost=0)
     max_delta = 0.0
     decisions = jax.jit(jax.vmap(jax.random.bernoulli))
+    conditional = None
+    if foreground:
+        from .conditional_replay import validator
+
+        if origin is None:
+            raise ValueError("Foreground refresh requires independent split kicks")
+        conditional, counts = validator(seed, len(q))
 
     def check(label, actual, ref, tol=5.0e-10):
         actual, ref = np.asarray(actual), np.asarray(ref)
@@ -90,6 +97,8 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None):
             force = np.where(take[:, None], g, force)
             parts = np.where(take[:, None], raw, parts)
             lp = np.where(take, proposed, lp)
+            if conditional is not None:
+                q, lp, parts = conditional(record, i, (q, lp, parts), take, physical, check)
             check("retained_position", record["z"][i], q)
             check("retained_physical", record["x"][i], physical(q)[0])
             check("retained_parts", record["retained"][i], parts)
@@ -97,6 +106,7 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None):
     if trials == 0:
         raise ValueError("No completed decisions")
     return dict(
+        **({"foreground": counts} if conditional is not None else {}),
         decisions=trials,
         acceptances=accepts,
         mean_probability=float(np.mean(probabilities)),
@@ -147,6 +157,16 @@ def audit(folder, samples):
     def physical(q):
         return decode(q @ root.T + shift)[:2]
 
+    foreground = bool(report.get("foreground"))
+    if foreground:
+        from .conditional_replay import check_sky
+
+        if (
+            not np.all(root[:9, 9:] == 0)
+            or report["spectra"] != "first orbit per block plus one conditional foreground sky"
+        ):
+            raise ValueError("Inconsistent conditional rotation or history layout")
+
     def blocks():
         for i in range(report["blocks"]):
             with np.load(folder / f"block_{i:04d}.npz", allow_pickle=False) as f:
@@ -160,12 +180,15 @@ def audit(folder, samples):
                     or data["force"].shape != data["position"].shape
                 ):
                     raise ValueError("Unexpected number of physical calls")
-                if report.get("spectra") == "first orbit per block":
+                if foreground or report.get("spectra") == "first orbit per block":
                     with np.load(folder / f"sky_{i:04d}.npz", allow_pickle=False) as sky:
-                        if sky["c"].shape != shape[1:] or not np.isfinite(sky["c"]).all():
+                        expected = (calls + int(foreground), *shape[2:])
+                        if sky["c"].shape != expected or not np.isfinite(sky["c"]).all():
                             raise ValueError("Missing first-orbit spectra")
                         for k in ("trial", "parts"):
-                            np.testing.assert_array_equal(sky[k], data[k][0])
+                            np.testing.assert_array_equal(sky[k][:calls], data[k][0])
+                        if foreground:
+                            check_sky(folder, i, data, sky, report)
                 elif data["c"].shape != shape:
                     raise ValueError("Expected spectra at every actual drift")
                 if not all(np.isfinite(x).all() for x in data.values()):
@@ -175,7 +198,15 @@ def audit(folder, samples):
                 yield data
 
     with np.load(folder / "initial.npz", allow_pickle=False) as f:
-        result = trace(dict(f), blocks(), report["dt"], report["seed"], physical, origin=origin)
+        result = trace(
+            dict(f),
+            blocks(),
+            report["dt"],
+            report["seed"],
+            physical,
+            origin=origin,
+            foreground=foreground,
+        )
     with (
         np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,
         np.load(folder / f"block_{report['blocks'] - 1:04d}.npz", allow_pickle=False) as last,
@@ -185,6 +216,13 @@ def audit(folder, samples):
         for _ in range(report["completed"]):
             key = jax.random.split(key, 3)[0]
         np.testing.assert_array_equal(ckpt["key"], key)
+        if foreground:
+            if int(ckpt["iteration"]) != report["completed"]:
+                raise ValueError("Mismatched foreground random stream")
+            with np.load(
+                folder / f"carry_{report['blocks'] - 1:04d}.npz", allow_pickle=False
+            ) as carry:
+                np.testing.assert_array_equal(ckpt["retained_c"], carry["retained_c"])
         if (
             sha256(np.ascontiguousarray(ckpt["force"]).tobytes()).hexdigest()
             != result["final_force_sha256"]
