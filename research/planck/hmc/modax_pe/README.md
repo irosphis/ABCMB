@@ -6,6 +6,10 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+[Sixteen physical Planck chains](PHYSICAL-HMC.md) used two fresh
+physical gradients per proposal, a separate FP64 endpoint, and a
+conditional foreground update. All 27 parameters passed the stated
+diagnostic cuts in 512 transitions per chain.
 [Multiple time scales](TIMESCALE.md) reuse one physical spectrum and
 its six sensitivity columns during several nuisance updates.
 [Physical FP64 endpoints](ENDPOINTS.md) combine the value-only
