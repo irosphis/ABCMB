@@ -14,6 +14,8 @@ phase windows and CPU/GPU pipeline.
 sparsity with DISCO and measures the effect on physical histories.
 [Delaying the optical-depth derivative](OPTICAL-DEPTH.md) explains when a derivative
 column is exactly zero and counts the work forced by the step ceiling.
+[Radiation time](RADIATION.md) traces a change of integration variable
+through the mode counts, projected spectra, Planck score and smooth force.
 [Optical pullback](../projection/ADJOINT.md) contracts the scalar Planck
 gradient before propagating the six parameter columns through the sky.
 

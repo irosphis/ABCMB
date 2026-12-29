@@ -36,7 +36,16 @@ read = compile_callback(
 
 
 @lru_cache(None)
-def _specialization(directions, stage_loop, fused, lu, compact, phase=None, split_quotients=False):
+def _specialization(
+    directions,
+    stage_loop,
+    fused,
+    lu,
+    compact,
+    phase=None,
+    split_quotients=False,
+    radiation_time=False,
+):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
         gains=modax.PIDGains(0.30, 0.96),
@@ -62,6 +71,11 @@ def _specialization(directions, stage_loop, fused, lu, compact, phase=None, spli
         callback = reduced_rhs(split_quotients)
     elif split_quotients:
         callback, sparse = build(True)
+    if radiation_time:
+        from .radiation_time import reparameterize
+
+        degree = (37 if modax.precision == "single" else 49) if modax.target == "cuda" else None
+        callback = reparameterize(callback, degree=degree)
     block = modax.Block(
         callback,
         method=method,
@@ -115,6 +129,7 @@ def gpu_resources(config, directions, count, phase=None):
         config.compact,
         tag,
         config.split_quotients,
+        config.radiation_time,
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -183,6 +198,7 @@ def segment(
     constants=None,
     phase=None,
     quiet=0,
+    radiation_time=False,
     split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -195,7 +211,7 @@ def segment(
     if not 0.0 < tighten <= 1.0:
         raise ValueError("Use a positive tolerance multiplier at most one")
     system, options = _specialization(
-        columns - 1, stage_loop, fused, lu, compact, phase, split_quotients
+        columns - 1, stage_loop, fused, lu, compact, phase, split_quotients, radiation_time
     )
     if phase is not None:
         sub = layout(phase, compact)
@@ -221,6 +237,10 @@ def segment(
             count, -1
         )
     t = times.transpose(1, 0, 2).reshape(count, -1)
+    if radiation_time:
+        from .radiation_time import coordinate
+
+        t = coordinate(t)
     if quiet:
         from .quiet import evaluate
 

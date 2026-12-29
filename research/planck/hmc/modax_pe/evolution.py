@@ -37,12 +37,17 @@ class Options:
     early_system: bool = False
     sensitivity_budget: int = 0
     quiet_prefix: tuple[int, ...] = ()
+    radiation_time: bool = False
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
         if type(self.sensitivity_budget) is not int or self.sensitivity_budget < 0:
             raise ValueError("A nonnegative state budget is required")
         thread_limit(None, self.compact, self.max_directions_per_thread, self.sensitivity_budget)
+        if self.radiation_time and not (self.aligned and self.compact and self.split_quotients):
+            raise ValueError(
+                "Radiation time requires aligned compact inputs and the stable quotients"
+            )
         if self.quiet_prefix and (
             len(self.quiet_prefix) != 4
             or any(type(v) is not int or v < 0 for v in self.quiet_prefix)
@@ -140,6 +145,10 @@ def _reader(k_host, batch, opts):
 
             reduced, constants = pack(table, opts.rate)
             upstream = events.hermite_nodes(reduced, opts.rate)
+        if opts.radiation_time:
+            from .radiation_time import transform
+
+            upstream = transform(upstream)
         k = jnp.asarray(k_host[::-1]) if tile_k is None else tile_k[::-1]
         scale = jnp.asarray(fac)[None, None, :, None]
         y = initial[:, :, ::-1] * scale
@@ -192,6 +201,7 @@ def _reader(k_host, batch, opts):
                 ),
                 phase=reduced,
                 quiet=opts.quiet_prefix[phase] if opts.quiet_prefix else 0,
+                radiation_time=opts.radiation_time,
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,
