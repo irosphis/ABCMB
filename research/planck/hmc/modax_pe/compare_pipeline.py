@@ -158,7 +158,7 @@ def regime_summary(trace, *, dynamics=False, affine=False):
     return output
 
 
-def report(out, baseline, mode, *, main_only=False):
+def report(out, baseline, mode, *, main_only=False, completed_probes=False):
     folder = out / ("pipeline" + mode)
     d = json.loads((folder / "summary.json").read_text())
     trace = telemetry(out / "gpu_samples.csv")
@@ -272,6 +272,12 @@ def report(out, baseline, mode, *, main_only=False):
                 entry["comparisons"][key] = info
     if main_only:
         return ans
+    if completed_probes:
+        probes = ("regimes", "jacobians", "dynamics", "source_tiles", "tail_work", "optical_work")
+        incomplete = [k for k in probes if k in d and "end" not in d[k]]
+        ans["incomplete_probes"] = incomplete
+        ans["has_process_end"] = "end" in d
+        d = {k: v for k, v in d.items() if k not in incomplete}
     for source, tag, name in (
         ("regimes", "regime", "hierarchy"),
         ("jacobians", "jacobians", "jacobians"),
@@ -353,6 +359,16 @@ if __name__ == "__main__":
         action="store_true",
         help="Read only complete serial and overlap passes, ignoring optional probes",
     )
+    p.add_argument(
+        "--completed-probes",
+        action="store_true",
+        help="List unfinished optional probes without analyzing them. Require the full main run.",
+    )
     a = p.parse_args()
-    data = {m: report(a.run, a.baseline, m, main_only=a.main_only) for m in a.modes}
+    if a.main_only and a.completed_probes:
+        p.error("Choose one probe selection mode")
+    data = {
+        m: report(a.run, a.baseline, m, main_only=a.main_only, completed_probes=a.completed_probes)
+        for m in a.modes
+    }
     a.output.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")

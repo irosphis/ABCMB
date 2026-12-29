@@ -85,6 +85,26 @@ replay on identical spectra agreed within $4.78\,10^{-12}$ in log
 likelihood across both runs. That replay also uses clipy. These local
 tests cannot determine GPU throughput or posterior shifts.
 
+## Tesla T4 replay
+
+[Raw measurements](limber-t4.json) · [Numeric fixture](https://drive.google.com/file/d/1PwUOL3mT_INtrhHH6Cmhs_EEyKe1s39k/view)
+
+Twelve warm synchronized calls per arm at revision
+`87770e06f14a2c5d0b8354087e209d1bcfd32e3c` with the two physical
+histories, six directions and JAX 0.8.1. Set `--count 12` below.
+
+| Potential and columns | Median, s | XLA temporary bytes | Max relative column error |
+| --- | ---: | ---: | ---: |
+| Direct | 0.21390 | 391,098,912 | baseline |
+| Two moments | 0.14718 | 270,806,824 | 1.89e-16 |
+| Two moments with spline panels | 0.04861 | 64,379,824 | 8.82e-15 |
+
+The panel calculation used 83.5% less temporary space and 4.40 times
+less wall time for this subroutine. Its relative primal L2 error was at
+most 2.01e-16. This replay measures the potential, excluding subsequent
+lensing, scores and integration. Temporary space is a compiler estimate
+and does not include executable, input or output storage.
+
 ## Reproduction
 
 Use the [matched setup](../modax_pe/DISCO.md). The captured input

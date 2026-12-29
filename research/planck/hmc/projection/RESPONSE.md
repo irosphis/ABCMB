@@ -66,6 +66,22 @@ likelihood evaluation. They are specific to this host.
   directions, including isolated deflection and primary directions,
   with the original JVP, a finite difference and the transposed rule.
 
+## Tesla T4 replay
+
+[Raw measurements and score replay](response-t4.json) · [Two real histories](https://drive.google.com/file/d/1uAjEqAYIFSwdM93ah6M1i4X6QqRw7RBa/view)
+
+At revision `87770e06f14a2c5d0b8354087e209d1bcfd32e3c`, eight alternating
+warm calls per variant averaged 0.58143 s for forward columns and
+0.24829 s for the shared responses, a 2.34 times ratio for this
+full-angle subroutine. XLA reported 245,610,880 and 173,162,936
+temporary bytes. The lensed spectra and all four Planck score components
+matched exactly. The largest relative derivative error was below
+8.54e-13. The scaled six-parameter smooth-force discrepancies were
+1.15e-13 and 4.14e-13 or less. Likelihood contraction ran on the CPU
+after the timed GPU work. This comparison excludes all other projection
+stages and the integration. The proposal's reduced angle grid needs its
+own integrated timing. Set `--count 8` for the GPU replay.
+
 ## Use
 
 With the same precision and package pins as the

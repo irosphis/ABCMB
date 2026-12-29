@@ -1,6 +1,6 @@
 # What it costs to differentiate a Planck score on one T4
 
-[Problem and commands](DISCO.md) · [Numeric record](matched-summary.json) ·
+[Bounded T4 pipeline results](BOUNDED.md) · [Problem and commands](DISCO.md) · [Numeric record](matched-summary.json) ·
 [Force decomposition](FORCE-ORIGIN.md) · [CLASS resolution](../reference/RESOLUTION.md)
 
 Eight different physical positions enter a call. They have six cosmological

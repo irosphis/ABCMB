@@ -1,6 +1,6 @@
 # Why do ABCMB and DISCO have different costs?
 
-[Current DISCO protocol](DISCO.md) · [Moving-grid changes](../projection/CHANNELS.md) ·
+[Measured T4 breakdown](BOUNDED.md) · [Current DISCO protocol](DISCO.md) · [Moving-grid changes](../projection/CHANNELS.md) ·
 [Shared projection and pipelining](SKY.md) · [Original T4 trial counts](../forward/COUNTS.md)
 
 ## 1. Physical problem
