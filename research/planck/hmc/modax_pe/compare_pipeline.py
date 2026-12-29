@@ -75,11 +75,27 @@ def signals(ref, cand, scales, names):
     return out
 
 
-def regime_summary(trace, *, dynamics=False):
+def regime_summary(trace, *, dynamics=False, affine=False):
     """Aggregate only synchronized warm solves, keeping the actual row pairing."""
     from .regime_cost import order
 
     keys = ("early", "quiet", "radiation") if dynamics else ("union", "early", "budget")
+    if affine:
+        keys = ("coloured", "direct")
+        left, right = (dict(trace["settings"][key]) for key in keys)
+        if (left.pop("colour_control"), right.pop("colour_control")) != (
+            True,
+            False,
+        ) or left != right:
+            raise ValueError("Expected identical settings apart from the Jacobian")
+        if "rolled" in trace["settings"]:
+            keys += ("rolled",)
+            if right["stage_loop"] or trace["settings"]["rolled"] != {
+                **trace["settings"]["direct"],
+                "stage_loop": True,
+                "fused": False,
+            }:
+                raise ValueError("Expected identical settings apart from the stage loop")
     runs = trace["runs"]
     if len(runs) != 6 or not trace["start"] < trace["end"]:
         raise ValueError("Incomplete hierarchy profile")
@@ -100,6 +116,8 @@ def regime_summary(trace, *, dynamics=False):
         if counts.shape[:2] != (6, 4) or not np.array_equal(attempts, counts[:, :, :2].sum((1, 2))):
             raise ArithmeticError("Adaptive counts do not match the recorded work")
         other = "early" if dynamics or key == "budget" else "union"
+        if affine:
+            other = "coloured"
         ratio = np.asarray([r[other]["s"] for r in runs]) / t
         output["arms"][key] = dict(
             cold_s=trace["warmup"][key]["evolution_s"],
@@ -132,11 +150,16 @@ def regime_summary(trace, *, dynamics=False):
     return output
 
 
-def report(out, baseline, mode):
+def report(out, baseline, mode, *, main_only=False):
     folder = out / ("pipeline" + mode)
     d = json.loads((folder / "summary.json").read_text())
     trace = telemetry(out / "gpu_samples.csv")
-    end = d.get("pipeline_end", d["end"])
+    # An optional probe can fail after the paired main run was persisted.
+    # Index the final timestamp only if that was the only one recorded.
+    if main_only:
+        end = d["calls"]["dual"]["overlap"]["end"]
+    else:
+        end = d["pipeline_end"] if "pipeline_end" in d else d["end"]
     span = trace[(trace[:, 0] >= d["start"]) & (trace[:, 0] <= end)]
     modes = [mode] if mode == "double" else ["single", "double"]
     dirs = {m: baseline / ("forces" + m) for m in modes}
@@ -170,10 +193,14 @@ def report(out, baseline, mode):
         telemetry_gap_s=float(np.max(np.diff(span[:, 0]))),
         wall_s=end - d["start"],
         stages={},
+        worker_finished="end" in d,
+        main_only=main_only,
     )
     for label in ["value", "dual"]:
         log = d["calls"][label]
-        if not log["identical"] or len(log["serial"]["records"]) != total:
+        if not log["identical"] or any(
+            len(log[arm]["records"]) != total for arm in ("serial", "overlap")
+        ):
             raise ValueError("Incomplete pipeline comparison")
         entry = ans["stages"][label] = {k: timing(log[k]) for k in ("first", "serial", "overlap")}
         entry["throughput_ratio"] = entry["serial"]["wall_s"] / entry["overlap"]["wall_s"]
@@ -235,14 +262,19 @@ def report(out, baseline, mode):
 
                         info["max_relative_jacobian_" + kind] = float(np.max(norm(diff) / norm(a)))
                 entry["comparisons"][key] = info
+    if main_only:
+        return ans
     for source, tag, name in (
         ("regimes", "regime", "hierarchy"),
+        ("jacobians", "jacobians", "jacobians"),
         ("dynamics", "dynamics", "dynamics"),
     ):
         if source not in d:
             continue
         regimes = d[source]
-        result = ans[name] = regime_summary(regimes, dynamics=source == "dynamics")
+        result = ans[name] = regime_summary(
+            regimes, dynamics=source == "dynamics", affine=source == "jacobians"
+        )
         samples = trace[(trace[:, 0] >= regimes["start"]) & (trace[:, 0] <= regimes["end"])]
         result["peak_board_MiB"] = float(samples[:, 1].max())
         fields = ["rows", "c", "parts", "grad", "secant", "stats", "recorded", "work"]
@@ -251,7 +283,9 @@ def report(out, baseline, mode):
             probe = records(folder, [f"{tag}_{key}_{i:03d}" for i in range(6)], fields)
             if np.any(probe["stats"][..., 0]) or not np.all(probe["stats"][..., 3] == 500):
                 raise ArithmeticError("Incomplete hierarchy evaluation")
-            signals(main, probe, scales, d["names"])
+            comparison = signals(main, probe, scales, d["names"])
+            if source == "jacobians":
+                arm["vs_direct"] = comparison
             np.testing.assert_array_equal(probe["work"].sum((0, 1)), arm["phase_counts"])
             delta = probe["parts"][:, :3] - main["parts"][:, :3]
             np.testing.assert_allclose(
@@ -306,6 +340,11 @@ if __name__ == "__main__":
     p.add_argument("baseline", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--modes", nargs="+", default=["double", "single"])
+    p.add_argument(
+        "--main-only",
+        action="store_true",
+        help="Read only complete serial and overlap passes, ignoring optional probes",
+    )
     a = p.parse_args()
-    data = {m: report(a.run, a.baseline, m) for m in a.modes}
+    data = {m: report(a.run, a.baseline, m, main_only=a.main_only) for m in a.modes}
     a.output.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")

@@ -124,4 +124,6 @@ def layout(phase, compact, split_quotients=False):
         + ")\n"
     )
     rhs = compile_callback(fn, specialize(body), math=math)
+    # Only the unmodified interval function has the exact identity state map.
+    rhs._abcmb_interval = active
     return Layout(active, frozen, pattern, rhs)

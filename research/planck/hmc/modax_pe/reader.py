@@ -46,6 +46,7 @@ def _specialization(
     split_quotients=False,
     time_axis="log",
     normalize_growth=False,
+    colour_control=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -87,6 +88,10 @@ def _specialization(
         callback = reparameterize(
             callback, degree=degree if time_axis == "radiation" else None, axis=time_axis
         )
+    if colour_control:
+        from .affine import colour_callback
+
+        callback = colour_callback(callback)
     block = modax.Block(
         callback,
         method=method,
@@ -142,6 +147,7 @@ def gpu_resources(config, directions, count, phase=None):
         config.split_quotients,
         config.time_axis,
         config.normalize_growth and tag == "early",
+        config.colour_control,
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -213,6 +219,7 @@ def segment(
     audit_skips=False,
     time_axis="log",
     normalize_growth=False,
+    colour_control=False,
     split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -234,6 +241,7 @@ def segment(
         split_quotients,
         time_axis,
         normalize_growth,
+        colour_control,
     )
     if phase is not None:
         sub = layout(phase, compact)

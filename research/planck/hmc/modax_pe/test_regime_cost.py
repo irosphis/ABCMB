@@ -19,15 +19,22 @@ def test_balanced_schedule():
         assert Counter(column) == {k: 2 for k in keys}
 
 
-@pytest.mark.parametrize("dynamics", [False, True])
-def test_profile(monkeypatch, tmp_path, dynamics):
+@pytest.mark.parametrize(
+    "dynamics,affine,rolled",
+    [(False, False, False), (True, False, False), (False, True, False), (False, True, True)],
+)
+def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
     pytest.importorskip("modax")
     from . import evolution, reader
 
     opts = evolution.Options(drop_frozen=True, compact=True, max_directions_per_thread=1)
-    if dynamics:
-        from dataclasses import replace
+    from dataclasses import replace
 
+    if affine:
+        choices = dict(coloured=replace(opts, colour_control=True), direct=opts)
+        if rolled:
+            choices["rolled"] = replace(opts, stage_loop=True, fused=False)
+    elif dynamics:
         opts = replace(opts, split_quotients=True)
         choices = regime_cost.dynamics_options(opts)
         assert choices["quiet"].quiet_prefix == (120, 120, 55, 0)
@@ -37,7 +44,8 @@ def test_profile(monkeypatch, tmp_path, dynamics):
         assert choices["union"] == opts
         assert choices["budget"].sensitivity_budget == 330
         assert choices["budget"].max_directions_per_thread is None
-    assert choices["early"].early_system
+    if not affine:
+        assert choices["early"].early_system
     calls = []
     t = (3.0, 2.0, 2.5)
 
@@ -64,7 +72,7 @@ def test_profile(monkeypatch, tmp_path, dynamics):
         calls.append(index)
         return mock(index), dict(evolution_s=t[index], peak_bytes=2**20)
 
-    log = dict(scales=[1.0] * 27)
+    log = dict(scales=[1.0] * 27, kernel={"stages": "rolled"} if rolled else {})
     regime_cost.profile(
         tmp_path,
         log,
@@ -78,7 +86,23 @@ def test_profile(monkeypatch, tmp_path, dynamics):
         [mock(0) for _ in range(6)],
         lambda y, c, jac: jnp.zeros_like(y),
         dynamics=dynamics,
+        affine=affine,
     )
+    if affine:
+        trace = log["jacobians"]
+        if rolled:
+            assert len(calls) == 21
+        else:
+            assert calls == [0, 1] + [0, 1, 1, 0] * 3
+        assert len(list(tmp_path.glob("*.npz"))) == 6 * len(choices)
+        result = regime_summary(trace, affine=True)["arms"]
+        assert result["direct"]["paired_median_speedup"] == 1.5
+        if rolled:
+            assert result["rolled"]["paired_median_speedup"] == 1.2
+        trace["settings"]["direct"]["tighten"] = 0.1
+        with pytest.raises(ValueError, match="identical"):
+            regime_summary(trace, affine=True)
+        return
     assert len(calls) == 21
     assert len(list(tmp_path.glob("*.npz"))) == 18
     trace = log["dynamics" if dynamics else "regimes"]

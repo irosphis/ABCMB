@@ -21,6 +21,8 @@ gradient before propagating the six parameter columns through the sky.
 
 [Eight-chain Planck results](PLANCK.md) give the constraints, cost
 and numerical limitations for 16,384 physical endpoint proposals.
+[The affine state matrix and shared stage loop](AFFINE.md) are
+opt-in changes to the generated Rodas5P kernel.
 [Direct HMC](STREAM.md) and [split HMC](SPLIT.md) also compute
 fresh physical derivatives inside each trajectory.
 

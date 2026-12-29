@@ -91,6 +91,8 @@ def build(solver, example, args, log, *, projection_force=None):
 
     opts = replace(
         settings("reduced", precision="single"),
+        stage_loop=log["kernel"].get("stages") == "rolled",
+        fused=log["kernel"].get("stages") != "rolled",
         scan_phases=True,
         max_directions_per_thread=None if args.sensitivity_budget else 1,
         early_system=args.early_system,

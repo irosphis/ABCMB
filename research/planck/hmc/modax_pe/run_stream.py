@@ -159,8 +159,12 @@ def run(args):
     shift = jnp.asarray(encode(start))
     rows = decode(shift)[0]
     np.testing.assert_allclose(start, rows, rtol=1e-12, atol=1e-12)
+    kernel_info = describe()
+    rolled = kernel_info.get("stages") == "rolled"
     opts = replace(
         settings("reduced", precision=precision),
+        stage_loop=rolled,
+        fused=not rolled,
         lu="fp32" if args.ode_precision != "double" else "fp64",
         split_quotients=single,
         scan_phases=True,
@@ -168,7 +172,7 @@ def run(args):
         wave_tiles=args.wave_tiles,
     )
     r.update(
-        kernel=describe(),
+        kernel=kernel_info,
         ode_precision=args.ode_precision,
         endpoint_sky=args.endpoint_sky,
         angular_response=args.angular_response,

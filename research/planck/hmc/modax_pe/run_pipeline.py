@@ -244,10 +244,29 @@ def run(args):
             if name == "overlap":
                 d["identical"] = True
             snapshot(args.out, log)
-        if dual and args.regimes and args.precision == "single":
+        if dual and log["kernel"].get("jacobian") == "abcmb_affine":
             from .regime_cost import profile
 
             log["pipeline_end"] = time.time()
+            snapshot(args.out, log)
+            profile(
+                args.out,
+                log,
+                x,
+                recorded,
+                k,
+                config,
+                prepare,
+                consume,
+                check,
+                prior,
+                secant,
+                affine=True,
+            )
+        if dual and args.regimes and args.precision == "single":
+            from .regime_cost import profile
+
+            log.setdefault("pipeline_end", time.time())
             profile(
                 args.out,
                 log,
@@ -262,9 +281,9 @@ def run(args):
                 secant,
             )
 
-        def optical_inputs(y):
+        def optical_inputs(y, integrate_history=integrate):
             physical, background = on_device(prepare(y))
-            h, stats, _ = jax.block_until_ready(integrate(*physical))
+            h, stats, _ = jax.block_until_ready(integrate_history(*physical))
             if not bool(jnp.all((stats[..., 0] == 0) & (stats[..., 3] == 500))):
                 raise ArithmeticError("Incomplete histories in optical comparison")
             return h, physical[-1], background, static, jax.device_put(y, device)
@@ -274,10 +293,21 @@ def run(args):
 
             log.setdefault("pipeline_end", time.time())
             snapshot(args.out, log)
-            # Keep the exact endpoint control independent of the force spline schedule.
+            # The shared grid is dead here. Its private radial panels would
+            # otherwise live through every moving-grid comparison. The
+            # latter runs after both timed passes and never reads the cache.
+            for table in static[0].tables:
+                table.delete()
+            # Generate only the inputs to the untimed comparison in wave
+            # tiles. Retain all physical modes, directions and save times.
+            replay = replace(config, wave_tiles=4, save_windows=())
+            tiled = jax.jit(solve(k, 8, replay))
+            log["tail_input"] = asdict(replay)
             full_maps = lens_map.build(ss) if args.limber_blocks else static[1][1]
             full = tail_work.build(ss, decode, solver.table, full_maps, device)
-            tail_work.compare(args.out, log, x, recorded, optical_inputs, full, target, secant)
+            tail_work.compare(
+                args.out, log, x, recorded, lambda y: optical_inputs(y, tiled), full, target, secant
+            )
 
         if dual and args.optical_work and args.precision == "single":
             from projection import adjoint_sky

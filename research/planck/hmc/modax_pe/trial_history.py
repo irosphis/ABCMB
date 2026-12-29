@@ -21,9 +21,11 @@ def digest(x):
     return sha256(np.ascontiguousarray(x).tobytes()).hexdigest()
 
 
-def configure(axis):
+def configure(axis, original_quotients=False):
     if axis not in ("log", "radiation", "horizon"):
         raise ValueError("Unknown integration variable")
+    if original_quotients and axis != "log":
+        raise ValueError("Use the original FP64 quotients with log scale factor")
     return evolution.Options(
         compact=True,
         early_system=True,
@@ -32,7 +34,7 @@ def configure(axis):
         stage_loop=True,
         fused=False,
         scan_phases=True,
-        split_quotients=True,
+        split_quotients=not original_quotients,
         time_axis=axis,
     )
 
@@ -68,7 +70,7 @@ def report(inputs, result, settings):
     )
 
 
-def run(inputs, output, axis):
+def run(inputs, output, axis, original_quotients=False):
     if not jax.config.x64_enabled or jax.default_backend() != "cpu":
         raise ValueError("Run this host control on a CPU with x64 enabled")
     if describe()["max_step"] != 0.03:
@@ -76,7 +78,7 @@ def run(inputs, output, axis):
     with np.load(inputs, allow_pickle=False) as f:
         packed = {name: jax.device_put(f[name]) for name in FIELDS}
         packed["k"] = f["k"]
-    options = configure(axis)
+    options = configure(axis, original_quotients)
     values = tuple(packed[k] for k in FIELDS)
     t0 = time.perf_counter()
     exe = jax.jit(evolution.solve(packed["k"], 2, options)).lower(*values).compile()
@@ -98,4 +100,7 @@ if __name__ == "__main__":
     cli.add_argument("inputs", type=Path)
     cli.add_argument("output", type=Path)
     cli.add_argument("--axis", choices=["log", "radiation", "horizon"], required=True)
+    cli.add_argument(
+        "--original-quotients", action="store_true", help="Reproduce the FP64 interval comparison"
+    )
     run(**vars(cli.parse_args()))

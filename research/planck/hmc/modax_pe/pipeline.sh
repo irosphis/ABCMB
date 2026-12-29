@@ -44,7 +44,14 @@ fi
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
-python -m modax_pe.step_limit "$root/scratch/pipeline-src" --step 0.03
+kernel_flags=()
+case "${18:-}" in
+    affine) kernel_flags+=(--affine) ;;
+    rolled) kernel_flags+=(--affine --rolled) ;;
+    ""|off) ;;
+    *) echo "Expected affine, rolled or off"; exit 2 ;;
+esac
+python -m modax_pe.step_limit "$root/scratch/pipeline-src" --step 0.03 "${kernel_flags[@]}"
 failed=0
 for mode in "${modes[@]}"; do
     case "$mode" in

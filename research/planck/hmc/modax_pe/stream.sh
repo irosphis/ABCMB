@@ -7,7 +7,16 @@ if [[ ${1:-} == --split ]]; then
     driver=modax_pe.run_split
     shift
 fi
-python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03
+kernel_flags=()
+if [[ ${1:-} == --affine ]]; then
+    kernel_flags+=(--affine)
+    shift
+fi
+if [[ ${1:-} == --rolled ]]; then
+    kernel_flags+=(--rolled)
+    shift
+fi
+python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03 "${kernel_flags[@]}"
 export PYTHONPATH="$root/scratch/stream-src:$PYTHONPATH"
 export NUMBA_CACHE_DIR="$root/cache-stream"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

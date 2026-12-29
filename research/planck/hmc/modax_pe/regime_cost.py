@@ -40,6 +40,8 @@ def dynamics_options(config):
 
 def order(i, labels):
     """Rotate the first launch, then reverse the second half of a six-batch comparison."""
+    if len(labels) == 2:
+        return labels if i % 2 == 0 else labels[::-1]
     if len(labels) != 3:
         raise ValueError("Expected the three fixed hierarchy layouts")
     q = i % 3
@@ -48,7 +50,20 @@ def order(i, labels):
 
 
 def profile(
-    out, log, x, recorded, k, config, prepare, consume, check, reference, secant, *, dynamics=False
+    out,
+    log,
+    x,
+    recorded,
+    k,
+    config,
+    prepare,
+    consume,
+    check,
+    reference,
+    secant,
+    *,
+    dynamics=False,
+    affine=False,
 ):
     """Run on identical host arrays. Time only the synchronized evolution for each layout."""
     from .evolution import solve
@@ -56,6 +71,16 @@ def profile(
 
     choices = dynamics_options(config) if dynamics else options(config)
     tag = "dynamics" if dynamics else "regime"
+    section = "dynamics" if dynamics else "regimes"
+    if affine:
+        if dynamics or config.time_axis != "log" or config.normalize_growth or not config.compact:
+            raise ValueError("Affine controls require the compact log-time system")
+        choices = dict(coloured=replace(config, colour_control=True), direct=config)
+        if log.get("kernel", {}).get("stages") == "rolled":
+            if config.stage_loop:
+                raise ValueError("Expected the unrolled primary control")
+            choices["rolled"] = replace(config, stage_loop=True, fused=False)
+        tag = section = "jacobians"
     if len(x) < 6 or len(x[0]) != 8 or config.wave_tiles != 1:
         raise ValueError("Profile full eight-row batches")
     call = {}
@@ -64,7 +89,7 @@ def profile(
         if v.quiet_prefix:
             fn = partial(fn, audit_skips=True)
         call[key] = jax.jit(fn)
-    trace = log["dynamics" if dynamics else "regimes"] = dict(
+    trace = log[section] = dict(
         start=time.time(),
         settings={key: asdict(v) for key, v in choices.items()},
         warmup={},
@@ -84,7 +109,7 @@ def profile(
                 # resource query would describe the fallback only.
                 resources = (
                     []
-                    if choices[key].quiet_prefix
+                    if choices[key].quiet_prefix or choices[key].save_windows
                     else [gpu_resources(choices[key], 4, 8 * len(k), p) for p in range(4)]
                 )
                 trace["resources"][key] = jax.tree.map(int, resources)

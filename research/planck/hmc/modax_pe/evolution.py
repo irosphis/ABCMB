@@ -39,6 +39,7 @@ class Options:
     quiet_prefix: tuple[int, ...] = ()
     time_axis: str = "log"
     normalize_growth: bool = False
+    colour_control: bool = False
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
@@ -213,6 +214,7 @@ def _reader(k_host, batch, opts):
                 audit_skips=audit_skips,
                 time_axis=opts.time_axis,
                 normalize_growth=opts.normalize_growth and reduced == "early",
+                colour_control=opts.colour_control,
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,

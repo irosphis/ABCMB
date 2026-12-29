@@ -10,7 +10,7 @@ import math
 import jax
 import jax.numpy as jnp
 
-from .hierarchy import compile_callback, expressions
+from .hierarchy import N, compile_callback, expressions
 
 Q = (0.913201, 3.37517, 7.79184)
 W = (0.0687359, 3.31435, 2.29911)
@@ -154,7 +154,9 @@ def reduced_rhs(split_quotients=False):
         + ",\n        ".join(rows)
         + "\n    )\n"
     )
-    return compile_callback(name, code, math=math)
+    callback = compile_callback(name, code, math=math)
+    callback._abcmb_interval = tuple(range(N))
+    return callback
 
 
 def reconstruct():
