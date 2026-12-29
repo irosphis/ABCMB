@@ -191,6 +191,28 @@ cp gpu_samples.csv out/
 JAX_PLATFORMS=cpu python -m modax_pe.compare out comparison.json
 ```
 
+For repeated development runs, set `ABCMB_KERNEL_CACHE_DIR` to a private
+directory outside the fresh output directory. This passes the directory
+to modax through `NUMBA_CACHE_DIR` at process launch, after the selected
+experiment has set its defaults. The default remains separate caches.
+Keep JAX execution caches per experiment. The CUDA FFI bindings can
+depend on addresses in the current process. Use one writer per directory
+and keep separate locations for different environment locks and GPU
+architectures. Numba caches contain executable data. Use only entries
+produced in your own trusted environment.
+
+~~~bash
+export ABCMB_KERNEL_CACHE_DIR="$HOME/.cache/abcmb/t4-cu13-modax090"
+export NUMBA_DEBUG_CACHE=1
+~~~
+
+Record the solver revision, versions and the CUDA board. Count
+`[cache] data loaded from` and `[cache] data saved to` for generated
+modax kernels in each arm of the run log. Loading an index alone does
+not establish a cache hit. A change to a callback or a sensitivity
+layout can require new kernels. Include cache state with first-call
+timings. This option does not change a time grid or tolerance.
+
 The suite uses separate processes and saves the first call and synchronized
 warm calls. Each named exit file records a subtask status. A missing run,
 nonzero exit or failed trajectory must be reported. The elapsed-time budget

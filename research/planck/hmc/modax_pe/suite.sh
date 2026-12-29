@@ -14,12 +14,19 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 XLA_PYTHON_CLIENT_PREALLOCATE=fa
 export MODAX_TARGET=cuda ABCMB_MODAX_CACHE=1
 export JAX_COMPILATION_CACHE_DIR="$root/jit_cache"
 export NUMBA_CACHE_DIR="$root/numba_cache"
+# Leave per-arm directories isolated for timing unless the operator
+# explicitly opts into reusing their own generated kernels across runs.
+if [[ -n ${ABCMB_KERNEL_CACHE_DIR:-} ]]; then
+    mkdir -p -m 700 -- "$ABCMB_KERNEL_CACHE_DIR"
+    ABCMB_KERNEL_CACHE_DIR=$(realpath -- "$ABCMB_KERNEL_CACHE_DIR")
+fi
 export PYTHONUNBUFFERED=1
 unset CLIPY_NOJAX
 mkdir -p out scratch
 test ! -d out/cuda || { echo "Use a new output directory"; exit 1; }
 run() {
     local name=$1 seconds=$2 status=0
+    local -x NUMBA_CACHE_DIR="${ABCMB_KERNEL_CACHE_DIR:-$NUMBA_CACHE_DIR}"
     shift 2
     printf 'Begin %s at %s\n' "$name" "$(date -u +%T)"
     timeout --kill-after 30 "$seconds" "$@" || status=$?
