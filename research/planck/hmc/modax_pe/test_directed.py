@@ -89,3 +89,42 @@ def test_build_flag(tmp_path, monkeypatch):
 def test_invalid_graph(bad):
     with pytest.raises(ValueError):
         directed.order(bad)
+
+
+def test_ordering_probe_has_isolated_reader_tags(tmp_path, monkeypatch):
+    from .reader import _specialization
+
+    controls = {}
+    for order in (True, False):
+        for window in (True, False):
+            system, _ = _specialization(
+                1,
+                False,
+                True,
+                "fp32",
+                True,
+                "early",
+                True,
+                directed_control=order,
+                window_control=window,
+            )
+            controls[order, window] = system
+    assert len({id(s.hook) for s in controls.values()}) == 4
+    for (order, window), s in controls.items():
+        assert getattr(s.hook, "_abcmb_directed", False) is order
+        assert getattr(s.hook, "_abcmb_window", False) is window
+        assert s.hook._abcmb_selection == controls[False, False].hook._abcmb_selection
+        assert s.rhs is controls[False, False].rhs
+
+    with pytest.raises(ValueError, match="native unrolled"):
+        step_limit.build(
+            tmp_path / "bad", 0.03, probe_directed=True, directed=True, selected_saves=True
+        )
+    dest = tmp_path / "probe"
+    step_limit.build(dest, 0.03, probe_directed=True, probe_window=True, selected_saves=True)
+    path = dest / "modax" / "_generated.py"
+    compile(path.read_text(), str(path), "exec")
+    monkeypatch.setattr(step_limit, "source", lambda: path)
+    description = step_limit.describe()
+    assert description["ordering"] == "probe" and description["ceiling_scope"] == "probe"
+    assert description["saves"] == "selection" and "jacobian" not in description

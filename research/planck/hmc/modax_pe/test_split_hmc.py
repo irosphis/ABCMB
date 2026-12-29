@@ -123,3 +123,20 @@ def test_contracted_force_in_nontrivial_coordinates():
         np.testing.assert_allclose(value, parts.sum(axis=1) + ld, rtol=1.0e-14)
         np.testing.assert_allclose(c[:, 0], x, atol=1.0e-14)
         np.testing.assert_allclose(g[0], kick(z.at[1].set(0), root, 0.5)[1][0], atol=1.0e-14)
+
+
+def test_momentum_error_cancels_the_common_rotation_force():
+    from .kick_error import compare as compare_forces
+
+    a = np.ones((4, 27))
+    b = a.copy()
+    b[2:, 0] += 3
+    b[2:, 1] += 4
+    record = compare_forces(a, b, 0.2, 2)
+    assert record["held_out_momentum_l2"]["max"] == 0
+    assert record["momentum_l2"]["max"] == 1
+    assert record["relative_all27"]["max"] == pytest.approx(5 / np.sqrt(27))
+    with pytest.raises(ArithmeticError):
+        compare_forces(0 * a, b, 0.2, 2)
+    with pytest.raises(ValueError):
+        compare_forces(a, b, -0.1, 2)

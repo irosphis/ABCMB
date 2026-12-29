@@ -22,6 +22,10 @@ DIRECTED = """        if hasattr(plan.system.rhs, "_abcmb_interval") and meth.or
         else:
             solver = sparse_direct_solver_for(plan.pattern, meth.ordering, "never")
 """
+PROBE_DIRECTED = DIRECTED.replace(
+    'meth.ordering == "amd":',
+    'meth.ordering == "amd" and getattr(plan.system.hook, "_abcmb_directed", False):',
+)
 JAC = "    jac = R._make_literal_seed_jacobian(\n"
 DIRECT = """    if hasattr(plan.system.rhs, "_abcmb_interval"):
         from modax_pe.affine import writer
@@ -69,7 +73,10 @@ def describe():
     code = source().read_bytes()
     digest = sha256(code).hexdigest()
     tag = {}
-    if code.count(DIRECTED.encode()) == 1:
+    if code.count(PROBE_DIRECTED.encode()) == 1:
+        code = code.replace(PROBE_DIRECTED.encode(), SPARSE.encode())
+        tag["ordering"] = "probe"
+    elif code.count(DIRECTED.encode()) == 1:
         code = code.replace(DIRECTED.encode(), SPARSE.encode())
         tag["ordering"] = "directed"
     if b"from modax_pe.selected_saves import" in code:
@@ -115,6 +122,7 @@ def build(
     coupled=False,
     selected_saves=False,
     directed=False,
+    probe_directed=False,
     stage_fields=False,
     source_window=False,
     probe_window=False,
@@ -125,10 +133,13 @@ def build(
         raise ValueError("Build from an original modax 0.9.0 installation")
     if step not in (0.03, 0.015, 0.0075):
         raise ValueError("Use an ABCMB step ceiling")
-    if probe_window and (
-        source_window or not (selected_saves and stage_fields and coupled and affine)
-    ):
-        raise ValueError("Use the window probe only with the complete matrix comparison")
+    if probe_directed and (directed or affine or rolled or coupled or not selected_saves):
+        raise ValueError("Probe ordering only on the native unrolled solver with selected saves")
+    matrix = stage_fields and coupled and affine
+    if probe_window and (source_window or not (selected_saves and (matrix or probe_directed))):
+        raise ValueError(
+            "Use the window probe only with the complete matrix or ordering comparison"
+        )
     target = destination / "modax"
     shutil.copytree(current.parent, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     changed = body.replace(LINE, ceiling(step, "probe" if probe_window else source_window))
@@ -151,10 +162,10 @@ def build(
         from .selected_saves import transform
 
         changed = transform(changed)
-    if directed:
+    if directed or probe_directed:
         if changed.count(SPARSE) != 1:
             raise ValueError("Missing modax sparse factorization selector")
-        changed = changed.replace(SPARSE, DIRECTED)
+        changed = changed.replace(SPARSE, PROBE_DIRECTED if probe_directed else DIRECTED)
     file = target / current.name
     file.write_text(changed)
     print(file, sha256(file.read_bytes()).hexdigest())
@@ -180,6 +191,11 @@ if __name__ == "__main__":
         help="Reuse the background and its tangent for equal Rodas5P stage times with --coupled",
     )
     p.add_argument(
+        "--probe-directed",
+        action="store_true",
+        help="Use directed elimination only on tagged unrolled readers",
+    )
+    p.add_argument(
         "--probe-window",
         action="store_true",
         help="Compare unrestricted prefixes only on the tagged experimental reader",
@@ -203,6 +219,7 @@ if __name__ == "__main__":
         coupled=args.coupled,
         selected_saves=args.selected_saves,
         directed=args.directed,
+        probe_directed=args.probe_directed,
         stage_fields=args.stage_fields,
         source_window=args.source_window,
         probe_window=args.probe_window,

@@ -69,6 +69,15 @@ case "${20:-}" in
     ""|off) ;;
     *) echo "Expected selected or off"; exit 2 ;;
 esac
+case "${22:-}" in
+    chain)
+        kernel_flags+=(--probe-window --probe-directed)
+        extra+=(--chain-kernel --host-workers 2)
+        budget=$((budget + 3600))
+        ;;
+    ""|off) ;;
+    *) echo "Expected chain or off"; exit 2 ;;
+esac
 python -m modax_pe.step_limit "$root/scratch/pipeline-src" --step 0.03 "${kernel_flags[@]}"
 failed=0
 for mode in "${modes[@]}"; do

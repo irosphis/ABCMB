@@ -64,12 +64,30 @@ def run(args):
         jnp.asarray(x[0, :2, :6]),
     )
     pe, ss = solver.model.PE, solver.model.SS
-    _, (native, _, _) = stages(solver.model, map_recombination=True)
+    model = solver.model
+    if args.chain_kernel:
+        from .saha import activate
+
+        if args.groups or args.precision != "single" or log["kernel"].get("ordering") != "probe":
+            raise ValueError("Use the paired ordering controls on the full single-precision batch")
+        model = activate(model)
+        log["chain_kernel"] = dict(
+            late_tau=True,
+            force_cells=4,
+            saha_panels=True,
+            workers=args.host_workers,
+        )
+    _, (native, _, _) = stages(
+        model,
+        map_recombination=True,
+        late_tau=args.chain_kernel,
+        integral_order=4 if args.chain_kernel else 0,
+    )
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)
     opts = replace(
         settings("reduced", precision=args.precision),
-        early_system=log["kernel"].get("coupling") == "early_channels",
+        early_system=args.chain_kernel or log["kernel"].get("coupling") == "early_channels",
         scan_phases=True,
         split_quotients=args.precision == "single",
         max_directions_per_thread=1,
@@ -105,7 +123,11 @@ def run(args):
         d = log["calls"][label] = {}
         before = time.perf_counter()
         (cpu, unpack), d["background"] = paired_background(
-            native, x[0, :, :6], dual=dual, split=True
+            native,
+            x[0, :, :6],
+            dual=dual,
+            split=True,
+            workers=args.host_workers if args.chain_kernel else 1,
         )
         prep = pipeline.prepare_pairs(unpack, encode)
 
@@ -118,7 +140,7 @@ def run(args):
         (physical, background), setup = measured(on_device, prepare(x[0]))
         d["initial_inputs_s"] = time.perf_counter() - before
         d["first_transfer_s"] = setup
-        if args.host_workers > 1 and args.precision == "single":
+        if not args.chain_kernel and args.host_workers > 1 and args.precision == "single":
             from .host_pairs import compare as compare_host
 
             (parallel, _), layout = paired_background(
@@ -251,7 +273,7 @@ def run(args):
             if name == "overlap":
                 d["identical"] = True
             snapshot(args.out, log)
-        if dual and log["kernel"].get("jacobian") == "abcmb_affine":
+        if dual and (args.chain_kernel or log["kernel"].get("jacobian") == "abcmb_affine"):
             from .regime_cost import profile
 
             log["pipeline_end"] = time.time()
@@ -268,7 +290,8 @@ def run(args):
                 check,
                 prior,
                 secant,
-                affine=True,
+                affine=not args.chain_kernel,
+                ordering=args.chain_kernel,
             )
         if dual and args.regimes and args.precision == "single":
             from .regime_cost import profile
@@ -434,6 +457,11 @@ if __name__ == "__main__":
         "--bounded-sky",
         action="store_true",
         help="Stream wave panels and Limber evaluations within the shared projector",
+    )
+    p.add_argument(
+        "--chain-kernel",
+        action="store_true",
+        help="Use the production thermal proposal and cross sparse ordering with anchored prefixes",
     )
     p.add_argument("--host-workers", type=int, choices=(1, 2, 4), default=1)
     p.add_argument("--width", type=int, choices=(2, 4, 8), default=4)

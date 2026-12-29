@@ -30,6 +30,7 @@ def test_balanced_schedule():
         (False, True, "selected"),
         (False, True, "fields"),
         (False, True, "window"),
+        (False, False, "ordering"),
     ],
 )
 def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
@@ -55,6 +56,11 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
                 if rolled == "window":
                     choices["window"] = replace(choices["fields"], window_control=True)
                 choices["rolled"] = replace(choices["rolled"], nested_control=True)
+    elif rolled == "ordering":
+        opts = replace(opts, early_system=True, stage_loop=False, fused=True)
+        choices = regime_cost.ordering_options(opts)
+        assert choices["native"] == opts
+        assert choices["combined"] == replace(opts, directed_control=True, window_control=True)
     elif dynamics:
         opts = replace(opts, split_quotients=True)
         choices = regime_cost.dynamics_options(opts)
@@ -65,7 +71,7 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
         assert choices["union"] == opts
         assert choices["budget"].sensitivity_budget == 330
         assert choices["budget"].max_directions_per_thread is None
-    if not affine:
+    if not affine and rolled != "ordering":
         assert choices["early"].early_system
     calls = []
     t = (3.0, 2.0, 2.5, 1.5, 1.875, 1.875, 1.25)
@@ -102,6 +108,8 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
         log["kernel"]["stage_fields"] = "repeated_time"
     if rolled == "window":
         log["kernel"]["ceiling_scope"] = "probe"
+    if rolled == "ordering":
+        log["kernel"] = dict(saves="selection", ordering="probe", ceiling_scope="probe")
     regime_cost.profile(
         tmp_path,
         log,
@@ -116,7 +124,19 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
         lambda y, c, jac: jnp.zeros_like(y),
         dynamics=dynamics,
         affine=affine,
+        ordering=rolled == "ordering",
     )
+    if rolled == "ordering":
+        trace = log["ordering"]
+        arms = regime_summary(trace, ordering=True)["arms"]
+        assert len(calls) == 28
+        assert arms["directed"]["paired_median_speedup"] == 1.5
+        assert arms["combined"]["paired_against"] == "window"
+        assert arms["combined"]["paired_median_speedup"] == 2.5 / 1.5
+        trace["settings"]["combined"]["tighten"] = 0.9
+        with pytest.raises(ValueError, match="ordering"):
+            regime_summary(trace, ordering=True)
+        return
     if affine:
         trace = log["jacobians"]
         if rolled:

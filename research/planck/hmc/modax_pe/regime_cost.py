@@ -38,6 +38,24 @@ def dynamics_options(config):
     )
 
 
+def ordering_options(config):
+    """Cross the LU ordering with a separate step policy on tangent copies."""
+    if (
+        not config.early_system
+        or config.stage_loop
+        or config.window_control
+        or config.directed_control
+        or config.colour_control
+    ):
+        raise ValueError("Expected the native unrolled early system")
+    return dict(
+        native=config,
+        directed=replace(config, directed_control=True),
+        window=replace(config, window_control=True),
+        combined=replace(config, directed_control=True, window_control=True),
+    )
+
+
 def order(i, labels):
     """Rotate the first launch, then reverse the second half of a six-batch comparison."""
     if len(labels) == 7:
@@ -81,6 +99,7 @@ def profile(
     *,
     dynamics=False,
     affine=False,
+    ordering=False,
 ):
     """Run on identical host arrays. Time only the synchronized evolution for each layout."""
     from .evolution import solve
@@ -89,6 +108,18 @@ def profile(
     choices = dynamics_options(config) if dynamics else options(config)
     tag = "dynamics" if dynamics else "regime"
     section = "dynamics" if dynamics else "regimes"
+    if ordering:
+        kernel = log["kernel"]
+        if (
+            dynamics
+            or affine
+            or kernel.get("ordering") != "probe"
+            or kernel.get("ceiling_scope") != "probe"
+            or kernel.get("saves") != "selection"
+        ):
+            raise ValueError("Expected separate ordering and anchored reader controls")
+        choices = ordering_options(config)
+        tag = section = "ordering"
     if affine:
         if dynamics or config.time_axis != "log" or config.normalize_growth or not config.compact:
             raise ValueError("Affine controls require the compact log-time system")

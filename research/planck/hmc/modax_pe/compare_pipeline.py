@@ -75,11 +75,22 @@ def signals(ref, cand, scales, names):
     return out
 
 
-def regime_summary(trace, *, dynamics=False, affine=False):
+def regime_summary(trace, *, dynamics=False, affine=False, ordering=False):
     """Aggregate only synchronized warm solves, keeping the actual row pairing."""
     from .regime_cost import order
 
     keys = ("early", "quiet", "radiation") if dynamics else ("union", "early", "budget")
+    if ordering:
+        keys = ("native", "directed", "window", "combined")
+        initial = trace["settings"]["native"]
+        for key in keys:
+            expected = dict(
+                initial,
+                directed_control=key in ("directed", "combined"),
+                window_control=key in ("window", "combined"),
+            )
+            if trace["settings"][key] != expected or affine or dynamics:
+                raise ValueError("Only LU ordering and the tangent prefix may differ")
     if affine:
         keys = ("coloured", "direct")
         left, right = (dict(trace["settings"][key]) for key in keys)
@@ -148,6 +159,8 @@ def regime_summary(trace, *, dynamics=False, affine=False):
             other = "coupled" if key in ("full_saves", "fields") else "coloured"
         if affine and key == "window":
             other = "fields"
+        if ordering:
+            other = "window" if key == "combined" else "native"
         ratio = np.asarray([r[other]["s"] for r in runs]) / t
         output["arms"][key] = dict(
             cold_s=trace["warmup"][key]["evolution_s"],
@@ -295,7 +308,15 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
     if main_only:
         return ans
     if completed_probes:
-        probes = ("regimes", "jacobians", "dynamics", "source_tiles", "tail_work", "optical_work")
+        probes = (
+            "regimes",
+            "jacobians",
+            "ordering",
+            "dynamics",
+            "source_tiles",
+            "tail_work",
+            "optical_work",
+        )
         incomplete = [k for k in probes if k in d and "end" not in d[k]]
         ans["incomplete_probes"] = incomplete
         ans["has_process_end"] = "end" in d
@@ -303,13 +324,17 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
     for source, tag, name in (
         ("regimes", "regime", "hierarchy"),
         ("jacobians", "jacobians", "jacobians"),
+        ("ordering", "ordering", "ordering"),
         ("dynamics", "dynamics", "dynamics"),
     ):
         if source not in d:
             continue
         regimes = d[source]
         result = ans[name] = regime_summary(
-            regimes, dynamics=source == "dynamics", affine=source == "jacobians"
+            regimes,
+            dynamics=source == "dynamics",
+            affine=source == "jacobians",
+            ordering=source == "ordering",
         )
         samples = trace[(trace[:, 0] >= regimes["start"]) & (trace[:, 0] <= regimes["end"])]
         result["peak_board_MiB"] = float(samples[:, 1].max())
@@ -323,7 +348,9 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
             if source == "jacobians":
                 arm["vs_direct"] = comparison
             np.testing.assert_array_equal(probe["work"].sum((0, 1)), arm["phase_counts"])
-            if key == "window":
+            if source == "ordering":
+                arm["vs_native"] = comparison
+            if key in ("window", "combined"):
                 from .work_counts import anchored_totals
 
                 arm["work_by_copy"] = anchored_totals(probe["work"])
@@ -335,6 +362,15 @@ def report(out, baseline, mode, *, main_only=False, completed_probes=False):
                 atol=1e-10,
             )
             arm["unchanged"] = {name: np.array_equal(main[name], probe[name]) for name in fields}
+        if source == "ordering":
+            if not all(result["arms"]["native"]["unchanged"].values()):
+                raise ArithmeticError("Repeating the unrolled reference changed the result")
+            for label, other in (("directed", "combined"), ("window", "combined")):
+                left, right = [
+                    records(folder, [f"ordering_{key}_{i:03d}" for i in range(6)], fields)
+                    for key in (label, other)
+                ]
+                result["arms"][other]["vs_" + label] = signals(left, right, scales, d["names"])
         if source == "jacobians" and "window" in result["arms"]:
             a, b = [
                 records(folder, [f"jacobians_{key}_{i:03d}" for i in range(6)], fields)

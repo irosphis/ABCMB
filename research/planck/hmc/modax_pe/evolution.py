@@ -44,6 +44,7 @@ class Options:
     full_saves_control: bool = False
     repeat_control: bool = False
     window_control: bool = False
+    directed_control: bool = False
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
@@ -236,6 +237,7 @@ def _reader(k_host, batch, opts):
                 full_saves_control=opts.full_saves_control,
                 repeat_control=opts.repeat_control,
                 window_control=opts.window_control,
+                directed_control=opts.directed_control,
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,
