@@ -106,3 +106,32 @@ python hmc/forward/recompute.py run positions.npz "$REPLAY" --data "$DATA"
 JAX_ENABLE_X64=1 JAX_PLATFORMS=cpu python hmc/reference/spectral_shift.py \
     --paired "$PAIRS" --data "$DATA" --replay "$REPLAY" --origin "$RUN" --out full.json
 ```
+
+## Physical split and direct trajectories
+
+For the newer [stream sampler](../modax_pe/STREAM.md), the last proposal
+in a saved sky file is a **conditional candidate**. Its spectrum is
+already the one retained by the HMC decision. Its foreground amplitudes
+might still be rejected. Pair that spectrum with the final physical
+state and log likelihood stored in the block file, including both
+rejections. The [stream driver](paired_stream.py) verifies both choices
+against the preceding checkpoint before running CLASS.
+
+Use the reference environment in a separate process. Run after the
+independent block and reverse audit. Here HMC is the absolute path to
+the parent of this directory and STREAM is the completed out/stream
+directory. The source must have a double-precision target, foreground
+refreshes and a multiple of 16 complete blocks.
+
+```bash
+export PYTHONPATH="$HMC:$HMC/reference:$PYTHONPATH"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CLIPY_NOJAX=1
+python "$HMC/reference/paired_stream.py" "$STREAM" "$DATA" paired
+```
+
+With 64 blocks of eight rounds, the prescribed selection includes
+rounds 129, 137, ..., 505 of every chain. The output gives the paired
+influence errors defined above, maximum component replay errors and
+absolute spectral differences in microkelvin squared for multipoles
+2 through 2508. These comparisons condition on the actual sampled
+positions. Use the separate chain diagnostics to judge mixing.

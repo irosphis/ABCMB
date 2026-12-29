@@ -1,0 +1,69 @@
+"""Check selection of the post-foreground state for a paired CLASS calculation."""
+
+import numpy as np
+import pytest
+
+from reference.paired_stream import retained, rounds
+from reference.samples import NAMES
+
+
+def test_selection():
+    meta = dict(
+        names=NAMES,
+        name="modax",
+        components=["Plik", "Commander", "SimAll", "prior"],
+        endpoint_lowE="SimAll table",
+        lens_reconstruction=False,
+        diagnostic_precision=False,
+        ode_precision="double",
+        foreground=512,
+        completed=512,
+        blocks=64,
+        block=8,
+        chains=16,
+    )
+    assert rounds(meta) == range(16, 64)
+    assert list(rounds(dict(meta, integrator="split")))[0] * 8 + 1 == 129
+    for change in (
+        dict(ode_precision="single"),
+        dict(completed=511),
+        dict(foreground=0),
+        dict(endpoint_lowE="test"),
+        dict(lens_reconstruction=True),
+    ):
+        with pytest.raises(ValueError):
+            rounds(meta | change)
+
+
+def test_first_saved_state_keeps_both_decisions(tmp_path):
+    keep = np.asarray([True, False, True, False])
+    update = np.asarray([False, True, True, False])
+    old_c = np.ones((4, 4, 2509))
+    old = np.ones((4, 4))
+    old_x = np.ones((4, 27))
+    c = np.where(keep[:, None, None], old_c * 2, old_c)
+    expected = np.where(update[:, None], old * 3, np.where(keep[:, None], old * 2, old))
+    trial = old_x.copy()
+    trial[:, 9:] += 1.0
+    x = np.where(update[:, None], trial, old_x)
+    np.savez(tmp_path / "carry_0001.npz", parts=old, retained_c=old_c)
+    np.savez(
+        tmp_path / "block_0002.npz",
+        accepted=keep[None],
+        fg_accept=update[None],
+        x=x[None],
+        retained=expected[None],
+        fg_valid=np.ones((1, 4), bool),
+        parts=(old * 2)[None, None],
+        fg_raw=(old * 3)[None],
+        fg_y=trial[None],
+    )
+    for actual in (c, 2 * old_c):
+        np.savez(tmp_path / "sky_0002.npz", c=np.stack([old_c * 2, actual]), trial=trial[None])
+        if actual is c:
+            result = retained(tmp_path, 2, 4)
+            for v, w in zip(result, (x, expected, c), strict=True):
+                np.testing.assert_array_equal(v, w)
+        else:
+            with pytest.raises(AssertionError):
+                retained(tmp_path, 2, 4)
