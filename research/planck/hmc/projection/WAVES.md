@@ -1,5 +1,6 @@
 # Precision boundaries inside the shared projection
 
+[Accumulate spectra per tile](WAVE-SUM.md) ·
 [Operator](shared_sky.py) · [Radial products](two_radials.py) ·
 [Input fixture](https://drive.google.com/file/d/1B6C1zDoGENhBdnwnLua2qrmrhc3dQw3L/view) · [CPU evidence](wave-host.json) · [Replay](wave_bench.py)
 

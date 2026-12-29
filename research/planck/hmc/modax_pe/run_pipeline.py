@@ -80,6 +80,7 @@ def run(args):
         limber_moments=args.limber_moments or args.limber_blocks,
         angular_response=args.angular_response,
         wave_precision=args.wave_precision,
+        reduce_waves=args.reduce_waves,
     )
     log["wave_sha256"] = digest(k)
     log["schedule"] = asdict(schedule)
@@ -400,6 +401,11 @@ if __name__ == "__main__":
     p.add_argument("--precision", choices=("double", "single"), required=True)
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument(
+        "--reduce-waves",
+        action="store_true",
+        help="Integrate the angular spectra inside each bounded wave tile",
+    )
+    p.add_argument(
         "--wave-precision",
         choices=("float64", "float32"),
         default="float64",
@@ -456,4 +462,7 @@ if __name__ == "__main__":
         default=0,
         help="Emit optical and matter fields before combining a fixed number of wave tiles",
     )
-    run(p.parse_args())
+    args = p.parse_args()
+    if args.reduce_waves and (not args.bounded_sky or args.optical_work):
+        p.error("In-tile integration needs the bounded forward projection")
+    run(args)

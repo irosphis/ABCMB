@@ -32,6 +32,7 @@ class Schedule:
     limber_moments: bool = False
     angular_response: bool = False
     wave_precision: str = "float64"
+    reduce_waves: bool = False
 
     def __post_init__(self):
         if type(self.limber_moments) is not bool or type(self.angular_response) is not bool:
@@ -40,6 +41,8 @@ class Schedule:
             raise ValueError("Choose float32 or float64 for the coarse wave product")
         if self.wave_precision == "float32" and self.radials != 2:
             raise ValueError("Single wave products use two shared radial families")
+        if type(self.reduce_waves) is not bool or (self.reduce_waves and not self.bounded):
+            raise ValueError("In-tile integration requires the bounded projection")
         if type(self.bounded) is not bool:
             raise ValueError("Invalid memory schedule")
         if self.radials not in (2, 3):
@@ -205,7 +208,7 @@ def transfers(radial, fields, scale_pol, normal, k, chi):
     return tr.transpose(3, 0, 2, 1).reshape(cols, b, 2, nl, nk)
 
 
-def apply(ss, cache, blocks, settings, inputs, scales, dscales):
+def apply(ss, cache, blocks, settings, inputs, scales, dscales, *, quadrature=None):
     """Run all cosmologies together, wave tiles separately and time in the reduction dimension."""
     ell = bessel.table_ells(ss.lensing_ells_indices).astype(jnp.float64)
     norm = jnp.sqrt(3.0 / 8.0 * (ell + 2.0) * (ell + 1.0) * ell * (ell - 1.0))
@@ -247,6 +250,8 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales):
     if len(blocks) != len(cache.tables) or not blocks:
         raise ValueError("Require one table per wave tile")
     data = inputs, scales, dscales
+    if quadrature is not None and not settings.bounded:
+        raise ValueError("Supply a bounded schedule with quadrature")
     if not settings.bounded:
         return jnp.concatenate([one(i, data) for i in range(len(blocks))], axis=-1)
 
@@ -257,6 +262,11 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales):
 
     def tile(i):
         return jax.lax.switch(i, branches, data)
+
+    if quadrature is not None:
+        from . import wave_sum
+
+        return wave_sum.reduce_tiles(tile, quadrature, len(blocks))
 
     # In reverse, replay one tile instead of retaining every dense field.
     parts = jax.lax.map(jax.checkpoint(tile, prevent_cse=False), jnp.arange(len(blocks)))
@@ -283,11 +293,18 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
         else:
             packed = jnp.concatenate((field[None], dots[0]))
             ds = dots[1]
-        tr = apply(ss, cache, blocks, settings, packed, s, ds)
+        exact = None if native is None else native(small_data, z, dz, pt, dpt)
+        quadrature = None
+        if settings.reduce_waves:
+            from . import wave_sum
 
-        if native is not None:
-            exact = native(small_data, z, dz, pt, dpt)
-        else:
+            size = 0 if exact is None else exact.shape[-1]
+            quadrature = wave_sum.weights(ss, s, ds, z[1], dp, size)
+        tr = apply(ss, cache, blocks, settings, packed, s, ds, quadrature=quadrature)
+        if settings.reduce_waves and exact is not None:
+            weights_native = wave_sum.weights(ss, s, ds, z[1], dp, size, tail=True)
+            tr = wave_sum.add_native(tr, exact, weights_native)
+        if exact is None:
             exact = jnp.empty((*tr.shape[:3], 0, 0), dtype=tr.dtype)
 
         use_moments = settings.limber_moments and dz is not None
@@ -301,14 +318,7 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
             matter = pt, z[0]
             dmatter = None if dz is None else pad_directions((dpt, dz[0]), active)
 
-        def sky(transfer, partial, scale, matter, p):
-            if native is not None:
-                raw = long_waves.nodes(ss, transfer, partial, scale, p)
-            else:
-                # The trapezoid on k/scale has the same dk/k weights.
-                raw = node_spectra(
-                    ss, transfer, dict(n_s=p["n_s"], A_s=p["A_s"] * scale ** (1 - p["n_s"]))
-                )
+        def lens(raw, matter, p):
             if use_moments:
                 spectra = lens_map.with_potential(
                     ss, angular, raw, matter, response=settings.angular_response
@@ -327,6 +337,20 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
                 )
             tt, te, ee, _, bb = spectra
             return jnp.pad(jnp.stack((tt, ee, bb, te)), ((0, 0), (2, 0))) * (2.7255e6) ** 2
+
+        if settings.reduce_waves:
+            tangent = None if dz is None else (tr[1:], dmatter, dp)
+            return jvp_stage(jax.vmap(lens), (tr[0], matter, z[1]), tangent)
+
+        def sky(transfer, partial, scale, matter, p):
+            if native is not None:
+                raw = long_waves.nodes(ss, transfer, partial, scale, p)
+            else:
+                # The trapezoid on k/scale has the same dk/k weights.
+                raw = node_spectra(
+                    ss, transfer, dict(n_s=p["n_s"], A_s=p["A_s"] * scale ** (1 - p["n_s"]))
+                )
+            return lens(raw, matter, p)
 
         tangent = (
             None

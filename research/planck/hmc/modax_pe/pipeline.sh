@@ -48,6 +48,11 @@ case "${19:-}" in
 esac
 ulimit -c 0
 test -s "$positions"
+case "${21:-}" in
+    reduce) extra+=(--reduce-waves) ;;
+    ""|off) ;;
+    *) echo "Expected reduce or off"; exit 2 ;;
+esac
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
 kernel_flags=()
 case "${18:-}" in

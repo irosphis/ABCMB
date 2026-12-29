@@ -51,7 +51,33 @@ def capture(path, ss, pt, z, dpt, dz):
     )
 
 
-def replay(source, out, count):
+def spectral_product(ss, cache, blocks, setting, x, s, ds, amp, tilt, da, dn, reduce):
+    """Rescaled term only. Both arms omit the same native long-wave supplement."""
+    from . import long_waves, wave_sum
+
+    size = 128
+    p = dict(A_s=amp, n_s=tilt)
+    dp = dict(A_s=da, n_s=dn)
+    if reduce:
+        q = wave_sum.weights(ss, s, ds, p, dp, size)
+        return shared.apply(ss, cache, blocks, setting, x, s, ds, quadrature=q)
+    tr = shared.apply(ss, cache, blocks, setting, x, s, ds)
+
+    def direct(transfer, scale, params):
+        q = ss.k_axis_transfer / scale
+        return long_waves.integral(
+            transfer, q, ss.k_pivot, params, long_waves.blue(q, ss.k_axis_transfer[size - 1])
+        )
+
+    args = tr[0], s, p
+    seeds = (jnp.pad(tr[1:], ((0, 2),) + (4 * ((0, 0),))), jnp.pad(ds, ((0, 2), (0, 0))), dp)
+    v, d = jax.vmap(
+        lambda *args_dot: jax.jvp(jax.vmap(direct), args, args_dot), out_axes=(None, 0)
+    )(*seeds)
+    return jnp.concatenate((v[None], d))
+
+
+def replay(source, out, count, power=None):
     if count < 2 or count % 2 or not jax.config.x64_enabled:
         raise ValueError("Use an even number of warm calls and FP64 geometry")
     out.mkdir(exist_ok=True, parents=True)
@@ -84,8 +110,31 @@ def replay(source, out, count):
         arms={},
     )
 
-    def make(precision):
+    prec = ("float64", "float32")
+    labels = prec
+    if power is not None:
+        extra = json.loads(power.read_text())
+        ss.k_pivot = float(extra["k_pivot"])
+        keys = ("A_s", "n_s", "dA_s", "dn_s")
+        args = jax.block_until_ready((*args, *(jnp.asarray(extra[k]) for k in keys)))
+        labels = tuple(f"{t}_{style}" for t in prec for style in ("full", "reduce"))
+        meta.update(
+            power_sha256=hashlib.sha256(power.read_bytes()).hexdigest(),
+            native_size=128,
+            integral="rescaled term",
+        )
+
+    def make(name):
+        precision, _, how = name.partition("_")
         setting = replace(cfg, wave_precision=precision)
+        if power is not None:
+
+            def run(cache, x, s, ds, *pars):
+                return spectral_product(
+                    ss, cache, blocks, setting, x, s, ds, *pars, how == "reduce"
+                )
+
+            return jax.jit(run)
         return jax.jit(lambda cache, x, s, ds: shared.apply(ss, cache, blocks, setting, x, s, ds))
 
     def timed(fn):
@@ -95,7 +144,7 @@ def replay(source, out, count):
 
     kernels = {}
     refs = {}
-    for name in ("float64", "float32"):
+    for name in labels:
         t = perf_counter()
         fn = kernels[name] = make(name).lower(*args).compile()
         build = perf_counter() - t
@@ -118,11 +167,25 @@ def replay(source, out, count):
             del y
     for entry in meta["arms"].values():
         entry["median_s"] = float(np.median(entry["seconds"]))
-    ref = refs["float64"]
-    norm = lambda x: np.linalg.norm(x, axis=(-2, -1))
-    relative = norm(ref - refs["float32"]) / norm(ref)
-    meta["relative_TE"] = relative.tolist()
-    meta["ratio"] = meta["arms"]["float64"]["median_s"] / meta["arms"]["float32"]["median_s"]
+
+    def norm(x):
+        return np.linalg.norm(x, axis=(-2, -1))
+
+    if power is None:
+        ref = refs["float64"]
+        relative = norm(ref - refs["float32"]) / norm(ref)
+        meta["relative_TE"] = relative.tolist()
+        meta["ratio"] = meta["arms"]["float64"]["median_s"] / meta["arms"]["float32"]["median_s"]
+    else:
+        meta["ratio"] = {}
+        relative = []
+        for t in prec:
+            a, b = t + "_full", t + "_reduce"
+            ref = refs[a]
+            relative.append(norm(ref - refs[b]) / norm(ref))
+            meta["ratio"][t] = meta["arms"][a]["median_s"] / meta["arms"][b]["median_s"]
+        relative = np.stack(relative)
+        meta["relative_TT_TE_EE"] = relative.tolist()
     (out / "summary.json").write_text(json.dumps(meta, indent=2, allow_nan=False) + "\n")
     print("Wave ratio, maximum column discrepancy", meta["ratio"], relative.max(), flush=True)
 
@@ -132,5 +195,10 @@ if __name__ == "__main__":
     p.add_argument("source", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--count", type=int, default=8)
+    p.add_argument(
+        "--power",
+        type=Path,
+        help="Replay the weighted rescaled integral with these primordial seeds",
+    )
     a = p.parse_args()
-    replay(a.source, a.out, a.count)
+    replay(a.source, a.out, a.count, a.power)

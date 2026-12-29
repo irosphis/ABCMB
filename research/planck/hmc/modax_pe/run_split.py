@@ -275,6 +275,11 @@ if __name__ == "__main__":
     )
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument(
+        "--reduce-waves",
+        action="store_true",
+        help="Integrate the angular spectra inside each bounded wave tile",
+    )
+    p.add_argument(
         "--wave-precision",
         choices=("float64", "float32"),
         default="float64",
@@ -396,6 +401,8 @@ if __name__ == "__main__":
         p.error("Panel and Limber streaming require the shared projection")
     if args.adjoint_sky and args.projection != "shared":
         p.error("The optical adjoint requires the shared projection")
+    if args.reduce_waves and (not args.bounded_sky or args.adjoint_sky):
+        p.error("In-tile integration needs the bounded forward projection")
     if args.wave_precision == "float32" and args.radial_families != 2:
         p.error("Single wave products require two radial families")
     if args.radial_families == 2 and args.projection != "shared":
