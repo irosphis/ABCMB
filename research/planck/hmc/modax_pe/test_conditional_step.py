@@ -19,7 +19,7 @@ from .measure import digest, save
 from .replay_direct import audit
 from .run_direct import compile_call
 from .run_stream import advance
-from .split_hmc import split
+from .split_hmc import KICK_SCALE, grid_force, split
 
 
 @pytest.mark.parametrize("direct", [False, True])
@@ -87,7 +87,7 @@ def test_full_orbit_with_retained_sky(tmp_path, direct):
         evaluate = column_force(joint, score, physical, retain_columns=True)
         sampler = block(evaluate, steps=2, count=5, after=update)
     else:
-        orbit = split(origin, force, endpoint)
+        orbit = split(origin, grid_force(force), endpoint)
         sampler = block(None, steps=2, count=5, orbit=orbit, after=update)
     q = jnp.zeros_like(shift)
     parts, ld, x, c = endpoint(q, root)
@@ -106,6 +106,7 @@ def test_full_orbit_with_retained_sky(tmp_path, direct):
         scales=scale.tolist(),
         integrator="verlet" if direct else "split",
         retained_columns=direct,
+        kick_scale=None if direct else KICK_SCALE,
         start=0.0,
         amplitude=True,
         chains=n,

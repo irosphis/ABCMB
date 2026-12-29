@@ -11,6 +11,27 @@ import jax.numpy as jnp
 from blackjax.mcmc.integrators import IntegratorState
 
 
+# A physical force evaluation is the only quantity sampled at this grid.
+# The continuous state, rotations, momentum and both MH targets remain FP64.
+KICK_SCALE = 2**24
+
+
+def probe(position):
+    """Round an interior force query before applying the coordinate map."""
+    if position.dtype != jnp.float64:
+        raise ValueError("Force probes require double precision sampler coordinates")
+    return jnp.rint(position * KICK_SCALE) / KICK_SCALE
+
+
+def grid_force(evaluate):
+    """Evaluate the physical derivative at a nearby point without differentiating rounding."""
+
+    def run(z, *args):
+        return evaluate(probe(z), *args)
+
+    return run
+
+
 def physical_pullback(position, root, decode):
     """Transform a physical score and the log-Jacobian response into the fixed metric."""
 

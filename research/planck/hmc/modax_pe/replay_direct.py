@@ -12,7 +12,7 @@ from dynamics import amplitude_coordinates, coordinates, refresh
 from reference.cost import telemetry
 
 
-def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False):
+def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False, kick_scale=None):
     """Use only stored forces and components, without rerunning the solver."""
     q = initial["z"]
     force = initial["force"]
@@ -27,6 +27,8 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False)
     changes = dict(gained=0, lost=0)
     max_delta = 0.0
     decisions = jax.jit(jax.vmap(jax.random.bernoulli))
+    if kick_scale is not None and (origin is None or kick_scale != 2**24):
+        raise ValueError("Unexpected interior probe grid")
     conditional = None
     if foreground:
         from .conditional_replay import validator
@@ -60,7 +62,14 @@ def trace(initial, blocks, dt, seed, physical, *, origin=None, foreground=False)
                     u = y - origin
                     y, p = origin + c * u + s * p, c * p - s * u
                 check("drift", record["position"][i, step], y)
-                x, ld = physical(y)
+                query = y
+                if kick_scale is not None and step < length - 1:
+                    # The stored FP64 drift was just checked against the
+                    # independent NumPy trajectory. Its bit pattern selects
+                    # the cell even when the two arithmetic orders straddle a tie.
+                    raw = record["position"][i, step]
+                    query = np.rint(raw * kick_scale) / kick_scale
+                x, ld = physical(query)
                 check("inputs", record["trial"][i, step], x)
                 check("log_jacobian", record["ld"][i, step], ld)
                 g = record["force"][i, step]
@@ -212,6 +221,7 @@ def audit(folder, samples):
             physical,
             origin=origin,
             foreground=foreground,
+            kick_scale=report.get("kick_scale"),
         )
     with (
         np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,

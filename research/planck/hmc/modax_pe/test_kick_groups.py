@@ -27,7 +27,7 @@ class Guide:
         return jnp.zeros_like(x).at[:, 6].set(0.04), jnp.zeros_like(c).at[:, 1, 1].set(-0.12)
 
 
-def solve(groups, kicks, adjoint, service=None, *, join_values=False):
+def solve(groups, kicks, adjoint, service=None, *, join_values=False, grid_kicks=False):
     z = jnp.arange(16 * 27, dtype=jnp.float64).reshape(16, 27) / 3100
     root = 0.79 * jnp.eye(27) + 0.017 * jnp.triu(jnp.ones((27, 27)))
     shift = 0.16 * jnp.sin(27 * z)
@@ -81,9 +81,12 @@ def solve(groups, kicks, adjoint, service=None, *, join_values=False):
             lowe=guide,
             adjoint=adjoint,
             join_values=join_values,
+            grid_kicks=grid_kicks,
         )
     else:
         force = direct_hmc.value_force(joint, score, physical, lowe=guide)
+        if grid_kicks:
+            force = split_hmc.grid_force(force)
         orbit = split_hmc.split(center, lambda q, b, f, t: force(q, b, f), final)
     fn = direct_hmc.block(None, steps=kicks, count=5, orbit=orbit)
     initial, ld = final(z, root, 0.9, 1.1)[:2]
@@ -150,3 +153,33 @@ def test_cannot_prefetch_endpoint_without_binding(monkeypatch):
         service.bind(lambda x: (x,), None, endpoint=True)
         with pytest.raises(ValueError, match="Only one"):
             service.bind(lambda x: (x,), None, endpoint=True)
+
+
+@pytest.mark.parametrize("joined", [False, True])
+def test_only_interior_probes_are_discretized(joined):
+    # An ordinary full-batch reference evaluates the force at rounded
+    # queries and uses the unrounded endpoint in every Metropolis test.
+    control = solve(4, 2, True, grid_kicks=True)
+    with chain_groups.Ahead() as service:
+        trial = solve(4, 2, True, service, join_values=joined, grid_kicks=True)
+        assert service.pending is None
+    for a, b in zip(jax.tree.leaves(control), jax.tree.leaves(trial), strict=True):
+        np.testing.assert_allclose(a, b, atol=5e-13, rtol=5e-13)
+    log = trial[1]
+    shift = 0.16 * jnp.sin(27 * jnp.arange(16 * 27, dtype=jnp.float64).reshape(16, 27) / 3100)
+    root = 0.79 * jnp.eye(27) + 0.017 * jnp.triu(jnp.ones((27, 27)))
+    for step in range(3):
+        position = log["position"][:, step]
+        target = split_hmc.probe(position) if step < 2 else position
+        raw = jax.vmap(lambda q: decode(q @ root.T + shift)[0])(target)
+        np.testing.assert_allclose(log["trial"][:, step], raw, rtol=0, atol=2e-14)
+        assert np.max(np.abs(position - split_hmc.probe(position))) > 1e-9
+
+
+def test_grid_probe_has_no_sampler_state_or_gradient_side_effect():
+    x = jnp.array([-1.5, -0.5, 0.5, 1.5], dtype=jnp.float64) / split_hmc.KICK_SCALE
+    np.testing.assert_array_equal(split_hmc.probe(x) * split_hmc.KICK_SCALE, [-2, 0, 0, 2])
+    with pytest.raises(ValueError, match="double precision"):
+        split_hmc.probe(x.astype(jnp.float32))
+    fn = split_hmc.grid_force(jax.grad(lambda y: jnp.sum(jnp.sin(y))))
+    np.testing.assert_allclose(fn(x), np.cos(split_hmc.probe(x)), rtol=0, atol=1e-15)

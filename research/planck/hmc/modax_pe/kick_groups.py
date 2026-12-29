@@ -5,7 +5,7 @@ import jax.numpy as jnp
 from blackjax.mcmc.integrators import IntegratorState
 from score import make_force, pullback
 
-from .split_hmc import physical_pullback, rotate
+from .split_hmc import physical_pullback, probe, rotate
 
 
 def interleave(
@@ -20,6 +20,7 @@ def interleave(
     lowe=None,
     adjoint=False,
     join_values=False,
+    grid_kicks=False,
 ):
     """Step one group at a time, filling the host queue once per orbit.
 
@@ -43,7 +44,8 @@ def interleave(
         count = first_value if join_values else first_value + groups
         half = 0.5 * dt
         z, p = rotate(initial.position, initial.momentum, center, half)
-        x = decode(z @ root.T + shift)[0]
+        first_probe = probe(z) if grid_kicks else z
+        x = decode(first_probe @ root.T + shift)[0]
         carry = (z.reshape(shape), p.reshape(shape), x.reshape(shape), jnp.zeros((), z.dtype))
 
         def advance(state, index):
@@ -76,7 +78,8 @@ def interleave(
                 return c, score(trial, c), jnp.zeros_like(trial)
 
             c, parts, gradient = kick() if join_values else jax.lax.cond(at_end, endpoint, kick)
-            _, ld, backward = physical_pullback(u, root, lambda a: decode(a + offset))
+            location = jnp.where(at_end, u, probe(u)) if grid_kicks else u
+            _, ld, backward = physical_pullback(location, root, lambda a: decode(a + offset))
             g = jnp.where(at_end, jnp.zeros_like(u), backward(gradient))
             record = {"position": u, "force": g, "parts": parts, "ld": ld, "trial": trial, "c": c}
 
@@ -87,7 +90,10 @@ def interleave(
             again = index + groups < first_value
             nq, nv = jax.tree.map(lambda a, b: jnp.where(again, a, b), further, moved)
             nq, nv = jnp.where(at_end, u, nq), jnp.where(at_end, w, nv)
-            nx = decode(nq @ root.T + offset)[0]
+            # Only another interior kick may read the rounded query.
+            # Always prefetch endpoint thermodynamics at the unrounded state.
+            query = jnp.where(again, probe(nq), nq) if grid_kicks else nq
+            nx = decode(query @ root.T + offset)[0]
             return (
                 q.at[i].set(nq),
                 v.at[i].set(nv),

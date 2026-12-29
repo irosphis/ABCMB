@@ -16,7 +16,7 @@ from .measure import begin, digest, measured, save, snapshot, timed
 from .paired import positions
 from .pilot_metric import limit_curvature, pilot
 from .run_stream import advance
-from .split_hmc import contracted, physical_pullback, split
+from .split_hmc import KICK_SCALE, contracted, grid_force, physical_pullback, split
 
 
 def launch(
@@ -54,6 +54,8 @@ def launch(
         if reference_force is None
         else contracted(joint, physical)
     )
+    if args.grid_kicks:
+        proposal = grid_force(proposal)
     root = jnp.asarray(root)
     z = jnp.zeros_like(shift)
     force_inputs, value_inputs = (z, root, arrays[0]), (z, root, arrays[1])
@@ -127,6 +129,7 @@ def launch(
             lowe=lowe,
             adjoint=reference_force is not None,
             join_values=args.join_values,
+            grid_kicks=args.grid_kicks,
         )
     kernel = block(None, steps=args.steps, count=args.block, orbit=orbit, after=after)
     advance(args, report, state, (root, *arrays), kernel, device, physical, compile_call)
@@ -186,6 +189,7 @@ def _run(args, ahead, finish=None):
         atomic_rates=True,
         integrator="split",
         interleave=args.interleave,
+        kick_scale=KICK_SCALE if args.grid_kicks else None,
         pilot=info,
         seed=args.seed,
         names=names,
@@ -368,6 +372,11 @@ if __name__ == "__main__":
         help="Stream wave panels and Limber evaluations within the shared projector",
     )
     p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
+    p.add_argument(
+        "--grid-kicks",
+        action="store_true",
+        help="Stabilize interior force probes on a fixed binary grid in whitened coordinates",
+    )
     p.add_argument(
         "--foreground",
         type=int,

@@ -97,6 +97,10 @@ def analyze(base, out, controls):
         raise ValueError("Incomplete reverse trajectories")
     write(checked, out / "decisions.json")
     write(backward, out / "reverse.json")
+    if s.get("integrator") == "split":
+        from .reverse_detail import diagnose
+
+        write(diagnose(folder), out / "reverse-detail.json")
     raw = load_runs(folder, s)
     if raw["x"].shape != (s["completed"], s["chains"], 27):
         raise ValueError("Missing positions")
@@ -182,6 +186,7 @@ def analyze(base, out, controls):
             raise ValueError("Unexpected split endpoint")
         perf.update(
             projection=s["optics"],
+            kick_scale=s.get("kick_scale"),
             proposal_precision=s["proposal_precision"],
             endpoint=s["endpoint"],
             group_pullback=s.get("group_pullback", False),
