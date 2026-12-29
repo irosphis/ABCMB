@@ -71,3 +71,12 @@ def test_order_across_cpu_buffers_and_projection_groups(dual, width):
         np.testing.assert_array_equal(jac, np.stack([2 * rows + 3 * i + 3 for i in range(6)]))
     else:
         assert jac is None
+
+    def scored(cache, z, dz, dp, pt, dpt, ang, small, y):
+        return pt + z[1], y[:, :4], y - jnp.sum(pt, axis=1, keepdims=True)
+
+    aux = jnp.arange(8 * 27).reshape(8, 27)
+    out, terms, g = projection(decode, scored, width)(h, times, values, ((), (), ()), aux)
+    np.testing.assert_array_equal(out, c)
+    np.testing.assert_array_equal(terms, aux[:, :4])
+    np.testing.assert_array_equal(g, aux - 2 * rows.sum(-1, keepdims=True))

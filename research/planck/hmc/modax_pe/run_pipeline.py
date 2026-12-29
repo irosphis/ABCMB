@@ -91,7 +91,7 @@ def run(args):
     def secant(y, c, jac):
         return pullback(*guide.kick(y, c), jac)
 
-    def exercise(dual, config, static, sky):
+    def exercise(dual, config, static, sky, native_low=None):
         label = "dual" if dual else "value"
         d = log["calls"][label] = {}
         before = time.perf_counter()
@@ -242,7 +242,38 @@ def run(args):
                 prior,
                 secant,
             )
-        return config, static, sky
+        if dual and args.optical_work and args.precision == "single":
+            from projection import adjoint_sky
+
+            from .optical_work import compare
+
+            log.setdefault("pipeline_end", time.time())
+            project = adjoint_sky.build(ss, log["blocks"], schedule, native_low, force)
+            fused = pipeline.projection(decode, project, args.width)
+
+            def optical_inputs(y):
+                physical, background = on_device(prepare(y))
+                h, stats, _ = jax.block_until_ready(integrate(*physical))
+                if not bool(jnp.all((stats[..., 0] == 0) & (stats[..., 3] == 500))):
+                    raise ArithmeticError("Incomplete histories in optical comparison")
+                return h, physical[-1], background, static, jax.device_put(y, device)
+
+            @jax.jit
+            def columns(history, times, bg, fixed, y):
+                c, jac = sky(history, times, bg, fixed)
+                parts, grad = target(y, c, jac)
+                return c, parts, grad
+
+            compare(
+                args.out,
+                log,
+                x,
+                recorded,
+                optical_inputs,
+                prior,
+                dict(columns=columns, adjoint=fused),
+            )
+        return config, static, sky, native_low
 
     state = exercise(False, None, None, None)
     exercise(True, *state)
@@ -263,5 +294,10 @@ if __name__ == "__main__":
         "--regimes",
         action="store_true",
         help="Profile the reduced early system and the DISCO direction policy in single precision",
+    )
+    p.add_argument(
+        "--optical-work",
+        action="store_true",
+        help="Compare six forward spectral columns with a scalar Planck pullback in single-precision mode",
     )
     run(p.parse_args())

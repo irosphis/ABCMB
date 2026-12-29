@@ -247,6 +247,13 @@ def report(out, baseline, mode):
                 atol=1e-10,
             )
             arm["unchanged"] = {name: np.array_equal(main[name], probe[name]) for name in fields}
+    if "optical_work" in d:
+        from .optical_work import summarize
+
+        probe = d["optical_work"]
+        result = ans["optical_work"] = summarize(folder, probe, scales)
+        sampled = trace[(trace[:, 0] >= probe["start"]) & (trace[:, 0] <= probe["end"])]
+        result["peak_board_MiB"] = float(sampled[:, 1].max())
     return ans
 
 

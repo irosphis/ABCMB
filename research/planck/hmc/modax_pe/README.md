@@ -12,6 +12,8 @@ numerical work, data movement and scheduling from the timings.
 phase windows and CPU/GPU pipeline.
 [Early hierarchy](EARLY.md) derives the reduced system, compares its
 sparsity with DISCO and measures the effect on physical histories.
+[Optical pullback](../projection/ADJOINT.md) contracts the scalar Planck
+gradient before propagating the six parameter columns through the sky.
 
 [Eight-chain Planck results](PLANCK.md) give the constraints, cost
 and numerical limitations for 16,384 physical endpoint proposals.

@@ -80,7 +80,7 @@ def projection(decode, project, width):
     """Limit live angular storage. Adjacent rows share the radial operator."""
 
     @jax.jit
-    def stage(history, times, background, static_arrays):
+    def stage(history, times, background, static_arrays, rows=None):
         n = history.shape[1]
         if n % width:
             raise ValueError("Projection width must divide the batch")
@@ -98,11 +98,16 @@ def projection(decode, project, width):
             dots = jax.tree.map(many, dz)
             par = jax.tree.map(many, dp)
             pt, dpt = decode(many(history), many(times), sub, dots)
+            if rows is not None:
+                return project(cache, sub, dots, par, pt, dpt, angular, small, one(rows))
             return project(cache, sub, dots, par, pt, dpt, angular, small)
 
         if n == width:
             return group(0)
-        c, jac = jax.lax.map(group, jnp.arange(0, n, width))
+        result = jax.lax.map(group, jnp.arange(0, n, width))
+        if rows is not None:
+            return jax.tree.map(lambda v: v.reshape(n, *v.shape[2:]), result)
+        c, jac = result
         columns = None if jac is None else jac.swapaxes(0, 1).reshape(6, n, *jac.shape[3:])
         return c.reshape(n, *c.shape[2:]), columns
 
