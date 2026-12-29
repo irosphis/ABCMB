@@ -69,7 +69,11 @@ def analyze(base, out, controls):
         or not s["amplitude"]
     ):
         raise ValueError("Unexpected target or physical backend")
-    log = telemetry(base / "gpu_samples.csv")
+    earlier = sorted(folder.glob("earlier_*.csv"))
+    log = np.concatenate([telemetry(p) for p in [*earlier, base / "gpu_samples.csv"]])
+    if not np.all(np.diff(log[:, 0]) > 0):
+        raise ValueError("Overlapping telemetry segments")
+    first_start = s.get("first_start", s["start"])
     checked = audit(folder, log)
     backward = round_trip(folder, s)
     if backward["paths"] != s["block"] * s["chains"]:
@@ -79,7 +83,7 @@ def analyze(base, out, controls):
     raw = load_runs(folder, s)
     if raw["x"].shape != (s["completed"], s["chains"], 27):
         raise ValueError("Missing positions")
-    duration = s["end"] - s["start"]
+    duration = s["end"] - first_start
     split = s.get("integrator") == "split"
     source = "ABCMB-split" if split else "ABCMB-modax-direct"
     info = dict(
@@ -106,7 +110,7 @@ def analyze(base, out, controls):
         raw,
         stats["discarded_per_chain"],
     )
-    span = log[(log[:, 0] >= s["start"]) & (log[:, 0] <= s["end"])]
+    span = log[(log[:, 0] >= first_start) & (log[:, 0] <= s["end"])]
     if span.size == 0:
         raise ValueError("Missing board samples")
     perf = dict(
@@ -123,7 +127,11 @@ def analyze(base, out, controls):
         atomic_rates=s.get("atomic_rates", False),
         angular_response=s.get("angular_response", False),
         scan_s=s["series"][-1]["end"] - s["series"][0]["start"],
-        through_first_block_s=s["series"][0]["end"] - s["start"],
+        through_first_block_s=s["series"][0]["end"] - first_start,
+        allocations=1 + len(earlier) + s.get("missing_boards", 0),
+        missing_boards=s.get("missing_boards", 0),
+        resumed_blocks=s.get("resumed_blocks", 0),
+        active_blocks_s=sum(row["first_s"] for row in s["series"]),
         setup_s=s["model_s"],
         host_setup_s=s["host_setup_s"],
         initial_joint_s=s["initial_joint"]["first_s"],
@@ -145,6 +153,11 @@ def analyze(base, out, controls):
             endpoint=s["endpoint"],
             force_cell_order=s.get("force_cell_order", 0),
             adjoint_sky=s.get("adjoint_sky", False),
+            chain_groups=s.get("chain_groups", 1),
+            group_size=s.get("group_size", s["chains"]),
+            prefetch=s.get("prefetch", False),
+            prefetch_check=s.get("prefetch_check"),
+            host_counters=s.get("host_counters"),
             initial_force_vs_columns=s.get("initial_force_vs_columns"),
             target_build=s["target_build"],
             target=s["target_cost"]["median_s"],

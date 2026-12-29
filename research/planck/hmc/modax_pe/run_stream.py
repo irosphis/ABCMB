@@ -84,7 +84,10 @@ def sample(
 
 def advance(args, report, state, context, kernel, device, physical, compile_call):
     """Run a complete warm scan with checkpointed history and a fresh reverse block."""
+    from .continuation import recover, seal
+
     out = args.out
+    first, state = recover(args, report, state, device)
     root = context[0]
     dt = jnp.asarray(args.dt, dtype=state[1].dtype)
     scan, disabled = instrument(kernel, state, args.block)
@@ -98,7 +101,7 @@ def advance(args, report, state, context, kernel, device, physical, compile_call
             jnp.logical_and, jax.tree.map(lambda v: jnp.isfinite(v).all(), (carry, path))
         )
 
-    for i in range(args.blocks):
+    for i in range(first, args.blocks):
         before = state
         (state, trace), record = timed(runner, (state, dt, *context))
         if any(t.devices() != {device} for t in jax.tree.leaves((state, trace))):
@@ -111,6 +114,7 @@ def advance(args, report, state, context, kernel, device, physical, compile_call
             accept=int(jnp.sum(trace["accepted"])),
             max_abs_delta=float(jnp.max(abs(trace["delta"]))),
         )
+        seal(out, i, record)
         report["series"].append(record)
         report["completed"] += args.block
         snapshot(out, report)
@@ -286,6 +290,11 @@ if __name__ == "__main__":
     p.add_argument("--dt", type=float, default=0.32)
     p.add_argument("--block", type=int, default=8)
     p.add_argument("--blocks", type=int, default=4)
+    p.add_argument(
+        "--resume-from",
+        type=Path,
+        help="Import a verified prefix from a previous out/stream directory",
+    )
     p.add_argument("--warm", type=int, default=2)
     p.add_argument("--lowe-secant", action="store_true")
     p.add_argument("--seed", type=int, default=821379)

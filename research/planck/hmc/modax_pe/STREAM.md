@@ -10,6 +10,39 @@ Commander TT and raw SimAll EE. Reconstruction stays off. The
 [fixed expansion run](ENSEMBLE.md) has a different transition kernel
 and a different number of physical evaluations per proposal.
 
+## Restarting a long allocation
+
+Both direct and split drivers [seal each block](continuation.py)
+after synchronizing. The history stores the compact retained positions,
+all trial positions, first-orbit skies and an immutable copy of the
+carry including the RNG key, density, parts and force. File digests enter
+the atomic summary only after the corresponding files exist. To continue
+in a **new** experiment directory, append
+`--resume-from /old/out/stream` to the same command. Keep the former
+`out/gpu_samples.csv` beside the stream directory. The requested
+`--blocks` is the new total, including recovered blocks.
+
+Recovery reconstructs the physical initial evaluation, checks the
+numerical configuration and solver build, initial arrays and metric,
+pilot and data file contents, packages and board class. It verifies
+all imported block digests, position and component consistency and the
+random key obtained by advancing the original seed. It never loads
+serialized Python objects. An untransferred final block may be replayed.
+Corrupt transferred files fail validation. When the forward pass finished
+and the reverse check was interrupted, the last block is rerun from the
+preceding checkpoint. The fresh reverse check uses the same compiled
+executable as the final forward block. Only prefixes with at least
+one retained block and a fresh last block are eligible.
+
+The analysis uses the elapsed interval from the first allocation,
+including downtime, for session throughput. It also reports the sum of
+timed production blocks and the count of previous missing board traces.
+A resumed invocation pays its own compilation cost. The setup and
+compilation fields in that case refer to the last process. The
+[CPU regression](test_stream.py) compares the uninterrupted and resumed
+state, RNG, proposal, sky, accept/reject history and reverse replay
+exactly, and rejects a step-size change or damaged trace.
+
 ## Work at each drift
 
 1. A single host callback receives the first six physical coordinates of

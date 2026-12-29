@@ -144,7 +144,26 @@ def test_direct_disk_replay_with_thinned_sky_only(tmp_path):
     from .run_direct import compile_call
     from .run_stream import sample
 
-    args = SimpleNamespace(out=tmp_path, steps=2, block=2, blocks=2, dt=0.22, seed=41, warm=1)
+    import shutil
+    import time
+    from copy import deepcopy
+
+    (tmp_path / "baseline").mkdir()
+    (tmp_path / "baseline" / "toy").write_bytes(b"discrete")
+    positions = tmp_path / "positions"
+    positions.write_bytes(b"pilot")
+    args = SimpleNamespace(
+        out=tmp_path,
+        steps=2,
+        block=2,
+        blocks=2,
+        dt=0.22,
+        seed=41,
+        warm=1,
+        data=tmp_path,
+        positions=positions,
+        resume_from=None,
+    )
     info = dict(
         names=FIXTURE["names"],
         center=FIXTURE["center"],
@@ -164,6 +183,8 @@ def test_direct_disk_replay_with_thinned_sky_only(tmp_path):
     shift = jnp.asarray(encode(np.asarray(FIXTURE["seed_x"])))
     root = 0.4 * np.eye(len(center))
     info["metric_sha256"] = digest(root)
+    info["start"] = time.time()
+    template = deepcopy(info)
     save(tmp_path, "metric", root=root, shift=shift)
     x = decode(shift)[0]
 
@@ -200,6 +221,52 @@ def test_direct_disk_replay_with_thinned_sky_only(tmp_path):
     assert info["reverse"]["max_momentum"] < 1e-9
     assert info["reverse"]["max_orbit"] < 1e-9
     assert (tmp_path / "backward_sky.npz").exists()
+    # A client can lose the device after the last forward block but before
+    # saving the reverse audit. Regenerate that block in a fresh directory.
+    old = tmp_path / "interrupted" / "stream"
+    old.mkdir(parents=True)
+    for p in tmp_path.iterdir():
+        if p.suffix in (".json", ".npz"):
+            shutil.copyfile(p, old / p.name)
+    (old.parent / "gpu_samples.csv").write_text("header\n")
+    new = tmp_path / "fresh"
+    new.mkdir()
+    args.out, args.resume_from = new, old
+    save(new, "metric", root=root, shift=shift)
+    restarted = deepcopy(template)
+    sample(
+        args,
+        restarted,
+        jax.devices()[0],
+        joint,
+        (),
+        shift,
+        decode,
+        score,
+        None,
+        root,
+        (terms, pullback(gx, gc, jac)),
+        compile_call,
+    )
+    assert restarted["resumed_blocks"] == 1
+    assert restarted["completed"] == info["completed"]
+    assert audit(new, times)["decisions"] == result["decisions"]
+    for name in ("block_0000", "block_0001", "sky_0001", "checkpoint", "reverse"):
+        with np.load(new / (name + ".npz")) as got, np.load(tmp_path / (name + ".npz")) as ref:
+            for k in ref:
+                np.testing.assert_array_equal(got[k], ref[k])
+    from .continuation import recover
+
+    with np.load(tmp_path / "carry_0000.npz") as c:
+        example = tuple(c[v] for v in ("key", "z", "value", "force", "parts"))
+    args.dt *= 2
+    with pytest.raises(ValueError, match="Different physical"):
+        recover(args, template, example, jax.devices()[0])
+    args.dt /= 2
+    with (old / "block_0000.npz").open("ab") as f:
+        f.write(b"bad data")
+    with pytest.raises(ValueError, match="recorded digest"):
+        recover(args, template, example, jax.devices()[0])
     with np.load(tmp_path / "block_0000.npz", allow_pickle=False) as f:
         assert "c" not in f and f["trial"].shape == (2, 2, 2, 27)
     with np.load(tmp_path / "sky_0000.npz", allow_pickle=False) as f:

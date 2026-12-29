@@ -364,6 +364,11 @@ if __name__ == "__main__":
     p.add_argument("--dt", type=float, default=0.58)
     p.add_argument("--block", type=int, default=8)
     p.add_argument("--blocks", type=int, default=4)
+    p.add_argument(
+        "--resume-from",
+        type=Path,
+        help="Import a verified prefix from a previous out/stream directory",
+    )
     p.add_argument("--warm", type=int, default=2)
     p.add_argument("--lowe-secant", action="store_true")
     p.add_argument("--seed", type=int, default=600191)
