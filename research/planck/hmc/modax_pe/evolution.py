@@ -238,7 +238,10 @@ def _reader(k_host, batch, opts):
                 t = jnp.concatenate((lo, jnp.clip(saved, lo, hi), hi), -1)
                 after, history, work = integrate(before, t, pars, weights)
                 history = history[..., 1:-1, :]
-            y = events.translate(after, k, right, tab, opts.rate, phase, 1.0)
+            # A single-precision primal exits modax as FP32, while restoring
+            # frozen fields writes into a full-width FP64 state. Match the
+            # scan carry at the boundary without changing the integrator.
+            y = events.translate(after, k, right, tab, opts.rate, phase, 1.0).astype(y.dtype)
             valid &= (work[..., 2] < opts.max_steps) & jnp.all(jnp.isfinite(y), axis=(0, 3))
             count += jnp.sum(active, axis=-1, dtype=jnp.int32)
             if reduced is not None:

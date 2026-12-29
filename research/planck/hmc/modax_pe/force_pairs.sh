@@ -10,7 +10,8 @@ required=(forcesdouble forcessingle)
 case ${7:-} in
     "") ;;
     disco) extra=(--forwards 6 --factored --atomic-rates); required+=(disco) ;;
-    *) echo "Expected an optional disco reference"; exit 2 ;;
+    disco-single) extra=(--forwards 6 --factored --atomic-rates); required=(forcessingle) ;;
+    *) echo "Expected disco or disco-single"; exit 2 ;;
 esac
 python -m modax_pe.step_limit "$root/scratch/pairs-src" --step 0.03
 abcmb_pairs() (
@@ -21,7 +22,9 @@ abcmb_pairs() (
     run "$tag" 3900 python -m modax_pe.force_pairs "$positions" "$PLANCK_DATA" "out/$tag" \
         --precision "$precision" --stride "$stride" --wave-tiles "$tiles" "${extra[@]}"
 )
-abcmb_pairs double
+if [[ ${7:-} != disco-single ]]; then
+    abcmb_pairs double
+fi
 if [[ ${7:-} == disco ]] && grep -q '"base_end":' out/forcesdouble/summary.json; then
     (
         # The reference uses the original installed modax with its native controller.
