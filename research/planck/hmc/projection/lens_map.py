@@ -1,0 +1,91 @@
+"""Cache only the linear maps in the linear-matter ABCMB lensing path.
+
+Moving lens distances, the k lookup, the density, the primordial power,
+the Limber integral and the Wigner correlation all remain differentiated.
+"""
+
+from typing import NamedTuple
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from abcmb.spectrum import SpectrumSolver
+from abcmb.utils import bessel, interpolators
+from scipy.interpolate import CubicSpline
+
+from .angular import correlate
+
+
+class Maps(NamedTuple):
+    density: jax.Array
+    slope: jax.Array
+    multipoles: jax.Array
+
+
+def build(ss):
+    """The two not-a-knot operators do not depend on any sampled parameters."""
+    if ss.ksets is None or ss.nonlinear or not ss.use_bessel_tables:
+        raise ValueError("Only the sparse, linear and tabulated ABCMB lensing path is supported")
+    nodes = np.asarray(bessel.table_ells(ss.lensing_ells_indices), dtype=np.float64)
+    ell = np.asarray(ss.lensing_ells)
+    if not jax.config.x64_enabled or ell.min() < nodes.min() or ell.max() > nodes.max():
+        raise ValueError("Require x64 and a lensing basis covering all projected multipoles")
+    interpolation = CubicSpline(nodes, np.eye(len(nodes)), axis=0)(ell)
+    x = np.asarray(ss.lnk_fine)
+    matrix = np.asarray(ss.k_delta_matrix)
+    if len(x) < 4 or matrix.shape != (len(x), ss.n_k_cmb) or not np.all(np.diff(x) > 0):
+        raise ValueError("Invalid lensing interpolation matrix")
+    np.testing.assert_allclose(np.diff(x), np.diff(x)[0], rtol=1.0e-10, atol=0.0)
+    slopes = CubicSpline(x, matrix, axis=0)(x, 1)
+    return Maps(*jax.device_put((matrix, slopes, interpolation), ss.lnk_fine.device))
+
+
+def hermite(x, values, slopes, q):
+    """Evaluate at clipped log wavenumbers. Only integer segment selection is discrete."""
+    u = (q - x[0]) * ((len(x) - 1) / (x[-1] - x[0]))
+    i = jnp.clip(jnp.floor(u).astype(jnp.int32), 0, len(x) - 2)
+    h = x[i + 1] - x[i]
+    t = (q - x[i]) / h
+    v = values[i]
+    diff = values[i + 1] - v
+    m = h * slopes[i]
+    n = h * slopes[i + 1]
+    return v + t * (m + t * (3 * diff - 2 * m - n + t * (m + n - 2 * diff)))
+
+
+class LinearLens:
+    """Use upstream integration and transfer functions. Replace only the knot slope solve."""
+
+    lensing_Cl = SpectrumSolver.lensing_Cl
+    lensing_power_spectrum = SpectrumSolver.lensing_power_spectrum
+    Pk_lin = SpectrumSolver.Pk_lin
+    primordial_spectrum = SpectrumSolver.primordial_spectrum
+
+    def __init__(self, ss, maps):
+        if ss.nonlinear or ss.ksets is None:
+            raise ValueError("Linear sparse lensing required")
+        self.nonlinear = ss.nonlinear
+        self.k_pivot = ss.k_pivot
+        self.n_lna_lensing = ss.n_lna_lensing
+        self.x = ss.lnk_fine
+        self.n = ss.n_k_cmb
+        self.maps = maps
+
+    def _delta_at_k(self, k, PT, delta):
+        nodes = PT.k[: self.n]
+        query = jnp.atleast_1d(k)
+        clipped = jnp.clip(query, nodes[0], nodes[-1])
+        y = delta[: self.n] / nodes**2
+        values = jnp.dot(self.maps.density, y, precision="highest")
+        slopes = jnp.dot(self.maps.slope, y, precision="highest")
+        inside = hermite(self.x, values, slopes, jnp.log(clipped)) * clipped**2
+        tail = interpolators.loglog_interp(query, PT.k, jnp.abs(delta))
+        return jnp.where(query <= nodes[-1], jnp.abs(inside), tail).reshape(jnp.shape(k))
+
+
+def from_nodes(ss, context, raw, pt, bg, params):
+    geom, maps = context
+    smooth = jnp.matmul(raw, maps.multipoles.T, precision="highest")
+    potential = LinearLens(ss, maps).lensing_Cl(ss.lensing_ells, pt, bg, params)
+    result = correlate(geom, smooth, potential, len(ss.ells))
+    return tuple(c[ss.ells - 2] for c in result)

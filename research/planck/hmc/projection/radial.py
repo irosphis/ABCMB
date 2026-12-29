@@ -109,13 +109,13 @@ def node_spectra(ss, transfers, p):
     return jnp.trapezoid(jnp.stack((tt*tt, tt*ee, ee*ee))*power, k, axis=-1)
 
 
-def projector(ss, diff, precision=None, support="full"):
+def projector(ss, diff, precision=None, support="full", *, source=weighted, lensing=from_nodes):
     """Project on the moving grid. Supply precomputed radial and angular geometry."""
     launch = make_call(5 if diff else 1, precision, support)
     active = np.array([True]*4 + [False]*2)
 
     def sources(pt, bg, params):
-        values, chi = jax.vmap(lambda a, b, c: weighted(ss, a, b, c))(pt, bg, params)
+        values, chi = jax.vmap(lambda a, b, c: source(ss, a, b, c))(pt, bg, params)
         if support != "full":
             weights = jax.vmap(lambda t: window(t, ss.k_axis_transfer, support))(pt.lna[:, :-1])
             values = values*weights[:, None, :, :]
@@ -136,7 +136,7 @@ def projector(ss, diff, precision=None, support="full"):
 
         def lens(transfer, table, bg, params):
             raw = node_spectra(ss, transfer, params)
-            tt, te, ee, _, bb = from_nodes(ss, angular, raw, table, bg, params)
+            tt, te, ee, _, bb = lensing(ss, angular, raw, table, bg, params)
             return jnp.pad(jnp.stack((tt, ee, bb, te)), ((0, 0), (2, 0))) * (2.7255e6)**2
 
         tangent = None if dz is None else (
