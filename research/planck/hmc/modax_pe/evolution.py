@@ -37,7 +37,7 @@ class Options:
     early_system: bool = False
     sensitivity_budget: int = 0
     quiet_prefix: tuple[int, ...] = ()
-    radiation_time: bool = False
+    time_axis: str = "log"
     normalize_growth: bool = False
 
     def __post_init__(self):
@@ -51,9 +51,11 @@ class Options:
             raise ValueError(
                 "Growth normalization requires the compact pre-fluid system and stable quotients"
             )
-        if self.radiation_time and not (self.aligned and self.compact and self.split_quotients):
+        if self.time_axis not in ("log", "radiation", "horizon"):
+            raise ValueError("Unknown time coordinate")
+        if self.time_axis != "log" and not (self.aligned and self.compact and self.split_quotients):
             raise ValueError(
-                "Radiation time requires aligned compact inputs and the stable quotients"
+                "A transformed time requires aligned compact inputs and the stable quotients"
             )
         if self.quiet_prefix and (
             len(self.quiet_prefix) != 4
@@ -152,10 +154,10 @@ def _reader(k_host, batch, opts):
 
             reduced, constants = pack(table, opts.rate)
             upstream = events.hermite_nodes(reduced, opts.rate)
-        if opts.radiation_time:
+        if opts.time_axis != "log":
             from .radiation_time import transform
 
-            upstream = transform(upstream)
+            upstream = transform(upstream, opts.time_axis)
         k = jnp.asarray(k_host[::-1]) if tile_k is None else tile_k[::-1]
         scale = jnp.asarray(fac)[None, None, :, None]
         y = initial[:, :, ::-1] * scale
@@ -209,7 +211,7 @@ def _reader(k_host, batch, opts):
                 phase=reduced,
                 quiet=opts.quiet_prefix[phase] if opts.quiet_prefix else 0,
                 audit_skips=audit_skips,
-                radiation_time=opts.radiation_time,
+                time_axis=opts.time_axis,
                 normalize_growth=opts.normalize_growth and reduced == "early",
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,

@@ -14,19 +14,35 @@ from .hierarchy import compile_callback
 PIVOT = 1.0e-4
 
 
-def coordinate(x):
-    """s = asinh(a / pivot) for x = ln(a)."""
+# Reference matter-radiation equality. It defines units for the numerical
+# coordinate. The background supplied to the physical equations is untouched.
+EQUALITY = 1.0 / 3400.0
+
+
+def coordinate(x, axis="radiation"):
+    """Dimensionless radiation or log conformal time at fixed ln(a)."""
+    if axis == "horizon":
+        z = jnp.exp(x) / EQUALITY
+        return jnp.log(z / (1.0 + jnp.sqrt(1.0 + z)))
+    if axis != "radiation":
+        raise ValueError("Use radiation or horizon time")
     return jnp.arcsinh(jnp.exp(x) / PIVOT)
 
 
-def transform(tab):
+def transform(tab, axis="radiation"):
     """Store the original values and tangents with Hermite slopes d/ds instead of d/dx."""
     n = (tab.shape[-1] - 1) // 2
     if tab.ndim != 4 or tab.shape[-1] != 2 * n + 1 or not n:
         raise ValueError("Expected Hermite knots with equally many values and slopes")
     x = tab[..., :1]
-    dx_ds = jnp.sqrt(1.0 + (PIVOT * jnp.exp(-x)) ** 2)
-    return jnp.concatenate((coordinate(x), tab[..., 1 : n + 1], tab[..., n + 1 :] * dx_ds), -1)
+    if axis == "horizon":
+        u = jnp.sqrt(1.0 + jnp.exp(x) / EQUALITY)
+        dx_ds = 2.0 * u / (u + 1.0)
+    else:
+        dx_ds = jnp.sqrt(1.0 + (PIVOT * jnp.exp(-x)) ** 2)
+    return jnp.concatenate(
+        (coordinate(x, axis), tab[..., 1 : n + 1], tab[..., n + 1 :] * dx_ds), -1
+    )
 
 
 def sinh_expression(degree):
@@ -40,7 +56,7 @@ def sinh_expression(degree):
 
 
 @lru_cache(None)
-def reparameterize(callback, *, degree=None):
+def reparameterize(callback, *, degree=None, axis="radiation"):
     """Inline the exact chain rule before modax and Enzyme specialize the scalar RHS.
 
     The original source is a tuple, possibly a sum of static tuple blocks.
@@ -60,7 +76,9 @@ def reparameterize(callback, *, degree=None):
             ast.Load(),
         )
 
-    f.name += "_radiation"
+    if axis not in ("radiation", "horizon"):
+        raise ValueError("Expected a physical time chart")
+    f.name += "_" + axis
     f.body[-1].value = scaled(f.body[-1].value)
     # Keep t in the original physical units inside the RHS. The new
     # argument is s. All factors are finite across the physical table.
@@ -75,6 +93,12 @@ _s2=t*t
 _sinh = {hyperbolic}
 _factor = math.sqrt(1.0 + _sinh*_sinh) / _sinh
 t = math.log({PIVOT!r}*_sinh)
+""")
+    if axis == "horizon":
+        init = ast.parse(f"""
+_r = math.exp(t)
+_factor = 2.0*(_r+1.0)/(_r+2.0)
+t = math.log({EQUALITY!r}*_r*(_r+2.0))
 """)
     f.body = init.body + f.body
     return compile_callback(f.name, ast.unparse(ast.fix_missing_locations(f)), math=math)

@@ -22,7 +22,7 @@ def digest(x):
 
 
 def configure(axis):
-    if axis not in ("log", "radiation"):
+    if axis not in ("log", "radiation", "horizon"):
         raise ValueError("Unknown integration variable")
     return evolution.Options(
         compact=True,
@@ -33,7 +33,7 @@ def configure(axis):
         fused=False,
         scan_phases=True,
         split_quotients=True,
-        radiation_time=axis == "radiation",
+        time_axis=axis,
     )
 
 
@@ -54,8 +54,8 @@ def report(inputs, result, settings):
     if not np.all(valid):
         raise ArithmeticError("Invalid switch ordering")
     edges = np.array([b[0] for b in bounds])
-    if settings.radiation_time:
-        edges = np.arcsinh(np.exp(edges) / radiation_time.PIVOT)
+    if settings.time_axis != "log":
+        edges = np.asarray(radiation_time.coordinate(edges, settings.time_axis))
     config = describe()
     costs = work_counts.floor(edges, work, config["max_step"])
     return dict(
@@ -97,5 +97,5 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("inputs", type=Path)
     cli.add_argument("output", type=Path)
-    cli.add_argument("--axis", choices=["log", "radiation"], required=True)
+    cli.add_argument("--axis", choices=["log", "radiation", "horizon"], required=True)
     run(**vars(cli.parse_args()))

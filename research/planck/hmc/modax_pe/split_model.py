@@ -78,7 +78,7 @@ def build(solver, example, args, log):
         scan_phases=True,
         max_directions_per_thread=None if args.sensitivity_budget else 1,
         early_system=args.early_system,
-        radiation_time=args.force_time == "radiation",
+        time_axis=args.force_time,
         quiet_prefix=(120, 120, 55, 0) if args.quiet_tau else (),
         sensitivity_budget=args.sensitivity_budget,
         split_quotients=True,

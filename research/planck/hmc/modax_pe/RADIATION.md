@@ -137,6 +137,37 @@ the deterioration of the individual derivatives. A nonsingular change
 of variables can change the effective error norm and the discretized
 stiff system. The experimental basis is excluded from the sampler CLI.
 
+## A bounded change of time
+
+In a radiation and matter background, $d\tau/da$ is proportional to
+$(a+a_{\rm eq})^{-1/2}$. Use the associated log conformal time as
+a numerical coordinate $s$. A fixed $a_{\rm eq}=1/3400$ defines this
+chart for all models. The actual expansion rate still comes from ABCMB.
+
+$$
+r=e^s=\sqrt{1+a/a_{\rm eq}}-1,\qquad
+a=a_{\rm eq}r(r+2),\qquad
+\frac{d\ln a}{ds}=\frac{2(r+1)}{r+2}.
+$$
+
+The last factor is between one and two. This keeps the scale of the
+early log steps and allows larger steps in matter domination. The
+input transform evaluates $r$ as a quotient to avoid cancellation.
+We transform the Hermite slopes and evaluate moving boundary
+corrections in the physical coordinate, as in the radiation test.
+
+The [host run](horizon-host.json) used 182,651 attempts, of which
+8,311 were rejections. The ceiling alone only required 117,794.
+The remaining attempts increased, especially in the late phases,
+so the lower floor did not yield the fewest total attempts.
+The two log likelihood changes relative to the log-scale-factor
+integration were $-0.00083$ and $+0.00801$. The relative scaled
+force differences were 0.61% and 1.44%. An independent CPU
+Cobaya adapter checked the same spectra to $2.73\times10^{-12}$
+per component. This coordinate stays opt-in. The radiation clock
+took fewer attempts and had smaller worst-case score and force
+differences on these two points.
+
 ## Reproduction
 
 Use the pinned joint environment in a separate CPU process with
@@ -153,4 +184,5 @@ python -m modax_pe.step_limit .clock-lib --step 0.03
 export PYTHONPATH="$PWD/.clock-lib:$PYTHONPATH"
 python -m modax_pe.trial_history dual.npz log --axis log
 python -m modax_pe.trial_history dual.npz radiation --axis radiation
+python -m modax_pe.trial_history dual.npz horizon --axis horizon
 ```

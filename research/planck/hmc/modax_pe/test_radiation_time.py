@@ -77,3 +77,31 @@ def test_cuda_polynomial(degree, dtype, rtol):
     p = fn(np.polynomial.Polynomial([0.0, 1.0]))
     np.testing.assert_allclose(p.deriv(2)(z), np.sinh(z), rtol=rtol, atol=0.0)
     assert np.all(np.diff(v) > 0)
+
+
+def test_log_horizon():
+    from .radiation_time import EQUALITY
+
+    x = jnp.linspace(-20.0, 0.0, 2049)
+    t = coordinate(x, "horizon")
+    r = jnp.exp(t)
+    dxdt = 2 * (1 + r) / (2 + r)
+    np.testing.assert_allclose(jnp.log(EQUALITY * r * (r + 2)), x, rtol=2.0e-6, atol=3.0e-6)
+    assert jnp.all((dxdt >= 1.0) & (dxdt <= 2.0))
+    table = jnp.stack((x, jnp.sin(x), jnp.cos(x)), axis=-1)[None, :, None, :]
+    scaled = transform(table, "horizon")
+    np.testing.assert_allclose(scaled[0, :, 0, 2], jnp.cos(x) * dxdt, rtol=2.0e-6)
+    cb = layout("early", True, True).rhs
+    test = complex_math(reparameterize(cb, axis="horizon"))
+    ref = complex_math(cb)
+    y = np.arange(100) * 0.01
+    p = (0.09, 0.0, -1.0, 0.08, 0.12, 0.01, 0.02, 0.3, 19.0, 1.0, 2.0, 3.0)
+    u = (5.0, 4.0, -0.3, 0.11, -1.3, 0.005, 0.17, 0.22)
+    for s in (-11.0, -4.0, 0.0, 2.5):
+        s += 1.0e-20j
+        v = cmath.exp(s)
+        physical = cmath.log(EQUALITY * v * (v + 2.0))
+        a = np.asarray(test(y, s, p, u))
+        b = np.asarray(ref(y, physical, p, u)) * 2.0 * (v + 1.0) / (v + 2.0)
+        np.testing.assert_allclose(a.real, b.real, rtol=1.0e-12)
+        np.testing.assert_allclose(a.imag, b.imag, rtol=2.0e-12, atol=1.0e-29)

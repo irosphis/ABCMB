@@ -44,7 +44,7 @@ def _specialization(
     compact,
     phase=None,
     split_quotients=False,
-    radiation_time=False,
+    time_axis="log",
     normalize_growth=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
@@ -80,11 +80,13 @@ def _specialization(
         callback = condition(callback)
         sparse = sparse.copy()
         np.fill_diagonal(sparse, True)
-    if radiation_time:
+    if time_axis != "log":
         from .radiation_time import reparameterize
 
         degree = (37 if modax.precision == "single" else 49) if modax.target == "cuda" else None
-        callback = reparameterize(callback, degree=degree)
+        callback = reparameterize(
+            callback, degree=degree if time_axis == "radiation" else None, axis=time_axis
+        )
     block = modax.Block(
         callback,
         method=method,
@@ -138,7 +140,7 @@ def gpu_resources(config, directions, count, phase=None):
         config.compact,
         tag,
         config.split_quotients,
-        config.radiation_time,
+        config.time_axis,
         config.normalize_growth and tag == "early",
     )
     params = 9 if config.compact else 3
@@ -209,7 +211,7 @@ def segment(
     phase=None,
     quiet=0,
     audit_skips=False,
-    radiation_time=False,
+    time_axis="log",
     normalize_growth=False,
     split_quotients=False,
 ):
@@ -230,7 +232,7 @@ def segment(
         compact,
         phase,
         split_quotients,
-        radiation_time,
+        time_axis,
         normalize_growth,
     )
     if phase is not None:
@@ -262,10 +264,10 @@ def segment(
             count, -1
         )
     t = times.transpose(1, 0, 2).reshape(count, -1)
-    if radiation_time:
+    if time_axis != "log":
         from .radiation_time import coordinate
 
-        t = coordinate(t)
+        t = coordinate(t, time_axis)
     if quiet:
         from .quiet import evaluate
 

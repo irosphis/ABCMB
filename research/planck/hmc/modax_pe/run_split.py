@@ -221,9 +221,9 @@ if __name__ == "__main__":
     )
     p.add_argument(
         "--force-time",
-        choices=("log", "radiation"),
+        choices=("log", "radiation", "horizon"),
         default="log",
-        help="Use log scale factor or the radiation clock for kicks",
+        help="Select an integration coordinate for kicks only",
     )
     p.add_argument(
         "--late-tau",

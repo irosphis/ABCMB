@@ -31,7 +31,7 @@ def test_profile(monkeypatch, tmp_path, dynamics):
         opts = replace(opts, split_quotients=True)
         choices = regime_cost.dynamics_options(opts)
         assert choices["quiet"].quiet_prefix == (120, 120, 55, 0)
-        assert choices["radiation"].radiation_time
+        assert choices["radiation"].time_axis == "radiation"
     else:
         choices = regime_cost.options(opts)
         assert choices["union"] == opts

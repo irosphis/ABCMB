@@ -34,7 +34,7 @@ def dynamics_options(config):
     return dict(
         early=base,
         quiet=replace(base, quiet_prefix=(120, 120, 55, 0)),
-        radiation=replace(base, radiation_time=True),
+        radiation=replace(base, time_axis="radiation"),
     )
 
 
