@@ -142,3 +142,42 @@ bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" stream "$WORK/positions.n
     --projection shared --width 4 --bounded-sky --radial-families 2 \
     --steps 2 --dt .58 --block 8 --blocks 4
 ```
+
+## Different batch sizes for kicks and acceptance
+
+A 16-chain force group with four rows evaluates 800 physical modes.
+With four dynamical directions and one tangent per lane, it launches
+3,200 independent trajectories. Each lane carries the primal and its
+tangent. An FP64 value-only group of the same size has only 800
+trajectories. With 32 threads per block that gives 25 blocks on the T4,
+which has 40 streaming multiprocessors. The launch cannot occupy all
+of them at once. Doubling the number of endpoint rows gives 50 blocks.
+These counts describe available work. They do not predict a speedup.
+
+Use `--join-values` with `--chains 16 --chain-groups 4 --width 2
+--prefetch --interleave`. The force scan keeps its four-row working
+set. On the last kick of the last group the first two groups already
+hold their actual final positions. The CPU can process those eight
+positions while the GPU completes the last force. A second scan then
+runs two eight-row endpoints and unpacks them in chain order. The
+background still consists of the same independent pairs. The moving
+FP64 projector still operates on two rows at a time. There is one
+acceptance decision per chain. No future accepted state is predicted.
+
+With the [double compiler](DOUBLE.md), `--compare-values` also reuses
+the *same* cubins with the original four-row grid. Two four-row solves
+and one eight-row solve start from the same encoded physical arrays.
+The report keeps the synchronized timings, history differences, changed
+counter counts and component scores. Both the narrow and wide controls
+use the linear projection, independently of the paired radial control.
+Only the configured eight-row target enters the chain. Both endpoints
+of a transition use that choice, including the first transition.
+
+The host tests run complete JIT-compiled BlackJAX blocks with a discrete
+likelihood, nonlinear coordinate transform, dense metric, a nonzero
+calibration response, rejected states and different kick counts.
+The oracle evaluates all chain rows without queuing. A second control
+disables the worker in the same compiled block. Compare the entire
+states, trial coordinates, spectra, gradients, momenta and decisions.
+The queue audit checks the number of callbacks and boundary handoffs
+separately for the two batch sizes.

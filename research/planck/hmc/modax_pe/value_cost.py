@@ -8,7 +8,29 @@ import numpy as np
 from .measure import measured, save, snapshot
 
 
-def compare(rows, score, options, log, solver, decode, prepare, direct, project, arrays):
+def two_calls(narrow):
+    """Apply an equal-physics half-width reader twice without crossing the host."""
+
+    def run(*args):
+        *physical, _k = args
+
+        def halves(a):
+            if a.ndim < 2 or a.shape[1] % 2:
+                raise ValueError("Require paired mode batches")
+            return a.reshape(a.shape[0], 2, -1, *a.shape[2:]).swapaxes(0, 1)
+
+        h, stats = jax.lax.map(lambda p: narrow(*p)[:2], tuple(map(halves, physical)))
+        return (
+            h.swapaxes(0, 1).reshape(h.shape[1], -1, *h.shape[3:]),
+            stats.reshape(-1, *stats.shape[2:]),
+        )
+
+    return run
+
+
+def compare(
+    rows, score, options, log, solver, decode, prepare, direct, project, arrays, *, narrow=None
+):
     from research.planck.hmc.operator.device.binding import make_call
     from research.planck.hmc.operator.device.coefficients import Grid
     from .split_model import moving
@@ -20,12 +42,14 @@ def compare(rows, score, options, log, solver, decode, prepare, direct, project,
     cuda = make_call(pe, Grid(), 0, warp=True, evolution=solver.evolution)
     k = pe.k_axis_perturbations
     engines = {"cuda": jax.jit(cuda), "modax": jax.jit(direct)}
+    if narrow is not None:
+        engines["half"] = jax.jit(two_calls(narrow))
     native = moving(solver.model.SS, decode, False, factored=True, radial=None)
     # Take exactly the original analytic table and the same full FP64 angular maps.
     base = (arrays[0][:2], *arrays[1:])
     sky = {"linear": (jax.jit(native), base), "paired": (jax.jit(project), arrays)}
     loglike = jax.jit(score)
-    groups = rows.reshape(options.chain_groups, -1, rows.shape[-1])
+    groups = rows.reshape(log.get("value_groups", options.chain_groups), -1, rows.shape[-1])
 
     @jax.jit
     def compare_history(a, b):
@@ -34,7 +58,7 @@ def compare(rows, score, options, log, solver, decode, prepare, direct, project,
     for i in range(-1, len(groups)):
         point = groups[max(i, 0)]
         (physical, bg), prep_s = measured(prepare, point[:, :6])
-        order = ("cuda", "modax") if i % 2 == 0 else ("modax", "cuda")
+        order = tuple(engines) if i % 2 == 0 else tuple(reversed(engines))
         record = dict(prep_s=prep_s, order=list(order))
         states = {}
         counts = {}
@@ -45,6 +69,20 @@ def compare(rows, score, options, log, solver, decode, prepare, direct, project,
             status = np.asarray(counts[name])
             if np.any(status[..., 0] != 0) or np.any(status[..., 3] != solver.samples):
                 raise ArithmeticError(f"Incomplete {name} endpoint")
+        if narrow is not None:
+            largest, relative = compare_history(states["half"], states["modax"])
+            record["width_max_scaled"], record["width_relative_l2"] = (
+                float(largest),
+                float(relative),
+            )
+            record["width_changed_counters"] = int(
+                np.count_nonzero(np.asarray(counts["half"]) != np.asarray(counts["modax"]))
+            )
+            if not bool(jnp.isfinite(largest) & jnp.isfinite(relative)):
+                raise ArithmeticError("Nonfinite half-width endpoint history")
+            record["width_identical"] = (
+                float(largest) == 0.0 and not record["width_changed_counters"]
+            )
         largest, relative = compare_history(states["cuda"], states["modax"])
         if not bool(jnp.isfinite(largest) & jnp.isfinite(relative)):
             raise ArithmeticError("Nonfinite endpoint history")
@@ -54,6 +92,8 @@ def compare(rows, score, options, log, solver, decode, prepare, direct, project,
         if i % 2:
             labels.reverse()
         labels.append(("cuda", "linear"))
+        if narrow is not None:
+            labels.append(("half", "linear"))
         result = {}
         for engine, name in labels:
             call, context = sky[name]
@@ -75,6 +115,8 @@ def compare(rows, score, options, log, solver, decode, prepare, direct, project,
         for left, right in (("cuda_linear", "modax_linear"), ("modax_linear", "modax_paired")):
             delta = result[right] - result[left]
             record[right + "_delta"] = delta.tolist()
+        if narrow is not None:
+            record["width_delta"] = (result["modax_linear"] - result["half_linear"]).tolist()
         if i < 0:
             info["cold"] = record
         else:

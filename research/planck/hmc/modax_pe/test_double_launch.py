@@ -171,3 +171,20 @@ def test_context_released_on_exit(monkeypatch, failure):
         "cuCtxPopCurrent_v2",
         "cuDevicePrimaryCtxRelease_v2",
     ]
+
+
+def test_two_calls_keep_full_wavenumber_and_chain_order():
+    from .value_cost import two_calls
+
+    def narrow(x, y):
+        assert x.shape == (1, 4, 7, 3)
+        h = x + y[..., None]
+        status = jnp.stack((x[0, ..., 0], y[0]), axis=-1)
+        return h, status, None
+
+    x = jnp.arange(1 * 8 * 7 * 3).reshape(1, 8, 7, 3)
+    y = jnp.arange(1 * 8 * 7).reshape(1, 8, 7)
+    history, counts = jax.jit(two_calls(narrow))(x, y, jnp.ones(7))
+    np.testing.assert_array_equal(history, x + y[..., None])
+    np.testing.assert_array_equal(counts[..., 0], x[0, ..., 0])
+    np.testing.assert_array_equal(counts[..., 1], y[0])

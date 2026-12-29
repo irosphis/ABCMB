@@ -8,7 +8,19 @@ from score import make_force, pullback
 from .split_hmc import physical_pullback, rotate
 
 
-def interleave(center, shift, groups, decode, joint, value, score, *, lowe=None, adjoint=False):
+def interleave(
+    center,
+    shift,
+    groups,
+    decode,
+    joint,
+    value,
+    score,
+    *,
+    lowe=None,
+    adjoint=False,
+    join_values=False,
+):
     """Step one group at a time, filling the host queue once per orbit.
 
     The queue holds a private copy of six physical coordinates. Carrying
@@ -17,6 +29,8 @@ def interleave(center, shift, groups, decode, joint, value, score, *, lowe=None,
     """
     if groups < 2 or center.shape != shift.shape or len(shift) % (2 * groups):
         raise ValueError("Need at least two equal independent groups of complete pairs")
+    if join_values and (groups < 4 or groups % 2):
+        raise ValueError("Need at least four equal groups to overlap a double-width endpoint")
     rows = len(shift) // groups
     shape = (groups, rows, shift.shape[1])
     origins, offsets = center.reshape(shape), shift.reshape(shape)
@@ -26,7 +40,7 @@ def interleave(center, shift, groups, decode, joint, value, score, *, lowe=None,
         if initial.position.shape != shift.shape or steps < 1:
             raise ValueError("Invalid grouped orbit")
         first_value = groups * steps
-        count = first_value + groups
+        count = first_value if join_values else first_value + groups
         half = 0.5 * dt
         z, p = rotate(initial.position, initial.momentum, center, half)
         x = decode(z @ root.T + shift)[0]
@@ -41,7 +55,14 @@ def interleave(center, shift, groups, decode, joint, value, score, *, lowe=None,
             following = physical[(i + 1) % groups, :, :6]
             # When the last group is being evaluated, group zero has
             # already finished this kick and holds its actual next input.
-            queue = (following, index + 1 < count, receipt, index + 1 == first_value, i == 0)
+            crossing = index + 1 == first_value
+            if join_values:
+                # The first two groups have already reached their MH
+                # positions when the final force callback requests them.
+                first = physical[:2, :, :6].reshape(2 * rows, 6)
+                queue = (following, True, receipt, crossing, i == 0, first)
+            else:
+                queue = (following, index + 1 < count, receipt, crossing, i == 0)
 
             def kick():
                 if adjoint:
@@ -54,7 +75,7 @@ def interleave(center, shift, groups, decode, joint, value, score, *, lowe=None,
                 c = value(trial[:, :6], target_inputs, queue=queue)
                 return c, score(trial, c), jnp.zeros_like(trial)
 
-            c, parts, gradient = jax.lax.cond(at_end, endpoint, kick)
+            c, parts, gradient = kick() if join_values else jax.lax.cond(at_end, endpoint, kick)
             _, ld, backward = physical_pullback(u, root, lambda a: decode(a + offset))
             g = jnp.where(at_end, jnp.zeros_like(u), backward(gradient))
             record = {"position": u, "force": g, "parts": parts, "ld": ld, "trial": trial, "c": c}
@@ -74,7 +95,40 @@ def interleave(center, shift, groups, decode, joint, value, score, *, lowe=None,
                 c[0, 0, 2].astype(z.dtype),
             ), record
 
-        (_, momentum, _, _), path = jax.lax.scan(advance, carry, jnp.arange(count))
+        (q, momentum, physical, receipt), path = jax.lax.scan(advance, carry, jnp.arange(count))
+        if join_values:
+            # The value-only solve carries no parameter directions. Merge
+            # groups only after their last kick, preserving pair ordering.
+            size = groups // 2
+            joined = (size, 2 * rows, shift.shape[1])
+            positions = q.reshape(joined)
+            trials = physical.reshape(joined)
+            joined_offsets = offsets.reshape(joined)
+
+            def accept(previous, i):
+                u, trial = positions[i], trials[i]
+                following = trials[(i + 1) % size, :, :6]
+                queue = (following, i + 1 < size, previous, False, i == 0)
+                c = value(trial[:, :6], target_inputs, queue=queue)
+                ld = decode(u @ root.T + joined_offsets[i])[1]
+                result = dict(
+                    position=u,
+                    force=jnp.zeros_like(u),
+                    parts=score(trial, c),
+                    ld=ld,
+                    trial=trial,
+                    c=c,
+                )
+                return c[0, 0, 2].astype(z.dtype), result
+
+            _, end = jax.lax.scan(accept, receipt, jnp.arange(size))
+
+            def append(history, final):
+                split = final.reshape(groups, rows, *final.shape[2:])
+                return jnp.concatenate((history, split), axis=0)
+
+            path = jax.tree.map(append, path, end)
+
         trace = jax.tree.map(lambda t: t.reshape(steps + 1, len(shift), *t.shape[2:]), path)
         last = jax.tree.map(lambda t: t[-1], trace)
         state = IntegratorState(

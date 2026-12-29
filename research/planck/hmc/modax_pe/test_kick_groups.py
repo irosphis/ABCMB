@@ -27,7 +27,7 @@ class Guide:
         return jnp.zeros_like(x).at[:, 6].set(0.04), jnp.zeros_like(c).at[:, 1, 1].set(-0.12)
 
 
-def solve(groups, kicks, adjoint, service=None):
+def solve(groups, kicks, adjoint, service=None, *, join_values=False):
     z = jnp.arange(16 * 27, dtype=jnp.float64).reshape(16, 27) / 3100
     root = 0.79 * jnp.eye(27) + 0.017 * jnp.triu(jnp.ones((27, 27)))
     shift = 0.16 * jnp.sin(27 * z)
@@ -45,7 +45,8 @@ def solve(groups, kicks, adjoint, service=None):
     if service:
         example = z[:size, :6]
         dual, _ = bridge.host_tree(background, example, ahead=service)
-        primal, _ = bridge.host_tree(lambda x: x * x, example, ahead=service, endpoint=True)
+        value_example = z[: 2 * size, :6] if join_values else example
+        primal, _ = bridge.host_tree(lambda x: x * x, value_example, ahead=service, endpoint=True)
 
     def joint(rows, factor, *, queue=(), contract=False):
         u = rows[:, :6]
@@ -70,7 +71,16 @@ def solve(groups, kicks, adjoint, service=None):
 
     if service:
         orbit = kick_groups.interleave(
-            center, shift, groups, decode, joint, value, score, lowe=guide, adjoint=adjoint
+            center,
+            shift,
+            groups,
+            decode,
+            joint,
+            value,
+            score,
+            lowe=guide,
+            adjoint=adjoint,
+            join_values=join_values,
         )
     else:
         force = direct_hmc.value_force(joint, score, physical, lowe=guide)
@@ -81,20 +91,31 @@ def solve(groups, kicks, adjoint, service=None):
     return jax.device_get(jax.jit(fn)(state, 0.33, root, 0.9, 1.1))
 
 
-@pytest.mark.parametrize("groups,kicks,adjoint", [(2, 1, False), (2, 2, False), (4, 3, True)])
-def test_interleaved_blocks(groups, kicks, adjoint):
+@pytest.mark.parametrize(
+    "groups,kicks,adjoint,join_values",
+    [
+        (2, 1, False, False),
+        (2, 2, False, False),
+        (4, 3, True, False),
+        (4, 2, True, True),
+        (4, 1, False, True),
+    ],
+)
+def test_interleaved_blocks(groups, kicks, adjoint, join_values):
+    value_groups = groups // 2 if join_values else groups
     control = solve(groups, kicks, adjoint)
     with chain_groups.Ahead() as service:
-        trial = solve(groups, kicks, adjoint, service)
+        trial = solve(groups, kicks, adjoint, service, join_values=join_values)
         force, endpoint = service.counters
         assert force["calls"] == 5 * groups * kicks
         assert force["queued"] == force["calls"] - 5
-        assert endpoint["queued"] == endpoint["calls"] == 5 * groups
+        assert endpoint["queued"] == endpoint["calls"] == 5 * value_groups
         assert force["crossing"] == 5 * (kicks - 1)
         assert endpoint["crossing"] == 5
         assert service.pending is None
         report = {
             "chain_groups": groups,
+            "value_groups": value_groups,
             "steps": kicks,
             "block": 5,
             "interleave": True,
@@ -110,7 +131,7 @@ def test_interleaved_blocks(groups, kicks, adjoint):
         if kicks == 2:
             with chain_groups.Ahead() as synchronous:
                 synchronous.configure(False)
-                serial = solve(groups, kicks, adjoint, synchronous)
+                serial = solve(groups, kicks, adjoint, synchronous, join_values=join_values)
                 assert synchronous.totals()["queued"] == 0
             for a, b in zip(jax.tree.leaves(trial), jax.tree.leaves(serial), strict=True):
                 np.testing.assert_array_equal(a, b)

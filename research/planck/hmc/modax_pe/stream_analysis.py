@@ -166,6 +166,8 @@ def analyze(base, out, controls):
             adjoint_sky=s.get("adjoint_sky", False),
             chain_groups=s.get("chain_groups", 1),
             group_size=s.get("group_size", s["chains"]),
+            value_groups=s.get("value_groups", s.get("chain_groups", 1)),
+            value_group_size=s.get("value_group_size", s.get("group_size", s["chains"])),
             prefetch=s.get("prefetch", False),
             interleave=s.get("interleave", False),
             prefetch_check=s.get("prefetch_check"),

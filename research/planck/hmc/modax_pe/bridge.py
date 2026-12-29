@@ -75,7 +75,11 @@ def host_tree(compute, example, *, split=False, ahead=None, endpoint=False):
         if queue:
             if (
                 staged is None
-                or len(queue) not in (3, 5)
+                or len(queue) not in (3, 5, 6)
+                or (
+                    len(queue) == 6
+                    and (endpoint or queue[5].shape != (2 * len(x), 6) or queue[5].dtype != x.dtype)
+                )
                 or (queue[0].shape, queue[0].dtype) != expected
             ):
                 raise ValueError("Unexpected pending background layout")

@@ -115,12 +115,20 @@ def build(
     groups = args.chain_groups
     if groups < 1 or len(example) % (2 * groups) or bool(ahead) != args.prefetch:
         raise ValueError("Unexpected chain group layout")
+    value_groups = groups // 2 if args.join_values else groups
+    value_example = example[: len(example) // value_groups]
     example = example[: len(example) // groups]
-    log.update(chain_groups=groups, group_size=len(example), prefetch=ahead is not None)
+    log.update(
+        chain_groups=groups,
+        group_size=len(example),
+        prefetch=ahead is not None,
+        value_groups=value_groups,
+        value_group_size=len(value_example),
+    )
     if ahead is not None:
         log["host_counters"] = ahead.counters
     value_host, log["value_host"] = paired_background(
-        endpoint_background, example, dual=False, workers=args.host_workers, ahead=ahead
+        endpoint_background, value_example, dual=False, workers=args.host_workers, ahead=ahead
     )
     force_host, log["force_host"] = paired_background(
         native, example, workers=args.host_workers, ahead=ahead
@@ -128,16 +136,23 @@ def build(
     prep = pipeline.prepare_pairs(lambda tree: tree, encode)
 
     # A single launch across the modes and cosmologies in one group.
+    narrow = None
     if double_compiler is None:
         accept = make_call(pe, Grid(), 0, warp=True, evolution=solver.evolution)
         target_options = solver.evolution.options()
     else:
         from .evolution import Options
 
-        launch, log["double_build"] = double_compiler(len(example) * len(k))
+        compare_width = args.join_values and compare_values is not None
+        launch, log["double_build"] = double_compiler(
+            len(value_example) * len(k), comparison=compare_width
+        )
         target_opts = Options(compact=True, early_system=True, drop_frozen=True, scan_phases=True)
         target_options = asdict(target_opts)
-        direct = solve(k, len(example), target_opts, value_ffi=launch)
+        direct = solve(k, len(value_example), target_opts, value_ffi=launch)
+
+        if compare_width:
+            narrow = solve(k, len(example), target_opts, value_ffi=launch)
 
         def accept(table, start, cut, initial, saves, waves):
             h, status, _ = direct(table, start, cut, initial, saves)
@@ -154,6 +169,7 @@ def build(
             accept,
             full,
             target_arrays,
+            narrow=narrow,
         )
 
     def value(y, arrays, *, queue=()):
@@ -164,7 +180,7 @@ def build(
 
         if queue:
             return one(y, value_host(y[:, :6], *queue))
-        return evaluate(y, value_host, one, groups, prefetch=args.prefetch)
+        return evaluate(y, value_host, one, value_groups, prefetch=args.prefetch)
 
     opts = replace(
         settings("reduced", precision="single"),
@@ -183,7 +199,7 @@ def build(
     mixed = Projection("float32", 0.125, "float32", "full")
     angle = geometry(ss, fraction=mixed.fraction, precision=mixed.angular)
     if args.projection == "shared" or args.groups:
-        physical, background = jax.jit(lambda y: prep(value_host(y)))(example)
+        physical, background = jax.jit(lambda y: prep(value_host(y)))(value_example)
         if args.groups:
             caps = pipeline.host_plan(physical, k, args.groups, opts.rate)
             opts = replace(opts, save_windows=caps)

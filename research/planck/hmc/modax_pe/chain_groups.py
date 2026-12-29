@@ -72,7 +72,7 @@ class Ahead:
             result = producer(x)
             return result, perf_counter() - start
 
-        def take(x, following, more, receipt, to_endpoint, first):
+        def take(x, following, more, receipt, to_endpoint, first, merged=None):
             del receipt  # A data dependency on the preceding GPU result.
             if self.pool is None:
                 raise RuntimeError("A closed background producer cannot execute")
@@ -97,7 +97,8 @@ class Ahead:
             duration = perf_counter() - start
             if bool(more) and self.enabled:
                 # The callback argument belongs to JAX. The host job owns a separate buffer.
-                next_rows = np.array(following, order="C", copy=True)
+                requested = merged if bool(to_endpoint) and merged is not None else following
+                next_rows = np.array(requested, order="C", copy=True)
                 producer = self.endpoint if bool(to_endpoint) else callback
                 if producer is None:
                     raise RuntimeError("An endpoint background was requested before binding it")
@@ -116,9 +117,18 @@ class Ahead:
                     clock["crossing_wait_s"] += duration
             return result
 
-        def submit(x, following, more, receipt, to_endpoint=False, first=False):
+        def submit(x, following, more, receipt, to_endpoint=False, first=False, *merged):
             return io_callback(
-                take, structs, x, following, more, receipt, to_endpoint, first, ordered=True
+                take,
+                structs,
+                x,
+                following,
+                more,
+                receipt,
+                to_endpoint,
+                first,
+                *merged,
+                ordered=True,
             )
 
         return submit
@@ -172,6 +182,7 @@ def production_work(report):
     if "host_counters" not in report or "host" not in report["series"][0]:
         return None
     groups, steps, count = report["chain_groups"], report["steps"], report["block"]
+    value_groups = report.get("value_groups", groups)
     crossing = report.get("interleave", False)
     result = {"endpoint": {}, "force": {}, "prefetched_blocks": 0}
     for block in report["series"]:
@@ -180,14 +191,14 @@ def production_work(report):
         value, force = block["host"]
         enabled = bool(value["queued"])
         result["prefetched_blocks"] += int(enabled)
-        for name, stats, calls, changes in (
-            ("endpoint", value, 1, 1),
-            ("force", force, steps, steps - 1),
+        for name, stats, calls, changes, width in (
+            ("endpoint", value, 1, 1, value_groups),
+            ("force", force, steps, steps - 1, groups),
         ):
             across = changes * count if crossing and enabled else 0
-            queued = calls * (groups - 1) * count + across if enabled else 0
+            queued = calls * (width - 1) * count + across if enabled else 0
             if (
-                stats["calls"] != calls * groups * count
+                stats["calls"] != calls * width * count
                 or stats["crossing"] != across
                 or stats["queued"] != queued
                 or not (0 <= stats["crossing_ready"] <= across)

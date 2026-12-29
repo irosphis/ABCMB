@@ -123,6 +123,7 @@ def launch(
             score,
             lowe=lowe,
             adjoint=reference_force is not None,
+            join_values=args.join_values,
         )
     kernel = block(None, steps=args.steps, count=args.block, orbit=orbit)
     advance(args, report, state, (root, *arrays), kernel, device, physical, compile_call)
@@ -231,8 +232,10 @@ def _run(args, ahead, finish=None):
     )
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
-        background_bytes_per_round=args.chain_groups
-        * (r["force_host"]["bytes"] * args.steps + r["value_host"]["bytes"]),
+        background_bytes_per_round=(
+            args.chain_groups * r["force_host"]["bytes"] * args.steps
+            + r["value_groups"] * r["value_host"]["bytes"]
+        ),
     )
     snapshot(out, r)
     print("Split setup", r["model_s"], r["host_setup_s"], flush=True)
@@ -348,6 +351,11 @@ if __name__ == "__main__":
     )
     p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
     p.add_argument(
+        "--join-values",
+        action="store_true",
+        help="Coalesce pairs of force groups for the FP64 endpoint only",
+    )
+    p.add_argument(
         "--compare-values",
         action="store_true",
         help="Measure both FP64 engines and both full moving skies before sampling",
@@ -448,6 +456,10 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.join_values and (
+        args.chain_groups != 4 or args.chains != 16 or not args.interleave or args.groups
+    ):
+        p.error("Use four groups of four chains, interleaving and no save windows to join values")
     if args.interleave and not args.prefetch:
         p.error("Interleaving needs the ordered chain-group producer (--prefetch)")
     if args.prefetch and args.chain_groups == 1:

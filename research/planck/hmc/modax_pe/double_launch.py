@@ -147,12 +147,12 @@ def load_function(driver, image, path):
     return module, fn.value
 
 
-def assemble(directory, count):
+def assemble(directory, count, comparison=False):
     with primary() as driver:
-        return _assemble(directory, count, driver)
+        return _assemble(directory, count, driver, comparison)
 
 
-def _assemble(directory, count, driver):
+def _assemble(directory, count, driver, comparison):
     from modax._jax_numba_custom_call import CudaLaunch, compile_target, l2_resident_shared_memory
 
     record = json.loads((directory / "metadata.json").read_text())
@@ -164,15 +164,21 @@ def _assemble(directory, count, driver):
         owner, fn = load_function(driver, image, directory / f"{phase}.cubin")
         owners.append(owner)
         block = image["block"]
-        grid = (count + block - 1) // block
-        memory = int(l2_resident_shared_memory(fn, block, grid))
-        image.update(grid=grid, shared_bytes=memory)
-        launches[phase] = CudaLaunch(fn, (grid, 1, 1), (block, 1, 1), memory)
+        for n in (count, count // 2) if comparison else (count,):
+            grid = (n + block - 1) // block
+            memory = int(l2_resident_shared_memory(fn, block, grid))
+            config = dict(grid=grid, shared_bytes=memory, trajectories=n)
+            if n == count:
+                image.update(config)
+            else:
+                image["half"] = config
+            launches[phase, n] = CudaLaunch(fn, (grid, 1, 1), (block, 1, 1), memory)
 
     def call(phase, y, *args):
-        if y.shape[0] != count or phase not in launches or not owners:
+        key = phase, y.shape[0]
+        if key not in launches or not owners:
             raise ValueError("Unexpected FP64 launch geometry")
-        return bind(launches[phase], phase, y, *args)
+        return bind(launches[key], phase, y, *args)
 
     return call, record
 
@@ -189,12 +195,12 @@ def compiler(overlay):
         proc = subprocess.Popen([sys.executable, "-m", "modax_pe.double_image", folder], env=env)
         try:
 
-            def finish(count):
+            def finish(count, *, comparison=False):
                 wait = time.monotonic()
                 if proc.wait():
                     raise RuntimeError("FP64 compiler process failed")
                 done = time.monotonic()
-                call, record = assemble(Path(folder), count)
+                call, record = assemble(Path(folder), count, comparison)
                 record.update(
                     wait_s=done - wait, build_window_s=done - start, load_s=time.monotonic() - done
                 )
