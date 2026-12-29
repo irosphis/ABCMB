@@ -70,6 +70,31 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert spec["sampler"][2] == str(tmp_path)
     assert "53" in spec["sampler"]
     assert not (work / "out").exists()
+    derivatives = tmp_path / "derivatives.npz"
+    derivatives.write_bytes(b"test derivative data")
+    pin = runner.digest(derivatives)
+    command = list(sys.argv) + [
+        "--pilot-bank",
+        str(derivatives),
+        "--bank-sha256",
+        pin,
+        "--endpoint-sky",
+        "crossing",
+    ]
+    monkeypatch.setattr(sys, "argv", command)
+    with pytest.raises(SystemExit):
+        runner.main()
+    command[1] = "response"
+    runner.main()
+    frozen = json.loads((work / "invocation.json").read_text())
+    assert frozen["sha256"]["pilot_bank"] == pin
+    flags = frozen["sampler"]
+    assert flags[flags.index("--endpoint-sky") + 1] == "crossing"
+    assert flags[flags.index("--pilot-bank") + 1] == str(derivatives)
+    derivatives.write_bytes(b"changed derivative data")
+    with pytest.raises(SystemExit):
+        runner.main()
+    command[:] = command[:-6]
     item.write_bytes(b"modified")
     with pytest.raises(ValueError, match="component"):
         runner.main()

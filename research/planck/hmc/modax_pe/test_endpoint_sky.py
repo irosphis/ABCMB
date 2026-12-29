@@ -23,7 +23,7 @@ def test_endpoint_geometry_identity(variant, monkeypatch):
     )
     monkeypatch.setattr(lens_map, "build", lambda s: maps)
     monkeypatch.setattr(
-        debye_pair, "coefficients", lambda specs: np.array([specs], dtype=np.float64)
+        debye_pair, "coefficients", lambda specs, grid: np.array([specs], dtype=np.float64)
     )
     monkeypatch.setattr(split_model, "moving", lambda *a, **kw: (a, kw))
     with jax.enable_x64():

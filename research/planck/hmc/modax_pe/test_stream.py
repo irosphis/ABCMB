@@ -13,7 +13,7 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
     from types import SimpleNamespace
     from projection import debye_pair, lens_map
     from projection.options import Projection
-    from .stream import full_inputs
+    from .stream import FULL_SKIES, PAIRED_SKIES, full_inputs
 
     solver = SimpleNamespace(
         model=SimpleNamespace(SS=object()),
@@ -24,9 +24,9 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
     )
     monopoles = object()
     monkeypatch.setattr(lens_map, "build", lambda ss: monopoles)
-    monkeypatch.setattr(debye_pair, "coefficients", lambda spec: spec + 2)
-    monkeypatch.setattr(debye_pair, "pack", lambda values: values + 4)
-    for variant in ("native", "linear", "paired", "packed", "inverse", "ordered"):
+    monkeypatch.setattr(debye_pair, "coefficients", lambda spec, grid: spec + 2)
+    monkeypatch.setattr(debye_pair, "pack", lambda values, grid: values + 4)
+    for variant in FULL_SKIES:
         t, a, mode = full_inputs(solver, variant)
         assert all(v is ref for v, ref in zip(t[:2], solver.table, strict=True))
         assert mode.fraction is None and mode.angular == "float64" and mode.support == "full"
@@ -34,7 +34,7 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
             assert a is solver.angular
         else:
             assert a == (solver.angular, monopoles)
-        if variant in ("paired", "packed", "inverse", "ordered"):
+        if variant in PAIRED_SKIES:
             assert mode.radial == variant + "64" and len(t) == 3
             np.testing.assert_array_equal(t[-1], [3, 3] if variant == "paired" else [7, 7])
         else:

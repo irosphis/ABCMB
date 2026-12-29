@@ -240,6 +240,14 @@ def main():
     p.add_argument("--device", type=int, default=0)
     p.add_argument("--blocks", type=int, default=64)
     p.add_argument("--seed", type=int)
+    p.add_argument("--pilot-bank", type=Path, help="Trusted response derivative file")
+    p.add_argument("--bank-sha256", help="Expected digest of the derivative file")
+    p.add_argument(
+        "--endpoint-sky",
+        choices=("packed", "inverse", "ordered", "crossing", "medium", "short"),
+        default="packed",
+        help="Full FP64 moving projection for acceptance",
+    )
     p.add_argument("--resume-from", type=Path)
     p.add_argument("--install", action="store_true", help="Install the lock into WORK/env with uv")
     p.add_argument(
@@ -257,6 +265,12 @@ def main():
             p.error("Pass the executable Python in the Cobaya reference environment")
     if digest(args.positions) != PILOT_SHA:
         p.error("Use the reported CLASS pilot bank. For a different bank use suite.sh directly")
+    if (args.pilot_bank is None) != (args.bank_sha256 is None):
+        p.error("Provide both --pilot-bank and --bank-sha256")
+    if args.pilot_bank is not None and (
+        args.schedule != "response" or args.bank_sha256 != digest(args.pilot_bank)
+    ):
+        p.error("Use the response preset with a verified derivative file")
     work.mkdir(parents=True, exist_ok=True)
     data = data_directory(work, args.data, args.archive)
     command = [
@@ -268,6 +282,14 @@ def main():
         str(args.positions.resolve()),
         *flags(args.schedule, args.blocks, args.seed),
     ]
+    command[command.index("--endpoint-sky") + 1] = args.endpoint_sky
+    if args.pilot_bank is not None:
+        command += [
+            "--pilot-bank",
+            str(args.pilot_bank.resolve()),
+            "--bank-sha256",
+            args.bank_sha256,
+        ]
     if args.resume_from:
         command += ["--resume-from", str(args.resume_from.resolve(strict=True))]
     analyze = ["python", "-m", "modax_pe.stream_analysis", "out", "analysis"]
@@ -282,6 +304,8 @@ def main():
         analyze=analyze,
         sha256=dict(data=LIKELIHOODS, pilot=PILOT_SHA, lock=digest(HERE / "cu13.txt")),
     )
+    if args.pilot_bank is not None:
+        record["sha256"]["pilot_bank"] = args.bank_sha256
     (work / "invocation.json").write_text(json.dumps(record, indent=2) + "\n")
     print(shlex.join(command), flush=True)
     if args.prepare_only:

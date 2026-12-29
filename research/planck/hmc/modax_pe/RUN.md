@@ -123,3 +123,28 @@ corner plots before using a chain. The analysis labels diagnostic
 plots when the largest joint rank R-hat exceeds 1.01, either minimum
 ESS is below 400 or the reverse SimAll values disagree. Check the
 numerical reference separately.
+
+## Reusing the fixed response
+
+The `response` preset accepts an optional [derivative bank](PILOT-BANK.md)
+and its expected SHA-256. It must refer to exactly the same 16 initial
+cosmologies, parameter order, physical pilot and prior conventions.
+For example, after a response run with a fresh physical derivative solve,
+
+```bash
+python -m modax_pe.pilot_bank "$FIRST/out/stream" pilot.npz
+# Set PIN to the printed digest and choose a fresh work directory.
+python -m modax_pe.physical_run response "$WORK" --positions "$POSITIONS" \
+    --data "$DATA" --pilot-bank pilot.npz --bank-sha256 "$PIN" --install
+```
+
+The continuation signature binds the bank contents, even when the
+path changes. A different seed starts an independent experiment.
+The recorded production clock excludes the earlier production of this
+file. Report the pilot cost separately for a first analysis.
+
+The optional `--endpoint-sky` flag selects a [moving FP64 radial
+algorithm](../projection/RECIPROCALS.md). The default is `packed`.
+The selection enters the continuation signature and cannot be changed
+partway through a run. For a driver test, add `--prepare-only` to verify
+the data and view the command before invoking CUDA.

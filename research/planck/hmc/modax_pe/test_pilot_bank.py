@@ -62,6 +62,33 @@ def test_bank_requires_digest_rows_and_target(tmp_path):
         pack(tmp_path, path)
 
 
+def test_restart_binds_content_instead_of_path(tmp_path):
+    from types import SimpleNamespace
+    from .continuation import contract
+
+    base = tmp_path / "baseline"
+    base.mkdir()
+    coords = base / "positions"
+    coords.write_bytes(b"coordinates")
+    root = tmp_path / "prepared"
+    other = tmp_path / "moved"
+    root.write_bytes(b"pilot data")
+    pin = sha256(root.read_bytes()).hexdigest()
+    for name in ("initial", "metric"):
+        np.savez(tmp_path / (name + ".npz"), x=np.arange(25))
+    args = SimpleNamespace(
+        pilot_bank=root, bank_sha256=pin, data=tmp_path, out=tmp_path, positions=coords
+    )
+    report = dict(pilot_bank=dict(sha256=pin))
+    first = contract(args, report)
+    root.rename(other)
+    args.pilot_bank = other
+    assert contract(args, report) == first
+    other.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="physical pilot bank"):
+        contract(args, report)
+
+
 def test_no_second_thermal_producer():
     counts = dict(calls=16, queued=8, crossing=0, ready=8, crossing_ready=0)
     report = dict(

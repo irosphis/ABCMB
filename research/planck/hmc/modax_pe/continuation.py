@@ -21,7 +21,7 @@ def contract(args, report):
     options = {
         k: v
         for k, v in vars(args).items()
-        if k not in {"out", "data", "positions", "blocks", "warm", "resume_from"}
+        if k not in {"out", "data", "positions", "blocks", "warm", "resume_from", "pilot_bank"}
     }
     data = Path(args.data) / "baseline"
     inputs = {
@@ -52,6 +52,12 @@ def contract(args, report):
     signature = dict(
         options=options, data=inputs, source=source, positions=file_digest(args.positions)
     )
+    pilot_bank = getattr(args, "pilot_bank", None)
+    if pilot_bank is not None:
+        bank_digest = file_digest(pilot_bank)
+        if bank_digest != args.bank_sha256 or bank_digest != report["pilot_bank"]["sha256"]:
+            raise ValueError("Changed physical pilot bank since preparation")
+        signature["pilot_bank_sha256"] = bank_digest
     for k in (
         "device",
         "jax",
