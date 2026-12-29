@@ -41,6 +41,8 @@ Two properties limit what a speed comparison can prove.
   numbers include model and numerical effects. They cannot be read
   as posterior biases. Check common positions and individual
   components before attributing a numerical difference to the solver.
+  The [physical gradient decomposition](FORCE-ORIGIN.md) separates
+  different source derivatives from a changed likelihood response.
 
 ## 2. Numerical algorithms
 
