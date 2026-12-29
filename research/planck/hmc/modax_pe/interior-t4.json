@@ -1,0 +1,283 @@
+{
+  "revision": "87770e06f14a2c5d0b8354087e209d1bcfd32e3c",
+  "common": {
+    "device": "Tesla T4",
+    "components": [
+      "Plik",
+      "Commander",
+      "SimAll",
+      "prior"
+    ],
+    "seed": 270319,
+    "steps": 3,
+    "block": 4,
+    "blocks": 12,
+    "dt": 0.2,
+    "chains": 2,
+    "packages": {
+      "blackjax": "1.3",
+      "modax-solvers": "0.9.0",
+      "numba-enzyme-cuda": "0.5.0"
+    },
+    "jax": "0.8.1",
+    "clock": "ABCMB",
+    "metric_sha256": "f04936fd4e7e256781702c3f04080497eaeaea848cf3470526672bedfc3ff619",
+    "projection": {
+      "radial": null,
+      "fraction": null,
+      "angular": "float64"
+    }
+  },
+  "units": "seconds per simultaneous two-chain transition except where specified",
+  "telemetry_gap_s": 0.3250000476837158,
+  "arms": {
+    "scansmooth": {
+      "method": "omitted",
+      "accepted_by_chain": [
+        36,
+        34
+      ],
+      "session_excluding_replay_s": 1627.1951241493225,
+      "device_peak_MiB": 8655.0,
+      "first_force_warm_s": 6.359840082999995,
+      "round_trip": {
+        "paths": 8,
+        "rejected": 2,
+        "max_position": 2.709556756741449e-08,
+        "max_orbit": 2.709556756741449e-08,
+        "max_momentum": 5.779014713436226e-07,
+        "max_component": 2.5879294298647437e-06,
+        "lowE_mismatches": 0,
+        "max_log_ratio": 1.9832232283079065e-06,
+        "seconds": 78.85103917121887
+      },
+      "scan_build_s": 74.41410914100004,
+      "sampling_s": 941.3439622219996,
+      "nonblock_s": 685.8511619273229,
+      "metrics": {
+        "decisions": 96,
+        "acceptances": 70,
+        "mean_probability": 0.7706992631928626,
+        "changed_without_lowE": 25,
+        "smooth_log_ratio_rms": 0.032438988391927874,
+        "lowE_change_rms": 0.6982170220768898,
+        "mean_squared_jump_in_z": 6.572501475294577,
+        "maximum_abs_log_ratio": 2.2828778942038515,
+        "block_transitions": 4,
+        "chains": 2,
+        "per_round_s": 19.724407808000024,
+        "batch_drifts": 144,
+        "jax_peak_so_far_MiB": 4211.879150390625,
+        "scan_board_sample_MiB": 8655.0
+      },
+      "mean_jump_per_chain_per_s": 0.3332166693810111
+    },
+    "scanguide": {
+      "method": "one-bin secant",
+      "accepted_by_chain": [
+        46,
+        48
+      ],
+      "session_excluding_replay_s": 1520.6997239589691,
+      "device_peak_MiB": 8653.0,
+      "first_force_warm_s": 6.351133263000065,
+      "round_trip": {
+        "paths": 8,
+        "rejected": 0,
+        "max_position": 8.881784197001252e-16,
+        "max_orbit": 8.881784197001252e-16,
+        "max_momentum": 2.4424906541753444e-15,
+        "max_component": 4.547473508864641e-13,
+        "lowE_mismatches": 0,
+        "max_log_ratio": 4.547473508864641e-13,
+        "seconds": 78.09634518623352
+      },
+      "scan_build_s": 74.07118240399996,
+      "sampling_s": 940.5072589409992,
+      "nonblock_s": 580.1924650179699,
+      "metrics": {
+        "decisions": 96,
+        "acceptances": 94,
+        "mean_probability": 0.9834288964111035,
+        "changed_without_lowE": 13,
+        "smooth_log_ratio_rms": 0.5835798757975169,
+        "lowE_change_rms": 0.5886868214882357,
+        "mean_squared_jump_in_z": 8.992310578525847,
+        "maximum_abs_log_ratio": 0.12402637267600214,
+        "block_transitions": 4,
+        "chains": 2,
+        "per_round_s": 19.655398142750073,
+        "batch_drifts": 144,
+        "jax_peak_so_far_MiB": 4211.882080078125,
+        "scan_board_sample_MiB": 8653.0
+      },
+      "mean_jump_per_chain_per_s": 0.4574982665432639
+    },
+    "scanmixed": {
+      "method": "one-bin secant",
+      "accepted_by_chain": [
+        47,
+        47
+      ],
+      "session_excluding_replay_s": 1845.1142361164093,
+      "device_peak_MiB": 9459.0,
+      "first_force_warm_s": 6.35725842949978,
+      "round_trip": {
+        "paths": 8,
+        "rejected": 1,
+        "max_position": 4.440892098500626e-16,
+        "max_orbit": 4.440892098500626e-16,
+        "max_momentum": 4.440892098500626e-16,
+        "max_component": 2.2737367544323206e-13,
+        "lowE_mismatches": 0,
+        "max_log_ratio": 4.547473508864641e-13,
+        "seconds": 45.045958518981934
+      },
+      "scan_build_s": 192.93754962099956,
+      "sampling_s": 543.9480038500014,
+      "nonblock_s": 1301.1662322664079,
+      "metrics": {
+        "decisions": 96,
+        "acceptances": 94,
+        "mean_probability": 0.9847287556592912,
+        "changed_without_lowE": 14,
+        "smooth_log_ratio_rms": 0.5688045720340327,
+        "lowE_change_rms": 0.5704235890622169,
+        "mean_squared_jump_in_z": 9.032091571588575,
+        "maximum_abs_log_ratio": 0.09904400128195906,
+        "block_transitions": 4,
+        "chains": 2,
+        "per_round_s": 11.298108901750084,
+        "batch_drifts": 144,
+        "jax_peak_so_far_MiB": 4211.73095703125,
+        "scan_board_sample_MiB": 9459.0
+      },
+      "mean_jump_per_chain_per_s": 0.7994339274061608,
+      "interior": {
+        "precision": "single",
+        "setup_s": 73.34356121099972,
+        "initial_force_relative": [
+          0.019370459304288615,
+          0.015843157299094753
+        ],
+        "initial_score_delta": [
+          [
+            0.018292472466782783,
+            -0.001249577408600544,
+            0.0,
+            0.0
+          ],
+          [
+            -0.028255559197077673,
+            -0.0012834663297951465,
+            0.0,
+            0.0
+          ]
+        ],
+        "build_s": 547.0076170550001,
+        "median_s": 2.66066369400005
+      },
+      "fp64_check": {
+        "wall_s": 461.33331179618835,
+        "endpoint": {
+          "rows": 96,
+          "loglike": {
+            "rms": 3.1760159881922246e-11,
+            "maximum": 1.0118128557223827e-10,
+            "median_abs": 1.7394086171407253e-11
+          },
+          "force_rel": {
+            "rms": 1.1526433156733402e-12,
+            "maximum": 3.6256841436740586e-12,
+            "median_abs": 7.841929516890491e-13
+          },
+          "lowE_changes": 0,
+          "prior_max": 0.0
+        },
+        "inside": {
+          "rows": 48,
+          "loglike": {
+            "rms": 0.029601209180139983,
+            "maximum": 0.06602337737126618,
+            "median_abs": 0.02232163853452107
+          },
+          "force_rel": {
+            "rms": 0.008071117963297394,
+            "maximum": 0.01695427957535262,
+            "median_abs": 0.007341858479932139
+          },
+          "lowE_changes": 0,
+          "prior_max": 0.0
+        }
+      }
+    }
+  },
+  "changes": {
+    "scansmooth_to_scanguide": {
+      "score_change_at_seed": {
+        "rms": 0.0,
+        "maximum": 0.0,
+        "median_abs": 0.0
+      },
+      "force_change_at_seed": {
+        "rms": 0.12369561098133251,
+        "maximum": 0.5680131617383763,
+        "median_abs": 0.0014083457958565665
+      },
+      "sky_change_at_seed": {
+        "rms": 0.0,
+        "maximum": 0.0,
+        "median_abs": 0.0
+      },
+      "first_different_decision_by_chain": [
+        2,
+        1
+      ],
+      "different_decisions": 26,
+      "speed_ratio": 1.003510977734908
+    },
+    "scanguide_to_scanmixed": {
+      "score_change_at_seed": {
+        "rms": 0.0,
+        "maximum": 0.0,
+        "median_abs": 0.0
+      },
+      "force_change_at_seed": {
+        "rms": 0.0,
+        "maximum": 0.0,
+        "median_abs": 0.0
+      },
+      "sky_change_at_seed": {
+        "rms": 0.0,
+        "maximum": 0.0,
+        "median_abs": 0.0
+      },
+      "first_different_decision_by_chain": [
+        29,
+        46
+      ],
+      "different_decisions": 2,
+      "speed_ratio": 1.7397069114553712
+    }
+  },
+  "cobaya": {
+    "count": 950,
+    "components": [
+      "planck_2018_highl_plik.TTTEEE",
+      "planck_2018_lowl.TT_clik",
+      "planck_2018_lowl.EE_clik",
+      "prior"
+    ],
+    "max_abs": [
+      4.774847184307873e-12,
+      8.526512829121202e-14,
+      5.684341886080802e-14,
+      8.881784197001252e-15
+    ]
+  },
+  "guide_validation": {
+    "gpu_physical_force_max_error": 1.2505552149377763e-12,
+    "gpu_standardized_force_max_error": 2.094879825165208e-12
+  },
+  "mixed_crossover_rounds_estimate": 86.26885422505373
+}
