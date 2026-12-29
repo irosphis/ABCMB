@@ -12,6 +12,7 @@ import numpy as np
 from dynamics import amplitude_coordinates, coordinates
 from score import make_force, pullback
 
+from .stream import FULL_SKIES
 from .direct_hmc import block, column_force, value_force
 from .measure import begin, digest, measured, save, snapshot, timed
 from .pilot_metric import limit_curvature, pilot
@@ -391,7 +392,7 @@ if __name__ == "__main__":
     )
     p.add_argument(
         "--endpoint-sky",
-        choices=("native", "linear", "paired", "packed"),
+        choices=FULL_SKIES,
         default="native",
         help="The same full-angle FP64 moving projection at every drift, including the endpoint.",
     )

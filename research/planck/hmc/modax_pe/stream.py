@@ -9,6 +9,9 @@ import numpy as np
 
 from .bridge import host_tree
 
+PAIRED_SKIES = ("paired", "packed", "inverse", "ordered")
+FULL_SKIES = ("native", "linear", *PAIRED_SKIES)
+
 
 def paired_background(native, example, *, dual=True, split=False, workers=1, ahead=None):
     """One callback per drift. Run independent pairs on a bounded number of CPU workers."""
@@ -86,12 +89,12 @@ def full_inputs(solver, variant):
     from projection.local import initial_values
     from projection.options import Projection
 
-    if variant not in ("native", "linear", "paired", "packed") or solver.projection != Projection():
+    if variant not in FULL_SKIES or solver.projection != Projection():
         raise ValueError("Require an unmodified full-angle FP64 geometry")
     table, angular = solver.table, solver.angular
     if variant != "native":
         angular = (angular, lens_map.build(solver.model.SS))
-    if variant in ("paired", "packed"):
+    if variant in PAIRED_SKIES:
         radial = variant + "64"
         coefficients = jax.device_put(initial_values(table[0], radial), solver.gpu)
         return (*table, coefficients), angular, Projection(radial=radial)

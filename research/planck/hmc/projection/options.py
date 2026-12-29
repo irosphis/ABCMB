@@ -4,6 +4,9 @@ from dataclasses import asdict, dataclass
 
 from .support import BANDS
 
+PAIRED = ("paired64", "packed64", "inverse64", "ordered64")
+LOCAL = ("float64", "float32", *PAIRED)
+
 
 @dataclass(frozen=True)
 class Projection:
@@ -15,7 +18,7 @@ class Projection:
     def __post_init__(self):
         if self.support != "full" and self.support not in BANDS:
             raise ValueError("Unknown radial support")
-        if self.radial not in (None, "float64", "float32", "paired64", "packed64") or self.angular not in ("float64", "float32"):
+        if self.radial not in (None, *LOCAL) or self.angular not in ("float64", "float32"):
             raise ValueError("Unknown projection precision or radial method")
         if self.fraction is None and self.angular != "float64":
             raise ValueError("Single precision requires the angular correction")
@@ -30,7 +33,7 @@ class Projection:
 
     @staticmethod
     def arguments(parser):
-        parser.add_argument("--local-radial", choices=("float64", "float32", "paired64", "packed64"),
+        parser.add_argument("--local-radial", choices=LOCAL,
                             help="Evaluate the high-x tail with a local ODE or paired FP64 Debye tables in either layout")
         parser.add_argument("--radial-support", choices=("full", *BANDS), default="full",
                             help="Optional high-k band and smooth late-time source cutoff")

@@ -414,8 +414,35 @@ def run(args):
             )
         return config, static, sky, native_low
 
-    state = exercise(False, None, None, None)
-    exercise(True, *state)
+    if args.radial_reciprocals:
+        # Construct neither a shared reference grid nor a full-width ODE
+        # workspace. Only the moving sky is being profiled in this mode.
+        from . import tail_work
+
+        if args.precision != "double" or args.chain_kernel:
+            raise ValueError("Use physical double-precision histories for the radial comparison")
+        (host, unpack), log["host"] = paired_background(
+            native, x[0, :, :6], dual=True, split=True, workers=args.host_workers
+        )
+        prep = pipeline.prepare_pairs(unpack, encode)
+        tiled = replace(opts, wave_tiles=4, save_windows=())
+        log["tail_input"] = asdict(tiled)
+        integrate_history = jax.jit(solve(k, 8, tiled))
+
+        def histories(y):
+            physical, background = prep(jax.device_put(host(y[:, :6]), device))
+            h, stats, _ = jax.block_until_ready(integrate_history(*physical))
+            if not bool(jnp.all((stats[..., 0] == 0) & (stats[..., 3] == 500))):
+                raise ArithmeticError("Incomplete FP64 histories in the radial comparison")
+            return h, physical[-1], background, None, jax.device_put(y, device)
+
+        full = tail_work.build(
+            ss, decode, solver.table, lens_map.build(ss), device, reciprocals=True
+        )
+        tail_work.compare(args.out, log, x, recorded, histories, full, target, secant)
+    else:
+        state = exercise(False, None, None, None)
+        exercise(True, *state)
     log["end"] = time.time()
     snapshot(args.out, log)
 
@@ -482,7 +509,13 @@ if __name__ == "__main__":
         action="store_true",
         help="Apply delayed optical-depth propagation and profile tangent elision and radiation time",
     )
-    p.add_argument(
+    radial = p.add_mutually_exclusive_group()
+    radial.add_argument(
+        "--radial-reciprocals",
+        action="store_true",
+        help="Time full FP64 skies with packed, factored reciprocal and ordered radial evaluation",
+    )
+    radial.add_argument(
         "--paired-debye",
         action="store_true",
         help="Check full-angle FP64 projection with the paired Debye table",

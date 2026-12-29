@@ -3,6 +3,9 @@
 template <class Real, int Degree>
 __device__ __forceinline__ Radial local_values(
     double x, const double* spec, const Real* samples
+#ifdef PAIR_INVERSE
+    , double inv
+#endif
 ) {
     const int segment = int(x/PAIR_WIDTH);
     const double t = x*(2./PAIR_WIDTH)-(2*segment+1);
@@ -34,7 +37,16 @@ __device__ __forceinline__ Radial local_values(
     }
 #endif
     const double ell = spec[0];
+#ifdef PAIR_INVERSE
+    // One wave reciprocal per thread and one distance reciprocal per
+    // source time, shared by the multipoles. Keep the phase k*chi in FP64.
+    const double inv2 = inv*inv;
+    const double b = (ell*inv)*a-j1;
+    const double c = (1.5*ell*(ell-1.)*inv2-1.)*a+(3.*inv)*j1;
+    return {a,b,c,(spec[1]*inv2)*a};
+#else
     const double b = ell/x*a-j1;
     const double c = ((3.*ell*(ell-1.)-2.*x*x)*a+6.*x*j1)/2./(x*x);
     return {a,b,c,spec[1]*a/(x*x)};
+#endif
 }

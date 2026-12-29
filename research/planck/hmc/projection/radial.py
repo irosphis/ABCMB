@@ -13,6 +13,7 @@ from research.planck.hmc.operator.device.binding import cuda_unit, register
 from . import debye_pair
 from .angular import from_nodes
 from .local import initial_values, KNOTS
+from .options import PAIRED
 from .support import lengths, macros, window
 
 HERE = Path(__file__).resolve().parent
@@ -40,12 +41,16 @@ def radial_source(columns, precision=None, support="full"):
     prefix = macros(support)
     if precision is None:
         return prefix+kernel, prefix
-    if precision in ("paired64", "packed64"):
+    if precision in PAIRED:
         defines = (f"#define LOCAL_DEGREE {debye_pair.DEGREE}\n"
                    f"#define LOCAL_KNOTS {debye_pair.KNOTS}\n"
                    f"#define PAIR_WIDTH {debye_pair.WIDTH}\n"
                    f"#define PAIR_LIMIT {debye_pair.LIMIT}\n")
-        if precision == "packed64":
+        if precision in ("inverse64", "ordered64"):
+            defines += "#define PAIR_INVERSE 1\n"
+        if precision == "ordered64":
+            defines += "#define PAIR_PHASES 1\n"
+        if precision != "paired64":
             defines += f"#define PAIR_TILE {debye_pair.TILE}\n"
         local = (HERE/"debye_pair.cu").read_text()
         kernel = kernel.replace("#ifndef HOST_CHECK", local+"\n#ifndef HOST_CHECK")
@@ -71,8 +76,8 @@ def translation_unit(columns, precision=None, support="full"):
 
 def make_call(columns, precision=None, support="full"):
     target = register(translation_unit(columns, precision, support))
-    knots = debye_pair.KNOTS if precision in ("paired64", "packed64") else KNOTS
-    dtype = "float64" if precision in ("paired64", "packed64") else precision
+    knots = debye_pair.KNOTS if precision in PAIRED else KNOTS
+    dtype = "float64" if precision in PAIRED else precision
 
     def launch(fields, chi, waves, specs, table, *samples, ends=None):
         args = fields, chi, waves, specs, table
@@ -99,9 +104,16 @@ def make_call(columns, precision=None, support="full"):
             if ends is None or ends.shape != (batch,) or ends.dtype != jnp.int32:
                 raise ValueError("Expected int32 time limits per cosmology")
             extra = (ends,)
+        reciprocal = precision in ("inverse64", "ordered64")
+        if reciprocal:
+            inv_chi = jnp.reciprocal(jnp.where(chi[:1] > 0, chi[:1], 1.))
+            args = fields, jnp.concatenate((chi, inv_chi)), waves, specs, table
         out = jax.ffi.ffi_call(target, dest, vmap_method="sequential")(*args, *samples, *extra)
         if samples:
             valid = jnp.all(chi[0, :, 1:] <= chi[0, :, :-1], axis=1)
+            if reciprocal:
+                valid &= jnp.all(jnp.isfinite(chi[0]) & (chi[0] > 0.), axis=1)
+                valid &= jnp.all(jnp.isfinite(waves) & (waves > 0.))
             out = jnp.where(valid[None, :, None, None, None], out, jnp.nan)
         if ends is not None:
             valid = (0 <= ends) & (ends <= times)

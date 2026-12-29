@@ -2,10 +2,12 @@
 
 import json
 import numpy as np
+import pytest
 from . import tail_work as tail
 
 
-def test_reuse_and_replay(tmp_path):
+@pytest.mark.parametrize("labels", (tail.LABELS, tail.RECIPROCALS))
+def test_reuse_and_replay(tmp_path, labels):
     x = np.random.default_rng(171).normal(size=(6, 8, 27))
     points = []
 
@@ -26,7 +28,7 @@ def test_reuse_and_replay(tmp_path):
     def physical(y, c, jac):
         return np.zeros_like(y)
 
-    maps = dict(zip(tail.LABELS, [0, 1, 2], strict=True))
+    maps = dict(zip(labels, [0, 1, 2], strict=True))
     calls = {(v, k): projection for v in [False, True] for k in maps}
     log = dict(scales=np.ones(27).tolist(), names=[f"p{j}" for j in range(27)])
 
@@ -42,5 +44,5 @@ def test_reuse_and_replay(tmp_path):
     assert len(points) == 6 and len(list(tmp_path.glob("*.npz"))) == 36
     summary = tail.summarize(tmp_path, log)
     json.dumps(summary, allow_nan=False)
-    assert summary["dual"]["paired"]["max_relative_jacobian"] == 0.0
-    assert summary["value"]["paired"]["vs_native"]["delta"]["max_abs"] < 1.0e-9
+    assert summary["dual"][labels[-1]]["max_relative_jacobian"] == 0.0
+    assert summary["value"][labels[-1]]["vs_" + labels[0]]["delta"]["max_abs"] < 1.0e-9

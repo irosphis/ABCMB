@@ -45,17 +45,23 @@ __device__ __forceinline__ Radial values(
     return {a,b,c,spec[1]*a/(x*x)};
 }
 
-__device__ __forceinline__ Radial derivative(
-    const Radial& phi, double x, const double* spec
+__device__ __forceinline__ Radial derivative_from_reciprocal(
+    const Radial& phi, double inv, const double* spec
 ) {
     // This mirrors ABCMB's custom JVP, including the analytic identity
     // for the derivative of the quadrupole radial function.
-    double inv = 1./x, ll = spec[0]*(spec[0]+1.);
+    double ll = spec[0]*(spec[0]+1.);
     double j2 = (2.*phi.t2-phi.t0)/3.;
     double j3 = -2.*j2*inv + (2.+ll)*phi.t1*inv*inv - phi.t1 -
                 2.*ll*phi.t0*inv*inv*inv;
     return {phi.t1, j2, (3.*j3+phi.t1)/2.,
             (spec[1]*phi.t1*inv-2.*phi.e)*inv};
+}
+
+__device__ __forceinline__ Radial derivative(
+    const Radial& phi, double x, const double* spec
+) {
+    return derivative_from_reciprocal(phi,1./x,spec);
 }
 
 #ifndef LOCAL_DEGREE
@@ -99,10 +105,36 @@ extern "C" __global__ void radial(
     if (k*BAND_DISTANCE > spec[0]+BAND_HIGH) end = 0;
     else if (k >= BAND_LATE && ends[ib] < end) end = ends[ib];
 #endif
+#ifdef PAIR_INVERSE
+    const double inv_k = 1./k;
+    const double* inv_chi = distances + COLS*batch*nt;
+#endif
+#ifdef PAIR_PHASES
+    // Descending distances visit the three regions in order. Resume
+    // with the same time index at each crossing, retaining summation order.
+    int t = 0;
+    #pragma unroll
+    for (int phase = 0; phase < 3; ++phase) {
+    const double bound = phase == 0 ? PAIR_LIMIT : (phase == 1 ? high : low);
+    for (; t < end; ++t) {
+#else
     for (int t = 0; t < end; ++t) {
+#endif
         const int at = ib*nt+t;
         const double x = k*distances[at];
-#if LOCAL_DEGREE
+#ifdef PAIR_INVERSE
+        const double inv = inv_k*inv_chi[at];
+#ifdef PAIR_PHASES
+        if (x < bound) break;
+        const bool oscillatory = phase == 1;
+#else
+        if (x < low) break;
+        const bool oscillatory = x >= high && x < PAIR_LIMIT;
+#endif
+        const Radial r = oscillatory
+            ? local_values<LocalReal, LOCAL_DEGREE>(x,spec,nodes,inv)
+            : values(x,spec,table,size);
+#elif LOCAL_DEGREE
         if (x < low) break;  // This path requires decreasing distances.
 #if PAIR_WIDTH
         const Radial r = x >= high && x < PAIR_LIMIT
@@ -120,7 +152,11 @@ extern "C" __global__ void radial(
         tt[0] += a*r.t0 + b*r.t1 + c*r.t2;
         ee[0] += e*r.e;
         if (COLS > 1) {
+#ifdef PAIR_INVERSE
+            Radial d = derivative_from_reciprocal(r,inv,spec);
+#else
             Radial d = derivative(r,x,spec);
+#endif
             const double dot_t = a*d.t0 + b*d.t1 + c*d.t2;
             const double dot_e = e*d.e;
             #pragma unroll
@@ -132,6 +168,9 @@ extern "C" __global__ void radial(
             }
         }
     }
+#ifdef PAIR_PHASES
+    }
+#endif
     #pragma unroll
     for (int j = 0; j < COLS; ++j) {
         const int index = (j*batch+ib)*2*row+il*nk+ik;

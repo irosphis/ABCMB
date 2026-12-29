@@ -10,11 +10,12 @@ from .regime_cost import order
 
 
 LABELS = ("native", "linear", "paired")
+RECIPROCALS = ("packed", "inverse", "ordered")
 
 
-def build(ss, decode, table, maps, device):
+def build(ss, decode, table, maps, device, *, reciprocals=False):
     from projection.angular import geometry
-    from projection.debye_pair import coefficients
+    from projection.debye_pair import coefficients, pack
     from .split_model import moving
 
     angles = jax.block_until_ready(geometry(ss))
@@ -25,15 +26,19 @@ def build(ss, decode, table, maps, device):
         linear=(base, (angles, maps), ()),
         paired=((*base, pair), (angles, maps), ()),
     )
+    if reciprocals:
+        blocked, pack_s = measured(jax.jit(pack), pair)
+        contexts = {name: ((*base, blocked), (angles, maps), ()) for name in RECIPROCALS}
+        setup += pack_s
     calls = {}
     for dual in (False, True):
-        for name in LABELS:
+        for name in contexts:
             calls[dual, name] = moving(
                 ss,
                 decode,
                 dual,
                 factored=name != "native",
-                radial="paired64" if name == "paired" else None,
+                radial=None if name in ("native", "linear") else name + "64",
             )
     return contexts, calls, dict(setup_s=setup, bytes=pair.nbytes)
 
@@ -41,7 +46,10 @@ def build(ss, decode, table, maps, device):
 def compare(folder, log, x, recorded, prepare, project, target, secant):
     """One setup then all six orderings with the same physical histories and sky angles."""
     contexts, calls, meta = project
-    info = log["tail_work"] = dict(start=time.time(), table=meta, cold={}, runs=[])
+    labels = tuple(contexts)
+    if labels not in (LABELS, RECIPROCALS):
+        raise ValueError("Require three matched full-angle projection algorithms")
+    info = log["tail_work"] = dict(start=time.time(), table=meta, labels=labels, cold={}, runs=[])
     scale = np.array(log["scales"][:6])
     for i, y in enumerate(x[:6]):
         h, t, bg, _, rows = prepare(y)
@@ -50,13 +58,13 @@ def compare(folder, log, x, recorded, prepare, project, target, secant):
             label = "dual" if dual else "value"
             args = (h, t, bg) if dual else (h[:1], t[:1], (bg[0], None, None))
             if i == 0:
-                for name in LABELS:
+                for name in labels:
                     r, cold = measured(calls[dual, name], *args, contexts[name])
                     info["cold"][label + "_" + name] = cold
                     del r
             runs = elapsed[label] = {}
             cache = {}
-            for name in order(i, LABELS):
+            for name in order(i, labels):
                 (c, jac), wall = measured(calls[dual, name], *args, contexts[name])
                 (parts, g), score = measured(target, rows, c, jac)
                 if (
@@ -74,7 +82,7 @@ def compare(folder, log, x, recorded, prepare, project, target, secant):
                 save(folder, f"tail_{label}_{name}_{i:03d}", **result)
                 runs[name] = dict(projection_s=wall, score_s=score)
             if dual:
-                jac_ref, g_ref = cache["native"]
+                jac_ref, g_ref = cache[labels[0]]
                 for name, (jac, g) in cache.items():
 
                     def relative(value, ref):
@@ -92,7 +100,7 @@ def compare(folder, log, x, recorded, prepare, project, target, secant):
         print(
             "FP64 optical projections",
             i + 1,
-            [[round(v[n]["projection_s"], 4) for n in LABELS] for v in elapsed.values()],
+            [[round(v[n]["projection_s"], 4) for n in labels] for v in elapsed.values()],
             flush=True,
         )
     info["end"] = time.time()
@@ -106,32 +114,38 @@ def summarize(folder, log):
     report = log["tail_work"]
     if len(report["runs"]) != 6 or report["end"] <= report["start"]:
         raise ValueError("Incomplete paired-Debye audit")
-    result = dict(cold=report["cold"], table=report["table"])
+    labels = tuple(report.get("labels", LABELS))
+    if labels not in (LABELS, RECIPROCALS):
+        raise ValueError("Invalid or missing radial comparison baseline")
+    first, second, _ = labels
+    result = dict(cold=report["cold"], table=report["table"], labels=labels)
     for label in ("value", "dual"):
         keys = ["rows", "c", "parts", "recorded"] + (["secant", "grad"] if label == "dual" else [])
         rows = {
             name: records(folder, [f"tail_{label}_{name}_{i:03d}" for i in range(6)], keys)
-            for name in LABELS
+            for name in labels
         }
         timings = {
             name: np.array([row[label][name]["projection_s"] for row in report["runs"]])
-            for name in LABELS
+            for name in labels
         }
         stats = result[label] = {}
         for name, t in timings.items():
             if np.any(t <= 0) or not np.all(np.isfinite(t)):
                 raise ArithmeticError("Invalid warm projection times")
-            vs_native = signals(rows["native"], rows[name], np.array(log["scales"]), log["names"])
+            comparison = signals(rows[first], rows[name], np.array(log["scales"]), log["names"])
             stats[name] = dict(
                 seconds=t.tolist(),
                 median_s=float(np.median(t)),
                 mean_s=float(t.mean()),
-                vs_native=vs_native,
-                speedup_vs_native=float(np.median(timings["native"] / t)),
-                speedup_vs_linear=float(np.median(timings["linear"] / t)),
+                **{
+                    f"vs_{first}": comparison,
+                    f"speedup_vs_{first}": float(np.median(timings[first] / t)),
+                    f"speedup_vs_{second}": float(np.median(timings[second] / t)),
+                },
                 lowe_changes=int(
                     np.count_nonzero(
-                        abs(rows[name]["parts"][:, 2] - rows["native"]["parts"][:, 2]) > 1.0e-9
+                        abs(rows[name]["parts"][:, 2] - rows[first]["parts"][:, 2]) > 1.0e-9
                     )
                 ),
             )

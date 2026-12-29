@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from .options import PAIRED
+
 KNOTS = 2*8192+1
 
 
@@ -20,7 +22,7 @@ def debye(ell, x, *, pi=np.pi):
 
 def initial_values(specs, precision):
     """Compute (u, u') for u=x*j_l(x) once. All node positions are exact."""
-    if precision in ("paired64", "packed64"):
+    if precision in PAIRED:
         from .debye_pair import coefficients, pack
 
         values = coefficients(specs)

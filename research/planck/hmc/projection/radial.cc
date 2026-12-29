@@ -8,6 +8,11 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
 #endif
                ffi::ResultBuffer<fp,5> transfers) {
     constexpr int cols = @COLS@;
+#ifdef PAIR_INVERSE
+    constexpr int distance_cols = cols + 1;
+#else
+    constexpr int distance_cols = cols;
+#endif
     const auto batch = fields.dimensions()[1];
     const auto nk = waves.dimensions()[0];
     const auto nt = fields.dimensions()[3];
@@ -18,7 +23,7 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
         fields.element_count() > INT32_MAX || transfers->element_count() > INT32_MAX ||
         table.element_count() > INT32_MAX ||
         fields.dimensions()[0] != cols || fields.dimensions()[2] != 4 ||
-        fields.dimensions()[4] != nk || distances.dimensions()[0] != cols ||
+        fields.dimensions()[4] != nk || distances.dimensions()[0] != distance_cols ||
         distances.dimensions()[1] != batch || distances.dimensions()[2] != nt ||
         specs.dimensions()[1] != 8 || table.dimensions()[0] != nl ||
         table.dimensions()[1] != 3 || transfers->dimensions()[0] != cols ||

@@ -21,6 +21,9 @@ fi
 if [[ ${12:-} == paired ]]; then
     extra+=(--paired-debye)
     budget=9000
+elif [[ ${12:-} == reciprocals ]]; then
+    extra+=(--radial-reciprocals)
+    budget=9000
 fi
 if [[ ${13:-} == sources ]]; then
     extra+=(--source-tiles 4 --host-workers 2)
