@@ -3,7 +3,19 @@
 import numpy as np
 
 
-def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_row, shared=None):
+def build(
+    n,
+    size,
+    lu_dtype,
+    write,
+    stage_solve,
+    stage_time,
+    a_rows,
+    c_rows,
+    d_row,
+    shared=None,
+    stage_fields=False,
+):
     """Read the original triangular arrays. Each stage solves one system per column.
 
     k_stages[s] is the increment, not its derivative with respect to time.
@@ -42,6 +54,16 @@ def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_r
             pass
 
     reuse = shared is not None
+    split = reuse and stage_fields and not hasattr(shared[0].system.rhs, "_abcmb_repeat")
+    if split:
+        from .stage_fields import WIDTH, bind as bind_fields, validate
+
+        validate(stage_time)
+        write_stage = bind_fields(shared[0], shared[1])
+        field_width = WIDTH
+    else:
+        field_width = 1
+        write_stage = write
 
     @cuda.jit(device=True)
     def one(
@@ -53,7 +75,11 @@ def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_r
         T = cuda.const.array_like(stage_time)
         if reuse:
             du = cuda.local.array(width, _precision.REAL_T)
-            prepare(du, y, t, p_local, pbuf, hseed, zero)
+            if split:
+                data = cuda.local.array(field_width, _precision.REAL_T)
+                delta = cuda.local.array(field_width, _precision.REAL_T)
+            else:
+                prepare(du, y, t, p_local, pbuf, hseed, zero)
         for s in range(8):
             if s == 0:
                 for j in range(size):
@@ -67,7 +93,11 @@ def build(n, size, lu_dtype, write, stage_solve, stage_time, a_rows, c_rows, d_r
             else:
                 for j in range(size):
                     u[j] += k_stages[s - 1, j]
-            write(u, t + T[s] * dt_use, p_local, work, pbuf, hseed, zero)
+            ts = t + T[s] * dt_use
+            if split:
+                write_stage(s, u, ts, p_local, work, pbuf, hseed, zero, data, delta, du)
+            else:
+                write(u, ts, p_local, work, pbuf, hseed, zero)
             for j in range(size):
                 w = work[j]
                 if D[s] != 0.0:

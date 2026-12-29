@@ -40,6 +40,9 @@ def dynamics_options(config):
 
 def order(i, labels):
     """Rotate the first launch, then reverse the second half of a six-batch comparison."""
+    if len(labels) == 6:
+        # With six batches each arm occupies each rank exactly once.
+        return tuple(labels[(j + i) % 6] for j in (0, 1, 5, 2, 4, 3))
     if len(labels) == 5:
         start = (i // 2) % 3
         row = labels[start:] + labels[:start]
@@ -94,6 +97,9 @@ def profile(
                     raise ValueError("Use the one-direction early system to profile the coupling")
                 choices["coupled"] = choices["rolled"]
                 choices["rolled"] = replace(choices["coupled"], nested_control=True)
+                if log["kernel"].get("stage_fields") == "repeated_time":
+                    choices["fields"] = choices["coupled"]
+                    choices["coupled"] = replace(choices["fields"], repeat_control=True)
                 if log["kernel"].get("saves") == "selection":
                     choices["full_saves"] = replace(choices["coupled"], full_saves_control=True)
         tag = section = "jacobians"

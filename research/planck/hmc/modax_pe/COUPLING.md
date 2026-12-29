@@ -1,6 +1,7 @@
 # Reuse the early matrix response across eight Rodas5P stages
 
 [Implementation](coupling.py) · [Physical replay](coupling-host.json) ·
+[Reuse at repeated stage times](STAGE-FIELDS.md) ·
 [Coefficient tests](test_coupling.py) · [Matrix and stage controls](AFFINE.md)
 
 ## Where eight nested derivatives arise

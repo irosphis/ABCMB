@@ -19,6 +19,10 @@ elif [[ ${1:-} == --rolled ]]; then
     kernel_flags+=(--rolled)
     shift
 fi
+if [[ ${1:-} == --stage-fields ]]; then
+    kernel_flags+=(--stage-fields)
+    shift
+fi
 if [[ ${1:-} == --selected-saves ]]; then
     kernel_flags+=(--selected-saves)
     shift

@@ -39,6 +39,9 @@ COUPLED = ROLLED.replace(
 ).replace("a_rows, c_rows, d_row", "a_rows, c_rows, d_row, shared")
 
 
+FIELDS = COUPLED.replace("d_row, shared", "d_row, shared, stage_fields=True")
+
+
 def source():
     return Path(find_spec("modax").origin).parent / "_generated.py"
 
@@ -52,6 +55,9 @@ def describe():
 
         code = transform(code.decode(), undo=True).encode()
         tag["saves"] = "selection"
+    if code.count((FIELDS + STEP).encode()) == 1:
+        code = code.replace((FIELDS + STEP).encode(), (COUPLED + STEP).encode())
+        tag["stage_fields"] = "repeated_time"
     if code.count((COUPLED + STEP).encode()) == 1:
         code = code.replace((COUPLED + STEP).encode(), (ROLLED + STEP).encode())
         tag["coupling"] = "early_channels"
@@ -72,7 +78,16 @@ def describe():
     return {"source_sha256": digest, "max_step": None}
 
 
-def build(destination, step, *, affine=False, rolled=False, coupled=False, selected_saves=False):
+def build(
+    destination,
+    step,
+    *,
+    affine=False,
+    rolled=False,
+    coupled=False,
+    selected_saves=False,
+    stage_fields=False,
+):
     current = source()
     body = current.read_text()
     if describe()["max_step"] is not None or body.count(LINE) != 1:
@@ -86,10 +101,13 @@ def build(destination, step, *, affine=False, rolled=False, coupled=False, selec
         if changed.count(JAC) != 1:
             raise ValueError("Missing modax sparse Jacobian builder")
         changed = changed.replace(JAC, DIRECT)
+    if stage_fields and not coupled:
+        raise ValueError("Stage fields require --coupled")
     if rolled or coupled:
         if changed.count(STEP) != 1:
             raise ValueError("Missing modax Rodas5P step")
-        changed = changed.replace(STEP, (COUPLED if coupled else ROLLED) + STEP)
+        loop = COUPLED if coupled else ROLLED
+        changed = changed.replace(STEP, (FIELDS if stage_fields else loop) + STEP)
     if selected_saves:
         from .selected_saves import transform
 
@@ -111,6 +129,11 @@ if __name__ == "__main__":
         help="Reuse early matrix derivatives in the shared stage loop",
     )
     p.add_argument(
+        "--stage-fields",
+        action="store_true",
+        help="Reuse the background and its tangent for equal Rodas5P stage times with --coupled",
+    )
+    p.add_argument(
         "--selected-saves",
         action="store_true",
         help="Project the continuous extension onto literal state selectors and their tangent columns",
@@ -123,4 +146,5 @@ if __name__ == "__main__":
         rolled=args.rolled,
         coupled=args.coupled,
         selected_saves=args.selected_saves,
+        stage_fields=args.stage_fields,
     )

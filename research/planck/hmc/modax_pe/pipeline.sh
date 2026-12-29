@@ -53,9 +53,10 @@ kernel_flags=()
 case "${18:-}" in
     affine) kernel_flags+=(--affine) ;;
     rolled) kernel_flags+=(--affine --rolled) ;;
+    fields) kernel_flags+=(--affine --coupled --stage-fields); budget=$((budget + 3900)) ;;
     coupled) kernel_flags+=(--affine --coupled); budget=$((budget + 3600)) ;;
     ""|off) ;;
-    *) echo "Expected affine, rolled, coupled or off"; exit 2 ;;
+    *) echo "Expected affine, rolled, coupled, fields or off"; exit 2 ;;
 esac
 case "${20:-}" in
     selected) kernel_flags+=(--selected-saves); budget=$((budget + 900)) ;;

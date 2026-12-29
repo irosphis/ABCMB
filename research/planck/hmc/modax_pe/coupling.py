@@ -101,11 +101,29 @@ def nested_callback(rhs):
     return control
 
 
+@lru_cache(None)
+def repeated_control(rhs):
+    """Give the unshared stage-field writer a distinct callback and cache key."""
+    if not any(rhs is layout("early", True, s).rhs for s in (True, False)):
+        raise ValueError("Unexpected early callback")
+    name = "repeat_" + rhs.__name__
+    source = inspect.getsource(rhs).replace("def " + rhs.__name__ + "(", "def " + name + "(", 1)
+    control = compile_callback(name, source, math=math)
+    control._abcmb_interval = rhs._abcmb_interval
+    control._abcmb_repeat = rhs
+    return control
+
+
+def _base(plan):
+    rhs = plan.system.rhs
+    return getattr(rhs, "_abcmb_repeat", rhs)
+
+
 def eligible(plan):
     """This reduced representation is for one physical direction on the fixed k grid."""
     if plan.ns != 1 or plan.n != 100 or plan.n_dp != 11 or plan.m != 8 or plan.n2:
         return False
-    return any(plan.system.rhs is layout("early", True, split).rhs for split in (False, True))
+    return any(_base(plan) is layout("early", True, split).rhs for split in (False, True))
 
 
 def bind(plan, seed, solve_local, lu_dtype):
@@ -118,7 +136,7 @@ def bind(plan, seed, solve_local, lu_dtype):
 
     if not eligible(plan):
         raise ValueError("Expected one tangent of the compact early interval")
-    split = plan.system.rhs is layout("early", True, True).rhs
+    split = _base(plan) is layout("early", True, True).rhs
     coeff, action = operators(split)
     n, width = plan.n, plan.p_local
     derivative = make_tangent(_wrap(plan, coeff, CHANNELS), CHANNELS, n, width)

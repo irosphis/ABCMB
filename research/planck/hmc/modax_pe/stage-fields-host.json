@@ -1,0 +1,171 @@
+{
+  "device": "CPU",
+  "precision": "float64",
+  "options": {
+    "rate": 512,
+    "aligned": true,
+    "compact": true,
+    "drop_frozen": true,
+    "scan_phases": true,
+    "split_quotients": false,
+    "max_directions_per_thread": 1,
+    "stage_loop": true,
+    "fused": false,
+    "lu": "fp64",
+    "tighten": 1.0,
+    "max_steps": 2048,
+    "move_boundaries": true,
+    "move_saves": true,
+    "wave_tiles": 1,
+    "save_windows": [],
+    "early_system": true,
+    "sensitivity_budget": 0,
+    "quiet_prefix": [],
+    "time_axis": "log",
+    "normalize_growth": false,
+    "colour_control": false,
+    "nested_control": false,
+    "full_saves_control": false
+  },
+  "inputs_sha256": {
+    "table": "a8b2500bce1bb49b2b6de31820f51d1d2a92d6569f59de6dedee311a4ed0c1e7",
+    "start": "502f983daedcc52af9871127ea6c92b00a6a42fb34758464b12acd8cf56e66a7",
+    "cut": "53561dcb02f3f8e86c6c52dbc8b6bf82640ee8a5f7d2a3bdc79b86957cbfb101",
+    "initial": "dcee1f2f2260dbef72a76701562f0d77cf9864bcac538f85c4313ba2677a029a",
+    "saves": "28f9a4b829664952f2cc7e3fd35de2c1928c38f4c758e3738ad6f06787d3bb06",
+    "k": "f0d7e17538b9bd0bc46aa6201e8781dca96df07c88f487ce5935396bd950d005"
+  },
+  "history_shape": [
+    5,
+    2,
+    200,
+    500,
+    25
+  ],
+  "same_status": true,
+  "same_work": true,
+  "work": {
+    "ceiling": 0.03,
+    "attempted": [
+      103895,
+      1092,
+      62128,
+      40878
+    ],
+    "accepted": [
+      103042,
+      1092,
+      59788,
+      36766
+    ],
+    "mandatory": [
+      101160,
+      844,
+      35653,
+      25053
+    ],
+    "mandatory_total": 162710,
+    "minimum_to_attempts": 0.7822859423153664
+  },
+  "primal_bitwise": true,
+  "columns": [
+    {
+      "column": 0,
+      "absolute_max": 0.0,
+      "relative_l2": 0.0,
+      "scaled_inf_with_unit_floor": 0.0
+    },
+    {
+      "column": 1,
+      "absolute_max": 3.015156835317612e-08,
+      "relative_l2": 1.2028758130013119e-14,
+      "scaled_inf_with_unit_floor": 7.489255694358047e-11
+    },
+    {
+      "column": 2,
+      "absolute_max": 1.8742866814136505e-08,
+      "relative_l2": 7.552239273059407e-15,
+      "scaled_inf_with_unit_floor": 1.4840819033158768e-11
+    },
+    {
+      "column": 3,
+      "absolute_max": 6.548361852765083e-11,
+      "relative_l2": 6.311401397268339e-16,
+      "scaled_inf_with_unit_floor": 8.758379742949582e-13
+    },
+    {
+      "column": 4,
+      "absolute_max": 1.27675647831893e-13,
+      "relative_l2": 3.617547669909596e-16,
+      "scaled_inf_with_unit_floor": 9.624217546704075e-14
+    }
+  ],
+  "kernels": {
+    "before": {
+      "source_sha256": "f5c03a4ce2d097b3a07600ee459e687e605028c78d713d55a01ac4b12fa852ec",
+      "max_step": 0.03,
+      "saves": "selection",
+      "coupling": "early_channels",
+      "stages": "rolled",
+      "jacobian": "abcmb_affine"
+    },
+    "after": {
+      "source_sha256": "8ad957b942c402e008575c1f9b5fb5c708ab73836b45177a48b87ad469915e1f",
+      "max_step": 0.03,
+      "saves": "selection",
+      "stage_fields": "repeated_time",
+      "coupling": "early_channels",
+      "stages": "rolled",
+      "jacobian": "abcmb_affine"
+    }
+  },
+  "offline_sm75": {
+    "before": {
+      "mode": "coupled",
+      "threads": 32,
+      "kernel": {
+        "source_sha256": "f5c03a4ce2d097b3a07600ee459e687e605028c78d713d55a01ac4b12fa852ec",
+        "max_step": 0.03,
+        "saves": "selection",
+        "coupling": "early_channels",
+        "stages": "rolled",
+        "jacobian": "abcmb_affine"
+      },
+      "elapsed_s": 47.04009947300074,
+      "instructions": 19552,
+      "local_access": 7181,
+      "loads": 4000,
+      "stores": 3181,
+      "ffma": 3852,
+      "f32_mul": 3004,
+      "registers": 255,
+      "stack_bytes": 15744,
+      "cubin_bytes": 376232,
+      "cubin_sha256": "f3e6dc8c24efd752fc8d69857462828e85eec0b5b0b58fc07515cd8b9f4bea9d"
+    },
+    "after": {
+      "mode": "coupled",
+      "threads": 32,
+      "kernel": {
+        "source_sha256": "8ad957b942c402e008575c1f9b5fb5c708ab73836b45177a48b87ad469915e1f",
+        "max_step": 0.03,
+        "saves": "selection",
+        "stage_fields": "repeated_time",
+        "coupling": "early_channels",
+        "stages": "rolled",
+        "jacobian": "abcmb_affine"
+      },
+      "elapsed_s": 63.235949296999024,
+      "instructions": 19184,
+      "local_access": 6823,
+      "loads": 3797,
+      "stores": 3026,
+      "ffma": 3834,
+      "f32_mul": 2981,
+      "registers": 255,
+      "stack_bytes": 15872,
+      "cubin_bytes": 367528,
+      "cubin_sha256": "cf1b8b2f627a76bf23491b19c13280470340963614e1b6b82b742e10ecd63016"
+    }
+  }
+}

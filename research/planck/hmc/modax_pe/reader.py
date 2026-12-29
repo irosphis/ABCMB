@@ -48,6 +48,7 @@ def _specialization(
     colour_control=False,
     nested_control=False,
     full_saves_control=False,
+    repeat_control=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -94,6 +95,10 @@ def _specialization(
         from .coupling import nested_callback
 
         callback = nested_callback(callback)
+    if repeat_control and phase == "early":
+        from .coupling import repeated_control
+
+        callback = repeated_control(callback)
     if full_saves_control:
         hook = selector(f"full_{hook.__name__}", columns)
         del hook._abcmb_selection
@@ -155,6 +160,7 @@ def gpu_resources(config, directions, count, phase=None):
         config.colour_control,
         config.nested_control,
         config.full_saves_control,
+        config.repeat_control,
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -229,6 +235,7 @@ def segment(
     colour_control=False,
     nested_control=False,
     full_saves_control=False,
+    repeat_control=False,
     split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -253,6 +260,7 @@ def segment(
         colour_control,
         nested_control,
         full_saves_control,
+        repeat_control,
     )
     if phase is not None:
         sub = layout(phase, compact)

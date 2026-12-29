@@ -96,12 +96,17 @@ def regime_summary(trace, *, dynamics=False, affine=False):
                 if not loop["early_system"] or not loop["nested_control"]:
                     raise ValueError("Missing the nested response control")
                 loop["nested_control"] = False
-                if trace["settings"]["coupled"] != loop:
+                if "fields" in trace["settings"]:
+                    keys += ("fields",)
+                    if loop.get("repeat_control", True) or trace["settings"]["fields"] != loop:
+                        raise ValueError("Expected matching stage fields")
+                coupled = {**loop, "repeat_control": True} if "fields" in keys else loop
+                if trace["settings"]["coupled"] != coupled:
                     raise ValueError("Expected matching stage loops")
                 if "full_saves" in trace["settings"]:
                     keys += ("full_saves",)
                     if loop.get("full_saves_control", True) or trace["settings"]["full_saves"] != {
-                        **loop,
+                        **coupled,
                         "full_saves_control": True,
                     }:
                         raise ValueError("Expected one dense-output control")
@@ -132,7 +137,7 @@ def regime_summary(trace, *, dynamics=False, affine=False):
             raise ArithmeticError("Adaptive counts do not match the recorded work")
         other = "early" if dynamics or key == "budget" else "union"
         if affine:
-            other = "coupled" if key == "full_saves" else "coloured"
+            other = "coupled" if key in ("full_saves", "fields") else "coloured"
         ratio = np.asarray([r[other]["s"] for r in runs]) / t
         output["arms"][key] = dict(
             cold_s=trace["warmup"][key]["evolution_s"],

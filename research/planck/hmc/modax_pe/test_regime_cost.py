@@ -28,6 +28,7 @@ def test_balanced_schedule():
         (False, True, True),
         (False, True, "coupled"),
         (False, True, "selected"),
+        (False, True, "fields"),
     ],
 )
 def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
@@ -37,15 +38,18 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
     opts = evolution.Options(drop_frozen=True, compact=True, max_directions_per_thread=1)
     from dataclasses import replace
 
-    if rolled in ("coupled", "selected"):
+    if rolled in ("coupled", "selected", "fields"):
         opts = replace(opts, early_system=True)
     if affine:
         choices = dict(coloured=replace(opts, colour_control=True), direct=opts)
         if rolled:
             choices["rolled"] = replace(opts, stage_loop=True, fused=False)
-            if rolled in ("coupled", "selected"):
+            if rolled in ("coupled", "selected", "fields"):
                 choices["coupled"] = choices["rolled"]
-                if rolled == "selected":
+                if rolled == "fields":
+                    choices["fields"] = choices["coupled"]
+                    choices["coupled"] = replace(choices["fields"], repeat_control=True)
+                if rolled in ("selected", "fields"):
                     choices["full_saves"] = replace(choices["coupled"], full_saves_control=True)
                 choices["rolled"] = replace(choices["rolled"], nested_control=True)
     elif dynamics:
@@ -61,7 +65,7 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
     if not affine:
         assert choices["early"].early_system
     calls = []
-    t = (3.0, 2.0, 2.5, 1.5, 1.875)
+    t = (3.0, 2.0, 2.5, 1.5, 1.875, 1.875)
 
     def solve(k, batch, config):
         i = list(choices.values()).index(config)
@@ -87,10 +91,12 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
         return mock(index), dict(evolution_s=t[index], peak_bytes=2**20)
 
     log = dict(scales=[1.0] * 27, kernel={"stages": "rolled"} if rolled else {})
-    if rolled in ("coupled", "selected"):
+    if rolled in ("coupled", "selected", "fields"):
         log["kernel"]["coupling"] = "early_channels"
-    if rolled == "selected":
+    if rolled in ("selected", "fields"):
         log["kernel"]["saves"] = "selection"
+    if rolled == "fields":
+        log["kernel"]["stage_fields"] = "repeated_time"
     regime_cost.profile(
         tmp_path,
         log,
@@ -117,10 +123,12 @@ def test_profile(monkeypatch, tmp_path, dynamics, affine, rolled):
         assert result["direct"]["paired_median_speedup"] == 1.5
         if rolled:
             assert result["rolled"]["paired_median_speedup"] == 1.2
-            if rolled in ("coupled", "selected"):
+            if rolled in ("coupled", "selected", "fields"):
                 assert result["coupled"]["paired_median_speedup"] == 2.0
-                if rolled == "selected":
+                if rolled in ("selected", "fields"):
                     assert result["full_saves"]["paired_median_speedup"] == 0.8
+                if rolled == "fields":
+                    assert result["fields"]["paired_median_speedup"] == 0.8
                 permutations = [regime_cost.order(i, tuple(choices)) for i in range(6)]
                 for a in choices:
                     for b in choices:
