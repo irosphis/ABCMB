@@ -154,6 +154,7 @@ def analyze(base, out, controls):
             proposal_precision=s["proposal_precision"],
             endpoint=s["endpoint"],
             force_cell_order=s.get("force_cell_order", 0),
+            saha_panels=s.get("saha_panels", False),
             adjoint_sky=s.get("adjoint_sky", False),
             chain_groups=s.get("chain_groups", 1),
             group_size=s.get("group_size", s["chains"]),

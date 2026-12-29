@@ -72,13 +72,19 @@ def build(solver, example, args, log, *, projection_force=None, ahead=None):
     projected = None
     pe, ss = solver.model.PE, solver.model.SS
     # Keep the acceptance path on the original background integrators.
-    # Cell quadrature is enabled only in the derivative branch of stages().
+    # Only the physical proposal can change the chemistry schedule.
+    model = solver.model
+    if args.saha_panels:
+        from .saha import activate
+
+        model = activate(model)
     _, (native, _, _) = stages(
-        solver.model,
-        map_recombination=True,
-        late_tau=args.late_tau,
-        integral_order=args.force_cells,
+        model, map_recombination=True, late_tau=args.late_tau, integral_order=args.force_cells
     )
+    endpoint_background = (
+        stages(solver.model, map_recombination=True)[1][0] if args.saha_panels else native
+    )
+    log["saha_panels"] = args.saha_panels
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)
     groups = args.chain_groups
@@ -89,7 +95,7 @@ def build(solver, example, args, log, *, projection_force=None, ahead=None):
     if ahead is not None:
         log["host_counters"] = ahead.counters
     value_host, log["value_host"] = paired_background(
-        native, example, dual=False, workers=args.host_workers, ahead=ahead
+        endpoint_background, example, dual=False, workers=args.host_workers, ahead=ahead
     )
     force_host, log["force_host"] = paired_background(
         native, example, workers=args.host_workers, ahead=ahead

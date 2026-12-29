@@ -142,6 +142,10 @@ optical depth. Acceptance retains the original background integrators.
 Each kick and each endpoint evaluation still needs its own fresh
 background at its own physical parameters.
 
+An optional [CPU schedule](SAHA.md) evaluates independent post-Saha
+corrections in small panels within the proposal. The acceptance
+branch retains the original HyRex loops.
+
 The force can use the original moving-grid mixed optics, the [factored
 source and lens operators](../projection/CHANNELS.md), or the
 [shared, partitioned radial projection](SKY.md). The latter changes

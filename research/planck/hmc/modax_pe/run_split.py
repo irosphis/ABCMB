@@ -363,6 +363,11 @@ if __name__ == "__main__":
         help="Delay the fourth thermal derivative until reionization",
     )
     p.add_argument(
+        "--saha-panels",
+        action="store_true",
+        help="Batch independent post-Saha corrections on the CPU during the force only",
+    )
+    p.add_argument(
         "--force-cells",
         type=int,
         choices=(0, 2, 4, 8, 16),
