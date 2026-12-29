@@ -296,3 +296,40 @@ def test_same_executable_reverse_includes_rejected_and_internal_states(steps, tm
         assert result[name] < 1.0e-10
     with np.load(tmp_path / "reverse.npz", allow_pickle=False) as f:
         np.testing.assert_array_equal(f["p0"], -log["p1"])
+
+
+@pytest.mark.parametrize("secant", [False, True])
+def test_column_force_matches_modax_in_an_entire_scan(secant):
+    from .direct_hmc import column_force
+
+    pytest.importorskip("modax")
+    z, root, matrix = fixture()
+    base, score, decode = model(z)
+
+    def joint(rows, m, offset):
+        c, jac = base(rows, m)
+        return (c + offset)[:, None], jac[:, :, None]
+
+    def likelihood(rows, sky):
+        return score(rows, sky[:, 0])
+
+    class Secant:
+        def kick(self, rows, c):
+            return jnp.zeros_like(rows).at[:, 6].set(0.09 * c[:, 0, 1]), -0.2 * c
+
+    lowe = Secant() if secant else None
+    functions = [
+        builder(joint, likelihood, decode, lowe=lowe) for builder in (value_force, column_force)
+    ]
+    pair = []
+    for f in functions:
+        context = (root, matrix, jnp.array([0.32, -0.17]))
+        start = jax.jit(f)(z, *context)
+        value, gradient, parts = start[:3]
+        state = (jax.random.PRNGKey(323), z, value, gradient, parts)
+        end, log = jax.jit(block(f, steps=3, count=5))(state, 0.17, *context)
+        pair.append((start, end, log))
+    for a, b in zip(*map(jax.tree.leaves, pair), strict=True):
+        np.testing.assert_allclose(a, b, rtol=2e-13, atol=2e-13)
+    with pytest.raises(ValueError, match="six independent"):
+        column_force(base, score, decode)(z, root, matrix)

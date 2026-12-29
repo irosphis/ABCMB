@@ -12,7 +12,7 @@ import numpy as np
 from dynamics import amplitude_coordinates, coordinates
 from score import make_force, pullback
 
-from .direct_hmc import block, value_force
+from .direct_hmc import block, column_force, value_force
 from .measure import begin, digest, measured, save, snapshot, timed
 from .pilot_metric import limit_curvature, pilot
 from .roundtrip import audit, instrument
@@ -46,7 +46,11 @@ def sample(
     def physical(q):
         return decode(q + shift)
 
-    fn = value_force(joint, score, physical, independent=True, lowe=lowe)
+    fn = (
+        column_force(joint, score, physical, lowe=lowe)
+        if args.column_pullback
+        else value_force(joint, score, physical, independent=True, lowe=lowe)
+    )
     z = jnp.zeros_like(shift)
     context = (root, *sky_args)
     first, report["force_build"] = compile_call(fn, (z, *context))
@@ -204,6 +208,7 @@ def run(args):
         chains=args.chains,
         dt=args.dt,
         independent_rows=True,
+        column_pullback=args.column_pullback,
         clock="ABCMB",
         completed=0,
         series=[],
@@ -288,6 +293,11 @@ if __name__ == "__main__":
     p.add_argument("--atomic-rates", action="store_true")
     p.add_argument("--early-system", action="store_true", help="Use the reduced early hierarchy")
     p.add_argument("--angular-response", action="store_true")
+    p.add_argument(
+        "--column-pullback",
+        action="store_true",
+        help="Contract six spectral columns explicitly before pulling back the coordinates",
+    )
     p.add_argument(
         "--endpoint-sky",
         choices=("native", "linear", "paired"),

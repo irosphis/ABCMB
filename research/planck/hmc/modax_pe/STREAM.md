@@ -3,6 +3,18 @@
 [Physical batches](BATCHES.md) · [Hamiltonian map](DIRECT.md) ·
 [Proposal and reverse check](INTERIOR.md) · [Host measurements](stream-host.json)
 
+The optional `--column-pullback` path forms
+$g_x = \partial_x \log p + J_C^T \partial_C \log p$
+directly from the six physical columns per chain. Only the coordinate
+transform and its log Jacobian go through a VJP. The default
+`modax.by_forward_mode` wrapper stays available. Both paths have the
+same exact lowE value in the acceptance test, with an optional one-bin
+secant in the force. The tests compare complete scan states and proposals
+with and without the secant, including log determinants and a non-diagonal
+metric. The disk replay also covers both paths. This change addresses
+temporary storage in the differentiated graph. It leaves the number of
+physical integrations unchanged.
+
 This experiment combines wave parallelism across independent cosmologies
 with fresh physical derivatives at every drift. The [driver](run_stream.py)
 uses 27 sampled coordinates. It evaluates lensed spectra for Plik TTTEEE,

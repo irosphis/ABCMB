@@ -90,6 +90,7 @@ def analyze(base, out, controls):
         source=source,
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
+        column_pullback=s.get("column_pullback", False),
         chains=s["chains"],
         rounds=s["completed"],
         seed=s["seed"],

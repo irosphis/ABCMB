@@ -52,6 +52,31 @@ def value_force(joint, score, decode, *, independent=True, lowe=None):
     return evaluate
 
 
+def column_force(joint, score, decode, *, lowe=None):
+    """Contract independent spectral columns before differentiating the coordinates.
+
+    No linearization or transpose crosses the Boltzmann solver. Each drift
+    computes the physical sky and its six tangents in the same integration.
+    """
+    from score import make_force, pullback
+    from .split_hmc import physical_pullback
+
+    proposal = make_force(score, lowe)
+
+    def evaluate(z, root, *context):
+        rows, ld, backward = physical_pullback(z, root, decode)
+        c, columns = joint(rows[:, :6], *context)
+        if c.ndim != 3 or len(c) != len(rows) or columns.shape != (6, *c.shape):
+            raise ValueError("Expected six independent spectral columns for each physical row")
+        parts, gx, gc = proposal(rows, c)
+        if parts.shape != (len(rows), 4):
+            raise ValueError("Expected Plik, Commander, raw SimAll and the prior")
+        g = backward(pullback(gx, gc, columns))
+        return parts.sum(-1) + ld, g, parts, ld, rows, c
+
+    return evaluate
+
+
 def verlet(evaluate):
     """Use the BlackJAX integrator with per-drift diagnostics in the auxiliary slot."""
     kick = integrators.euclidean_momentum_update_fn(lambda p: 0.5 * jnp.sum(p * p))

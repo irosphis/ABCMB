@@ -128,7 +128,8 @@ def test_limit_curvature_only_shrinks_stiff_directions():
         limit_curvature(q, root, sky, cols, decode, score, eps=0)
 
 
-def test_direct_disk_replay_with_thinned_sky_only(tmp_path):
+@pytest.mark.parametrize("column_pullback", [False, True])
+def test_direct_disk_replay_with_thinned_sky_only(tmp_path, column_pullback):
     """The fixture exercises the HMC and storage code with a small analytic sky."""
     import json
     from pathlib import Path
@@ -163,6 +164,7 @@ def test_direct_disk_replay_with_thinned_sky_only(tmp_path):
         data=tmp_path,
         positions=positions,
         resume_from=None,
+        column_pullback=column_pullback,
     )
     info = dict(
         names=FIXTURE["names"],
