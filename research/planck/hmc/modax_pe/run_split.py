@@ -16,7 +16,7 @@ from .measure import begin, digest, measured, save, snapshot, timed
 from .paired import positions
 from .pilot_metric import limit_curvature, pilot
 from .run_stream import advance
-from .split_hmc import split
+from .split_hmc import contracted, physical_pullback, split
 
 
 def launch(
@@ -33,6 +33,8 @@ def launch(
     root,
     origin,
     compile_call,
+    *,
+    reference_force=None,
 ):
     """Keep the two sets of projection arguments dynamic and reuse them over a full scan."""
 
@@ -44,7 +46,11 @@ def launch(
         c = value(x[:, :6], table)
         return score(x, c), ld, x, c
 
-    proposal = value_force(joint, score, physical, independent=True, lowe=lowe)
+    proposal = (
+        value_force(joint, score, physical, independent=True, lowe=lowe)
+        if reference_force is None
+        else contracted(joint, physical)
+    )
     root = jnp.asarray(root)
     z = jnp.zeros_like(shift)
     force_inputs, value_inputs = (z, root, arrays[0]), (z, root, arrays[1])
@@ -65,6 +71,14 @@ def launch(
         raise ArithmeticError("Invalid physical force")
     np.testing.assert_allclose(trial[4], x, rtol=0, atol=1e-12)
     np.testing.assert_allclose(trial[3], ld, rtol=0, atol=1e-12)
+    if reference_force is not None:
+        expected = physical_pullback(z, root, physical)[2](reference_force)
+        relative = jnp.linalg.norm(trial[1] - expected, axis=1) / jnp.maximum(
+            jnp.linalg.norm(expected, axis=1), 1.0e-30
+        )
+        if not bool(jnp.isfinite(relative).all()):
+            raise ArithmeticError("Nonfinite optical force comparison")
+        report["initial_force_vs_columns"] = np.asarray(relative).tolist()
     report["initial_score_delta"] = np.asarray(trial[2] - parts).tolist()
     report["initial_whitened_force_rms"] = float(jnp.mean(trial[1] ** 2) ** 0.5)
     print(
@@ -145,7 +159,14 @@ def run(args):
         lambda x: Endpoint(x, 512, evolution, atomic_rates=True), rows[:2, :6]
     )
     begin_host = time.perf_counter()
-    joint, value, arrays = build(solver, rows[:, :6], args, r)
+    proposal_force = make_force(score, lowe)
+    joint, value, arrays = build(
+        solver,
+        rows[:, :6],
+        args,
+        r,
+        projection_force=proposal_force if args.adjoint_sky else None,
+    )
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
         background_bytes_per_round=r["force_host"]["bytes"] * args.steps + r["value_host"]["bytes"],
@@ -153,7 +174,7 @@ def run(args):
     snapshot(out, r)
     print("Split setup", r["model_s"], r["host_setup_s"], flush=True)
     (c, jac), r["initial_joint"] = timed(jax.jit(joint), (rows[:, :6], arrays[0]), 0)
-    terms, gx, gc = make_force(score, lowe)(rows, c)
+    terms, gx, gc = proposal_force(rows, c)
     grad = pullback(gx, gc, jac)
     for i in range(0, len(rows), 4):
         sl = slice(i, i + 4)
@@ -201,6 +222,7 @@ def run(args):
         root,
         origin,
         compile_call,
+        reference_force=grad if args.adjoint_sky else None,
     )
 
 
@@ -212,6 +234,11 @@ if __name__ == "__main__":
     p.add_argument("--chains", type=int, choices=(2, 4, 8), default=8)
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument("--projection", choices=("moving", "linear", "shared"), default="linear")
+    p.add_argument(
+        "--adjoint-sky",
+        action="store_true",
+        help="Propagate one optical cotangent per chain during physical kicks",
+    )
     p.add_argument(
         "--endpoint-sky",
         choices=("native", "linear", "paired"),
@@ -285,6 +312,8 @@ if __name__ == "__main__":
         p.error("The state budget must be zero or at least two")
     if args.chains % args.width or (args.groups and args.wave_tiles != 1):
         p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
+    if args.adjoint_sky and args.projection != "shared":
+        p.error("The optical adjoint requires the shared projection")
     if args.radial_families == 2 and args.projection != "shared":
         p.error("Two radial families require the shared projection")
     if args.emit_sources and args.projection == "moving":

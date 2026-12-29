@@ -90,6 +90,33 @@ ignored by this integrator. The full physical endpoint remains in the
 carry. The implementation uses the same BlackJAX momentum refresh,
 static binomial selection and nested JAX scan as the other direct runs.
 
+## A scalar optical force inside the orbit
+
+With `--projection shared --adjoint-sky`, the metric construction
+still records all six spectral columns at each initial position.
+Each subsequent physical kick uses [one optical cotangent](../projection/ADJOINT.md)
+and four forward evolution directions. The lowE secant, if selected,
+enters that same contraction. Write the physical-coordinate map as
+$x=h(z)$, including whitening. The kick needs
+
+$$
+  g_z=Dh(z)^T g_x+\nabla_z\log|\det Dh(z)|.
+$$
+
+The implementation pulls back the physical force and a unit cotangent
+on the log Jacobian through the coordinate map only. It never applies
+reverse mode to the adaptive ODE. The host callback receives only the
+six cosmological inputs. Foregrounds and calibration enter the
+cotangent at the actual full position. The optional route records the
+whitened discrepancy against the pilot columns for every chain.
+
+A CPU regression of the eight-chain block writer with a step in the
+test density produced 150 acceptances in 192 trials on both routes,
+with identical decisions. The largest relative discrepancy in the
+initial whitened force was $3.10\times10^{-14}$. This exercises the
+coordinates, split, orbit and acceptance machinery on an analytic
+target. It is separate from the physical throughput measurement.
+
 ## Where the two implementations meet
 
 modax 0.9.0 selects one floating-point policy per process, including

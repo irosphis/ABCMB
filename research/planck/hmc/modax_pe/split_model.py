@@ -57,7 +57,7 @@ def endpoint_sky(solver, decode, variant):
     return sky, (table, angular, ()), Projection(radial=radial)
 
 
-def build(solver, example, args, log):
+def build(solver, example, args, log, *, projection_force=None):
     """One compiled scan may use modax FP32 and the independent FP64 warp kernel.
 
     modax precision is process-wide. The warp implementation does not share
@@ -77,6 +77,9 @@ def build(solver, example, args, log):
 
     if solver.projection != Projection() or solver.evolution.pcr_precision != "fp64":
         raise ValueError("Require the full FP64 acceptance calculation")
+    if projection_force is not None and args.projection != "shared":
+        raise ValueError("The optical adjoint requires the shared projection")
+    projected = None
     pe, ss = solver.model.PE, solver.model.SS
     # Keep the acceptance path on the original background integrators.
     # Cell quadrature is enabled only in the derivative branch of stages().
@@ -137,6 +140,11 @@ def build(solver, example, args, log):
         ref_arrays = cache, (angle, lens_map.build(ss)), small
         fixed = shared_sky.projector(ss, tiles, schedule, native=low)
         optics = pipeline.projection(decode, fixed, args.width)
+        if projection_force is not None:
+            from projection import adjoint_sky
+
+            one_bar = adjoint_sky.build(ss, tiles, schedule, low, projection_force)
+            projected = pipeline.projection(decode, one_bar, args.width)
         log.update(schedule=asdict(schedule), blocks_radial=tiles, radial_width=args.width)
     else:
         linear = args.projection == "linear"
@@ -148,14 +156,31 @@ def build(solver, example, args, log):
             (),
         )
 
-    def joint(y, arrays):
-        physical, background = prep(force_host(y))
+    def joint(y, arrays, *, contract=False):
+        # The pilot needs spectral columns for the metric. The orbit only
+        # needs their contraction with one score cotangent per cosmology.
+        if (contract and (projected is None or y.shape[-1] != 27)) or (
+            not contract and y.shape[-1] != 6
+        ):
+            raise ValueError("Supply six physical inputs for a pilot or 27 for a projected force")
+        physical, background = prep(force_host(y[:, :6]))
         context = background[:2] if args.emit_sources else ()
         h, stats, _ = integrate(*physical, *context)
+        if contract:
+            c, terms, grad = projected(h, physical[-1], background, arrays, y)
+            valid = jnp.all((stats[..., 0] == 0) & (stats[..., 3] == solver.samples), axis=-1)
+            for item in (c, terms, grad):
+                valid &= jnp.all(jnp.isfinite(item).reshape(len(y), -1), axis=1)
+            return (
+                jnp.where(valid[:, None, None], c, jnp.nan),
+                jnp.where(valid[:, None], terms, jnp.nan),
+                jnp.where(valid[:, None], grad, jnp.nan),
+            )
         return checked(h, stats, optics, (physical[-1], background, arrays), solver.samples)
 
     log.update(
         force_options=asdict(opts),
+        adjoint_sky=projected is not None,
         delayed_tau=args.late_tau,
         force_cell_order=args.force_cells,
         host_workers=args.host_workers,

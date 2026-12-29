@@ -11,6 +11,35 @@ import jax.numpy as jnp
 from blackjax.mcmc.integrators import IntegratorState
 
 
+def physical_pullback(position, root, decode):
+    """Transform a physical score and the log-Jacobian response into the fixed metric."""
+
+    def transform(z):
+        return decode(z @ root.T)[:2]
+
+    (rows, logdet), backward = jax.vjp(transform, position)
+
+    def map_force(gradient):
+        if gradient.shape != rows.shape or logdet.shape != (len(rows),):
+            raise ValueError("Expected one physical gradient and log Jacobian per chain")
+        return backward((gradient, jnp.ones_like(logdet)))[0]
+
+    return rows, logdet, map_force
+
+
+def contracted(joint, decode):
+    """Use a single optical cotangent after the forward ODE sensitivities."""
+
+    def kick(position, root, arrays):
+        rows, logdet, map_force = physical_pullback(position, root, decode)
+        spectra, parts, gradient = joint(rows, arrays, contract=True)
+        if parts.shape != (len(rows), 4):
+            raise ValueError("Expected Plik, Commander, SimAll and the prior")
+        return parts.sum(-1) + logdet, map_force(gradient), parts, logdet, rows, spectra
+
+    return kick
+
+
 def rotate(z, p, center, angle):
     """The exact flow of unit-frequency independent oscillators."""
     c, s = jnp.cos(angle), jnp.sin(angle)

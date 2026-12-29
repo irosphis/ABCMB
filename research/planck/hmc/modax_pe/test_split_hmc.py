@@ -83,3 +83,43 @@ def test_full_resimulation_of_raw_orbits():
     assert 0 < trace["accepted"].sum() < trace["accepted"].size
     report = compare(state, trace, back)
     assert report["max_log_ratio"] < 1.0e-12
+
+
+def test_contracted_force_in_nontrivial_coordinates():
+    """Pull back every coordinate and the log determinant exactly once."""
+    from .split_hmc import contracted
+
+    def decode(q):
+        x = jnp.exp(q)
+        return x, q.sum(axis=1), None, None
+
+    def score(x, t):
+        a, b, c = x.T
+        smooth = -a * b + t * jnp.log(c)
+        # The isolated step has no role in the force.
+        return jnp.stack([smooth, -(c**2), -jnp.floor(a), -b * b], axis=-1)
+
+    def projected(x, t, *, contract):
+        assert contract
+
+        def smooth(u):
+            v = score(u, t)
+            return (v[:, 0] + v[:, 1] + v[:, 3]).sum()
+
+        return x[:, None, :], score(x, t), jax.grad(smooth)(x)
+
+    with jax.enable_x64():
+        z = jnp.array([[0.4, -0.3, 0.1], [-0.1, 0.2, -0.1]])
+        root = jnp.array([[0.4, 0.1, -0.1], [0.3, 0.6, 0.2], [0.0, 0.3, 0.2]])
+        kick = jax.jit(contracted(projected, decode))
+        value, g, parts, ld, x, c = kick(z, root, 0.5)
+
+        def expected(v):
+            rows, jac = decode(v @ root.T)[:2]
+            return (score(rows, 0.5).sum(axis=1) + jac).sum()
+
+        np.testing.assert_allclose(g, jax.grad(expected)(z), rtol=1.0e-13, atol=1.0e-14)
+        np.testing.assert_allclose(parts, score(x, 0.5), atol=1.0e-14)
+        np.testing.assert_allclose(value, parts.sum(axis=1) + ld, rtol=1.0e-14)
+        np.testing.assert_allclose(c[:, 0], x, atol=1.0e-14)
+        np.testing.assert_allclose(g[0], kick(z.at[1].set(0), root, 0.5)[1][0], atol=1.0e-14)
