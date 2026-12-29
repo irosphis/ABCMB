@@ -116,6 +116,7 @@ def build(
     if groups < 1 or len(example) % (2 * groups) or bool(ahead) != args.prefetch:
         raise ValueError("Unexpected chain group layout")
     value_groups = groups // 2 if args.join_values else groups
+    starting_rows = example
     value_example = example[: len(example) // value_groups]
     example = example[: len(example) // groups]
     log.update(
@@ -191,6 +192,7 @@ def build(
         max_directions_per_thread=None if args.sensitivity_budget else 1,
         early_system=args.early_system or log["kernel"].get("coupling") == "early_channels",
         time_axis=args.force_time,
+        merge_saves=args.merge_saves,
         quiet_prefix=(120, 120, 55, 0) if args.quiet_tau else (),
         sensitivity_budget=args.sensitivity_budget,
         split_quotients=True,
@@ -203,6 +205,16 @@ def build(
         if args.groups:
             caps = pipeline.host_plan(physical, k, args.groups, opts.rate)
             opts = replace(opts, save_windows=caps)
+    if args.compare_saves:
+        from .save_cost import compare
+        from .measure import snapshot
+
+        log["save_comparison"] = compare(
+            starting_rows, groups, jax.jit(lambda y: prep(force_host(y))[0]), k, opts
+        )
+        snapshot(args.out, log)
+        print("Moving-output paired ratios", log["save_comparison"]["paired_speedup"], flush=True)
+
     if args.emit_sources:
         from . import source_tiles
 

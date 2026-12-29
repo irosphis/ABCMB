@@ -3,6 +3,10 @@
 [Physical split integrator](SPLIT.md) · [Grouped kicks](CHAIN-GROUPS.md) ·
 [Conditional updates](CONDITIONAL.md) · [Independent replay](reverse_detail.py)
 
+The numeric control is stored in [part 1](https://drive.google.com/file/d/1sXCjR3R56DKz3_ofQo9LpvPlUe3VK8mT/view)
+and [part 2](https://drive.google.com/file/d/1FdLDBvYry3uEApYuyIQdU26T-iuBETc1/view).
+Extract both archives into one folder and verify the enclosed manifest.
+
 ## The observed failure
 
 The [unrounded T4 control](https://github.com/irosphis/ABCMB/tree/76323b3a56f082219bf77c38cf83ac73d5404693)

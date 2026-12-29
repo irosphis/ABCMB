@@ -187,6 +187,8 @@ def analyze(base, out, controls):
         perf.update(
             projection=s["optics"],
             kick_scale=s.get("kick_scale"),
+            merged_saves=s.get("force_options", {}).get("merge_saves", False),
+            save_comparison=s.get("save_comparison"),
             proposal_precision=s["proposal_precision"],
             endpoint=s["endpoint"],
             group_pullback=s.get("group_pullback", False),
@@ -209,7 +211,8 @@ def analyze(base, out, controls):
         )
     write(perf, out / "performance.json")
     draft = (
-        stats["joint"]["max_rhat"] > 1.01
+        backward["lowE_mismatches"] > 0
+        or stats["joint"]["max_rhat"] > 1.01
         or min(stats["joint"]["min_ess_bulk"], stats["joint"]["min_ess_tail"]) < 400
     )
     CAPTION["ABCMB-modax-direct"] = "modax   /   direct HMC"

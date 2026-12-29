@@ -6,6 +6,8 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+[Moving output derivatives](MOVING-SAVES.md) merge disjoint time
+intervals before applying their common sensitivity correction.
 [Interior force probes](GRID-KICKS.md) localize a reverse trajectory
 error and keep the sampler state and endpoint coordinates in FP64.
 [Conditional foreground moves](CONDITIONAL.md) reuse each chain's

@@ -424,6 +424,16 @@ if __name__ == "__main__":
         help="Return four optical sources and the matter field per wave tile in the force path",
     )
     p.add_argument(
+        "--compare-saves",
+        action="store_true",
+        help="Pair both moving-output schedules at identical starting cosmologies before HMC",
+    )
+    p.add_argument(
+        "--merge-saves",
+        action="store_true",
+        help="Apply each moving-output sensitivity correction once after combining intervals",
+    )
+    p.add_argument(
         "--early-system",
         action="store_true",
         help="Use the reduced early hierarchy for forces only",

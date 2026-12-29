@@ -83,7 +83,15 @@ def report(inputs, result, settings):
     )
 
 
-def run(inputs, output, axis, original_quotients=False, anchored=False, unrolled=False):
+def run(
+    inputs,
+    output,
+    axis,
+    original_quotients=False,
+    anchored=False,
+    unrolled=False,
+    merge_saves=False,
+):
     if not jax.config.x64_enabled or jax.default_backend() != "cpu":
         raise ValueError("Run this host control on a CPU with x64 enabled")
     if describe()["max_step"] != 0.03:
@@ -91,7 +99,7 @@ def run(inputs, output, axis, original_quotients=False, anchored=False, unrolled
     with np.load(inputs, allow_pickle=False) as f:
         packed = {name: jax.device_put(f[name]) for name in FIELDS}
         packed["k"] = f["k"]
-    options = configure(axis, original_quotients, unrolled)
+    options = replace(configure(axis, original_quotients, unrolled), merge_saves=merge_saves)
     if describe().get("stage_storage") and not unrolled:
         raise ValueError("The direct stage solve requires --unrolled")
     if anchored:
@@ -124,4 +132,5 @@ if __name__ == "__main__":
     )
     cli.add_argument("--unrolled", action="store_true")
     cli.add_argument("--anchored", action="store_true")
+    cli.add_argument("--merge-saves", action="store_true")
     run(**vars(cli.parse_args()))

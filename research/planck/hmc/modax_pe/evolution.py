@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from . import events
+from . import events, merged_saves
 from .frozen import system_key, thread_limit
 from .groups import grouped, sizes
 from .hierarchy import KEEP
@@ -46,9 +46,12 @@ class Options:
     window_control: bool = False
     directed_control: bool = False
     storage_control: bool = False
+    merge_saves: bool = False
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
+        if type(self.merge_saves) is not bool or (self.merge_saves and not self.aligned):
+            raise ValueError("Merged saves require the four aligned regimes")
         if self.window_control and (
             self.max_directions_per_thread != 1
             or not self.compact
@@ -198,7 +201,14 @@ def _reader(k_host, batch, opts, *, value_ffi=None):
 
         saved = saves[0, :, None, :]
         u = events.sample(tab, saves[0], opts.rate) if cols > 1 else None
-        total = jnp.zeros((cols, batch, k.size, saves.shape[-1], len(KEEP)), y.dtype)
+        shape = (cols, batch, k.size, saves.shape[-1])
+        merged = opts.merge_saves and cols > 1
+        total = (
+            merged_saves.start(shape, y.dtype)
+            if merged
+            else jnp.zeros((*shape, len(KEEP)), y.dtype)
+        )
+        direction_times = saves if opts.move_saves else jnp.zeros_like(saves)
         count = jnp.zeros_like(start[0], dtype=jnp.int32)
         intervals = tuple(itertools.pairwise(times))
 
@@ -276,19 +286,19 @@ def _reader(k_host, batch, opts, *, value_ffi=None):
             count += jnp.sum(active, axis=-1, dtype=jnp.int32)
             if reduced is not None:
                 history = restore_fields(history, before, reduced, opts.compact)
-            moving = events.moving_saves(
-                history,
-                k,
-                u,
-                saves if opts.move_saves else jnp.zeros_like(saves),
-                phase,
-            )
-            total += jnp.where(active[None, ..., None], moving, 0.0)
+            if merged:
+                total = merged_saves.add(total, history, active)
+            else:
+                moving = events.moving_saves(history, k, u, direction_times, phase)
+                total += jnp.where(active[None, ..., None], moving, 0.0)
             return (y, total, count, valid), work
 
         (_, total, count, valid), work = _phases(
             step, (y, total, count, valid), len(intervals), opts.scan_phases
         )
+        if merged:
+            phase_ids = merged_saves.regions(times, saved)
+            total = merged_saves.finish(total, k, u, direction_times, phase_ids)
         accepted = jnp.sum(work[..., 0], -1, dtype=jnp.int32)
         rejected = jnp.sum(work[..., 1], -1, dtype=jnp.int32)
         valid &= (count == saves.shape[-1]) & jnp.isfinite(total).all(axis=(0, 3, 4))

@@ -1,0 +1,81 @@
+{
+  "wave_modes": 200,
+  "saves": 500,
+  "physical_columns": 5,
+  "fields": 25,
+  "rows": 2,
+  "compiler": "JAX x64 CPU",
+  "kernel": {
+    "source_sha256": "0a95384a5a8fc494957bd361eec1f17f88fe1f0181d7ff799279fc10e0892581",
+    "max_step": 0.03,
+    "saves": "selection"
+  },
+  "inputs_sha256": {
+    "table": "a8b2500bce1bb49b2b6de31820f51d1d2a92d6569f59de6dedee311a4ed0c1e7",
+    "start": "502f983daedcc52af9871127ea6c92b00a6a42fb34758464b12acd8cf56e66a7",
+    "cut": "53561dcb02f3f8e86c6c52dbc8b6bf82640ee8a5f7d2a3bdc79b86957cbfb101",
+    "initial": "dcee1f2f2260dbef72a76701562f0d77cf9864bcac538f85c4313ba2677a029a",
+    "saves": "28f9a4b829664952f2cc7e3fd35de2c1928c38f4c758e3738ad6f06787d3bb06",
+    "k": "f0d7e17538b9bd0bc46aa6201e8781dca96df07c88f487ce5935396bd950d005"
+  },
+  "columns": [
+    {
+      "l2": 0.0,
+      "max_abs": 0.0,
+      "changed": 0
+    },
+    {
+      "l2": 8.455376656862805e-20,
+      "max_abs": 7.582823258189819e-14,
+      "changed": 252562
+    },
+    {
+      "l2": 7.917290857820199e-21,
+      "max_abs": 2.842170943040401e-14,
+      "changed": 70851
+    },
+    {
+      "l2": 4.93724376873181e-28,
+      "max_abs": 4.235164736271502e-22,
+      "changed": 23904
+    },
+    {
+      "l2": 0.0,
+      "max_abs": 0.0,
+      "changed": 0
+    }
+  ],
+  "separate": {
+    "temp_bytes": 930382024,
+    "history_sha256": "83e14ccedf3292b90796f59739d9d2b2f10032c4a34c0d216dd670e5e3e5bf73"
+  },
+  "merged": {
+    "temp_bytes": 1038142016,
+    "history_sha256": "6b9a3365cecbacf385300878046d64f85d06f73dfce458dbb246a4285a1fa476"
+  },
+  "work": {
+    "ceiling": 0.03,
+    "attempted": [
+      103895,
+      1092,
+      62126,
+      40887
+    ],
+    "accepted": [
+      103042,
+      1092,
+      59788,
+      36770
+    ],
+    "mandatory": [
+      101160,
+      844,
+      35653,
+      25053
+    ],
+    "mandatory_total": 162710,
+    "minimum_to_attempts": 0.7822596153846154
+  },
+  "same_status": true,
+  "same_counts": true
+}
