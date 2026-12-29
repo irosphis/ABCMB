@@ -1,0 +1,229 @@
+"""Fold CPU recombination, windowed perturbations and the shared projection into one physical score."""
+
+import argparse
+import json
+import time
+from dataclasses import asdict, replace
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from . import pipeline
+from .force_pairs import batches
+from .measure import begin, digest, measured, save, snapshot
+from .stream import paired_background
+
+
+def run(args):
+    import modax
+    from boltzmann import stages
+    from endpoint import Endpoint
+    from lowe_force import LowEForce
+    from projection import lens_map, long_waves, shared_sky
+    from projection.options import Projection
+    from score import make_force, pullback
+    from target import build_target
+
+    from research.planck.hmc.operator.device.coefficients import Grid
+    from research.planck.hmc.operator.device.stages import interfaces
+
+    from .evolution import solve
+    from .live import settings
+    from .step_limit import describe
+
+    modax.set_precision(args.precision)
+    log = begin(args.out, args.precision, ["modax-solvers", "numba-enzyme-cuda"])
+    spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
+    names, _, scale, score, _ = build_target(args.data, spec)
+    force = make_force(score)
+    guide = LowEForce.read(args.data, names)
+    ids, rows, recorded = batches(args.positions, names, 1)
+    if not 6 <= args.batches <= len(rows):
+        raise ValueError("Expected at least six matched batches")
+    x = rows[: args.batches]
+    device = jax.devices()[0]
+    log.update(
+        names=names,
+        scales=np.asarray(scale).tolist(),
+        rounds=ids[: 2 * len(x)].tolist(),
+        input_sha256=digest(x),
+        batch=8,
+        projection_width=args.width,
+        atomic_rates=True,
+        components=["Plik", "Commander", "SimAll", "prior"],
+        lens_reconstruction=False,
+        kernel=describe(),
+    )
+    if log["kernel"]["max_step"] != 0.03:
+        raise ValueError("Expected the ABCMB step ceiling")
+    optical = Projection("float32", 0.125, "float32", "full")
+    solver, log["model_s"] = measured(
+        lambda y: Endpoint(y, projection=optical, atomic_rates=True), jnp.asarray(x[0, :2, :6])
+    )
+    pe, ss = solver.model.PE, solver.model.SS
+    _, (native, _, _) = stages(solver.model, map_recombination=True)
+    encode, decode = interfaces(pe, Grid())
+    k = np.asarray(pe.k_axis_perturbations)
+    opts = replace(
+        settings("reduced", precision=args.precision),
+        scan_phases=True,
+        split_quotients=args.precision == "single",
+        max_directions_per_thread=1,
+    )
+    schedule = shared_sky.Schedule()
+    log["wave_sha256"] = digest(k)
+    log["schedule"] = asdict(schedule)
+    log["projection"] = optical.options()
+    snapshot(args.out, log)
+    print("ABCMB model", log["model_s"], flush=True)
+
+    @jax.jit
+    def target(y, c, jac):
+        if jac is None:
+            return score(y, c), None
+        parts, gx, gc = force(y, c)
+        return parts, pullback(gx, gc, jac)
+
+    @jax.jit
+    def secant(y, c, jac):
+        return pullback(*guide.kick(y, c), jac)
+
+    def exercise(dual, config, static, sky):
+        label = "dual" if dual else "value"
+        d = log["calls"][label] = {}
+        before = time.perf_counter()
+        (cpu, unpack), d["background"] = paired_background(
+            native, x[0, :, :6], dual=dual, split=True
+        )
+        prep = pipeline.prepare_pairs(unpack, encode)
+
+        def prepare(y):
+            return cpu(y[:, :6])
+
+        def on_device(host):
+            return prep(jax.device_put(host, device))
+
+        (physical, background), setup = measured(on_device, prepare(x[0]))
+        d["initial_inputs_s"] = time.perf_counter() - before
+        d["first_transfer_s"] = setup
+        if config is None:
+            if not dual:
+                stamp = time.perf_counter()
+                chi, measure = pipeline.geometry(ss, background[0], physical[-1])
+                chunks, cache = shared_sky.build(ss, chi[0], measure[0], schedule)
+                maps = lens_map.build(ss)
+                small, native_low = long_waves.make(ss, cache.chi, schedule)
+                static = jax.block_until_ready((cache, (solver.angular, maps), small))
+                projected = shared_sky.projector(ss, chunks, schedule, native=native_low)
+                sky = pipeline.projection(decode, projected, args.width)
+                config = opts
+                if args.groups:
+                    caps = pipeline.host_plan(physical, k, args.groups, opts.rate)
+                    config = replace(opts, save_windows=caps)
+                log.update(
+                    options=asdict(config),
+                    blocks=chunks,
+                    setup_s=time.perf_counter() - stamp,
+                    low_modes=128,
+                    low_ell_nodes=small[0].shape[0],
+                    reference=x[0, 0, :6].tolist(),
+                    radial_bytes=sum(a.nbytes for a in cache.tables),
+                    fixed_bytes=sum(a.nbytes for a in jax.tree.leaves(static)),
+                )
+                save(args.out, "reference", chi=cache.chi, measure=cache.measure, k=k)
+                print("Reference grid", log["radial_bytes"], config.save_windows, flush=True)
+            else:
+                raise ValueError("Missing frozen reference")
+        del physical, background
+        integrate = jax.jit(solve(k, 8, config))
+        probe = jax.jit(lambda a: pipeline.inspect(a, k, config.save_windows, config.rate))
+
+        def consume(y, host):
+            x_device = jax.device_put(y, device)
+            (physical, background), prep_s = measured(on_device, host)
+            if config.save_windows:
+                (counts, overflow), audit = measured(probe, physical)
+            else:
+                counts, overflow, audit = np.array([]), np.array([]), 0.0
+            (h, status, work), ode = measured(integrate, *physical)
+            times = physical[-1]
+            del physical
+            (c, jac), optics = measured(sky, h, times, background, static)
+            del h
+            (parts, grad), like = measured(target, x_device, c, jac)
+            keep = dict(c=c, parts=parts, stats=status, work=work)
+            if dual:
+                keep.update(jac=jac, grad=grad)
+            if any(v.devices() != {device} for v in keep.values()):
+                raise RuntimeError("Result does not reside on the selected GPU")
+            return keep, dict(
+                transfer_s=prep_s,
+                evolution_s=ode,
+                projection_s=optics,
+                score_s=like,
+                audit_s=audit,
+                counts=np.asarray(counts).tolist(),
+                fallback=np.asarray(overflow).tolist(),
+                peak_bytes=device.memory_stats()["peak_bytes_in_use"],
+            )
+
+        def check(result):
+            stats = np.asarray(result["stats"])
+            bad = (stats[..., 0] != 0) | (stats[..., 3] != 500)
+            if np.any(bad):
+                raise ArithmeticError(f"Invalid modes {np.argwhere(bad)[:10]}")
+            if any(not np.isfinite(np.asarray(v)).all() for v in result.values()):
+                raise ArithmeticError("Invalid history, distance, spectra or derivatives")
+            if result["c"].shape != (8, 4, 2509) or result["parts"].shape != (8, 4):
+                raise ValueError("Unexpected output layout")
+            if dual and result["jac"].shape != (6, 8, 4, 2509):
+                raise ValueError("Incomplete physical columns")
+
+        prior = None
+        for name, data, overlap in [
+            ("first", x[:1], False),
+            ("serial", x, False),
+            ("overlap", x, True),
+        ]:
+            start = time.time()
+            results, meta = pipeline.stream(data, prepare, consume, overlap=overlap)
+            d[name] = dict(start=start, end=time.time(), **meta)
+            print(label, name, len(data), meta["wall_s"], flush=True)
+            for i, result in enumerate(results):
+                check(result)
+                if name == "serial":
+                    values = {key: v for key, v in result.items() if key != "jac"}
+                    if dual:
+                        values["secant"] = secant(data[i], result["c"], result["jac"])
+                        if i == 0:
+                            for j in (0, 4):
+                                save(args.out, f"columns_{j}", jac=result["jac"][:, j : j + 4])
+                    save(args.out, f"{label}_{i:03d}", rows=data[i], recorded=recorded[i], **values)
+                if name == "overlap":
+                    for field, v in result.items():
+                        np.testing.assert_array_equal(v, prior[i][field])
+            if name == "serial":
+                prior = results
+            if name == "overlap":
+                d["identical"] = True
+            snapshot(args.out, log)
+        return config, static, sky
+
+    state = exercise(False, None, None, None)
+    exercise(True, *state)
+    log["end"] = time.time()
+    snapshot(args.out, log)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("positions", type=Path)
+    p.add_argument("data", type=Path)
+    p.add_argument("out", type=Path)
+    p.add_argument("--precision", choices=("double", "single"), required=True)
+    p.add_argument("--width", type=int, choices=(2, 4, 8), default=4)
+    p.add_argument("--groups", type=int, choices=(0, 1, 2, 4), default=2)
+    p.add_argument("--batches", type=int, default=6)
+    run(p.parse_args())

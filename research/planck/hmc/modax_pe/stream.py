@@ -7,7 +7,7 @@ import numpy as np
 from .bridge import host_tree
 
 
-def paired_background(native, example):
+def paired_background(native, example, *, dual=True, split=False):
     """One CPU callback per drift. Each serial HyRex invocation handles two rows."""
     if example.ndim != 2 or example.shape[1] != 6 or not len(example) or len(example) % 2:
         raise ValueError("Supply one or more pairs of six-dimensional cosmologies")
@@ -19,9 +19,9 @@ def paired_background(native, example):
     def produce(x):
         # Preserve the compiled two-row thermal history. A surrounding CPU
         # scan can change the rounding of the background and its derivatives.
-        return stack(*(native(pair, True) for pair in x.reshape(-1, 2, 6)))
+        return stack(*(native(pair, dual) for pair in x.reshape(-1, 2, 6)))
 
-    return host_tree(produce, example)
+    return host_tree(produce, example, split=split)
 
 
 def pack(x):
@@ -66,6 +66,7 @@ def build(solver, example, options):
     """Use the same moving grids and full FP64 projector as the wide score comparison."""
     from boltzmann import stages
     from projection.radial import projector
+
     from research.planck.hmc.operator.device.coefficients import Grid
     from research.planck.hmc.operator.device.stages import interfaces
 

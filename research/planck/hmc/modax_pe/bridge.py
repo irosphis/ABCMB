@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import numpy as np
 
 
-def host_tree(compute, example):
+def host_tree(compute, example, *, split=False):
     """Pack leaves of each dtype into one buffer per callback crossing.
 
     compute must be pure and return only arrays and static PyTree
@@ -58,17 +58,20 @@ def host_tree(compute, example):
             for indices in groups.values()
         )
 
-    def evaluate(x):
-        if (x.shape, x.dtype) != expected:
-            raise ValueError("Use the original batch and dtype")
-        buffers = jax.pure_callback(callback, structs, x, vmap_method="sequential")
+    def unpack(buffers):
         arrays = [
             buffers[k][start : start + int(np.prod(shape))].reshape(shape)
             for k, start, shape, _ in offsets
         ]
         return jax.tree.unflatten(tree, arrays)
 
-    return evaluate, dict(
+    def evaluate(x):
+        if (x.shape, x.dtype) != expected:
+            raise ValueError("Use the original batch and dtype")
+        return unpack(jax.pure_callback(callback, structs, x, vmap_method="sequential"))
+
+    # A CPU producer can run while the GPU processes another independent batch.
+    return ((callback, unpack) if split else evaluate), dict(
         leaves=len(leaves),
         buffers=len(groups),
         bytes=int(sum(size * dtype.itemsize for size, dtype in zip(sizes, groups, strict=True))),

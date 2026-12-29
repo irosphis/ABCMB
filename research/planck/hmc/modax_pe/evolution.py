@@ -32,9 +32,14 @@ class Options:
     move_boundaries: bool = True
     move_saves: bool = True
     wave_tiles: int = 1
+    save_windows: tuple[tuple[int, ...], ...] = ()
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
+        if self.save_windows and (
+            len(self.save_windows) != 4 or not self.aligned or self.wave_tiles != 1
+        ):
+            raise ValueError("Save windows require one ordered wave grid and all four phases")
         if type(self.wave_tiles) is not int or self.wave_tiles < 1:
             raise ValueError("Use a positive integer for the number of wave tiles")
         if self.drop_frozen and not self.aligned:
@@ -143,7 +148,7 @@ def _reader(k_host, batch, opts):
             # Padding repeats endpoints. The reader consumes all save indices
             # inside each accepted step and returns the endpoint independently.
             lo, hi = left[0, ..., None], right[0, ..., None]
-            t = jnp.concatenate((lo, jnp.clip(saved, lo, hi), hi), -1)
+            active = (hi > lo) & (saved >= lo) & ((saved < hi) | (hi == 0.0))
             pars = jnp.stack(
                 [
                     jnp.broadcast_to(k, cut[0].shape),
@@ -154,13 +159,10 @@ def _reader(k_host, batch, opts):
             )
             before = events.translate(y, k, left, tab, opts.rate, phase, -1.0)
             reduced = opts.drop_frozen and phase >= 2
-            after, history, work = grouped(
+            integrate = partial(
+                grouped,
                 segment,
                 upstream,
-                before,
-                t,
-                pars,
-                weights,
                 constants=constants,
                 limit=opts.max_directions_per_thread,
                 phase=phase if reduced else None,
@@ -171,11 +173,27 @@ def _reader(k_host, batch, opts):
                 tighten=opts.tighten,
                 max_steps=opts.max_steps,
             )
+            if opts.save_windows:
+                from .windows import packed
+
+                after, history, work = packed(
+                    integrate,
+                    before,
+                    pars,
+                    weights,
+                    lo,
+                    hi,
+                    saved,
+                    active,
+                    opts.save_windows[phase],
+                )
+            else:
+                t = jnp.concatenate((lo, jnp.clip(saved, lo, hi), hi), -1)
+                after, history, work = integrate(before, t, pars, weights)
+                history = history[..., 1:-1, :]
             y = events.translate(after, k, right, tab, opts.rate, phase, 1.0)
             valid &= (work[..., 2] < opts.max_steps) & jnp.all(jnp.isfinite(y), axis=(0, 3))
-            active = (hi > lo) & (saved >= lo) & ((saved < hi) | (hi == 0.0))
             count += jnp.sum(active, axis=-1, dtype=jnp.int32)
-            history = history[..., 1:-1, :]
             if reduced:
                 history = restore_fields(history, before, phase, opts.compact)
             moving = events.moving_saves(

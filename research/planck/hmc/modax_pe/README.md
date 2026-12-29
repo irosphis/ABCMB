@@ -6,6 +6,11 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+The [architecture analysis](ARCHITECTURE.md) separates the equations,
+numerical work, data movement and scheduling from the timings.
+[Shared radial projection](SKY.md) describes the physical partition,
+phase windows and CPU/GPU pipeline.
+
 The [Tesla T4 measurements](T4.md) include synchronized times, memory,
 physical sensitivities, numerical refinement and the first two-chain
 Planck pilot. The [host measurements](HOST.md) include the step-ceiling comparison,

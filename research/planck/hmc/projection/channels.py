@@ -11,6 +11,7 @@ from functools import partial
 import jax
 import jax.numpy as jnp
 import numpy as np
+
 from abcmb.utils import quadrature
 
 
@@ -68,13 +69,18 @@ def coarse(ss, pt, bg, params):
     b = ss.scale_dop * ah * (g * dtheta + dg * theta)
     c = isw * (ah * dalpha + 2 * ah * alpha - eta)
     p = g * (2 * select(photon["sigma"]) + select(photon["G0"]) + select(photon["G2"])) / 8
+    return jnp.stack((a, b, c, p)), bg.tau0 - bg.tau(lna), measure(ss, pt.lna, ah[:, 0])
+
+
+def measure(ss, times, ah):
+    lna = times[:-1]
     if ss.recomb_lna_grid is None:
-        step = pt.lna[-1] - pt.lna[-2]
+        step = times[-1] - times[-2]
         w = jnp.full_like(lna, step).at[0].set(0.5 * step)
     else:
         t0, w0, _, bp, jc = ss.recomb_lna_grid
-        w = quadrature.shifted_grid_weights(t0, w0, bp, jc, pt.lna)[:-1].astype(a.dtype)
-    return jnp.stack((a, b, c, p)), bg.tau0 - bg.tau(lna), w / ah[:, 0]
+        w = quadrature.shifted_grid_weights(t0, w0, bp, jc, times)[:-1].astype(ah.dtype)
+    return w / ah
 
 
 def expand(matrix, fields, blocks):
