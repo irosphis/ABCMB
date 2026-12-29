@@ -38,11 +38,26 @@ def test_reuse_and_replay(tmp_path, labels):
         parts[:, 3] = 0
         return parts, g
 
+    def staged(i, h, t, bg, context, pair):
+        assert context == 0 and len(pair) == 2
+        assert len(h) == 5 and np.all(pair[:, 0, 2] == 1)
+        return dict(packed_s=i + 1, max_Dl=0.0, transfer_differences=dict(inverse=0.0, ordered=0.0))
+
     tail.compare(
-        tmp_path, log, x, np.ones((6, 8, 3)), inputs, (maps, calls, {}), fixed_target, physical
+        tmp_path,
+        log,
+        x,
+        np.ones((6, 8, 3)),
+        inputs,
+        (maps, calls, {}),
+        fixed_target,
+        physical,
+        profile=staged if labels == tail.RECIPROCALS else None,
     )
     assert len(points) == 6 and len(list(tmp_path.glob("*.npz"))) == 36
     summary = tail.summarize(tmp_path, log)
     json.dumps(summary, allow_nan=False)
+    if labels == tail.RECIPROCALS:
+        assert summary["pair_stages"]["median"]["packed_s"] == 3.5
     assert summary["dual"][labels[-1]]["max_relative_jacobian"] == 0.0
     assert summary["value"][labels[-1]]["vs_" + labels[0]]["delta"]["max_abs"] < 1.0e-9

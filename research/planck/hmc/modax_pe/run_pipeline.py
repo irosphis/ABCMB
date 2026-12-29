@@ -439,7 +439,11 @@ def run(args):
         full = tail_work.build(
             ss, decode, solver.table, lens_map.build(ss), device, reciprocals=True
         )
-        tail_work.compare(args.out, log, x, recorded, histories, full, target, secant)
+        from .radial_parts import probe
+
+        tail_work.compare(
+            args.out, log, x, recorded, histories, full, target, secant, profile=probe(ss, decode)
+        )
     else:
         state = exercise(False, None, None, None)
         exercise(True, *state)

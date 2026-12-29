@@ -43,17 +43,20 @@ def build(ss, decode, table, maps, device, *, reciprocals=False):
     return contexts, calls, dict(setup_s=setup, bytes=pair.nbytes)
 
 
-def compare(folder, log, x, recorded, prepare, project, target, secant):
+def compare(folder, log, x, recorded, prepare, project, target, secant, *, profile=None):
     """One setup then all six orderings with the same physical histories and sky angles."""
     contexts, calls, meta = project
     labels = tuple(contexts)
     if labels not in (LABELS, RECIPROCALS):
         raise ValueError("Require three matched full-angle projection algorithms")
+    if profile is not None and labels != RECIPROCALS:
+        raise ValueError("The staged probe requires the packed FP64 baseline")
     info = log["tail_work"] = dict(start=time.time(), table=meta, labels=labels, cold={}, runs=[])
     scale = np.array(log["scales"][:6])
     for i, y in enumerate(x[:6]):
         h, t, bg, _, rows = prepare(y)
         elapsed = {}
+        reference_pair = None
         for dual in (False, True):
             label = "dual" if dual else "value"
             args = (h, t, bg) if dual else (h[:1], t[:1], (bg[0], None, None))
@@ -73,6 +76,8 @@ def compare(folder, log, x, recorded, prepare, project, target, secant):
                     or np.any(np.asarray(c)[..., :2])
                 ):
                     raise ValueError("Unexpected physical layout")
+                if not dual and profile is not None and name == "packed":
+                    reference_pair = c[:2]
                 result = dict(rows=y, c=c, parts=parts, recorded=recorded[i])
                 if dual:
                     if jac.shape != (6, 8, 4, 2509) or g.shape != (8, 27):
@@ -95,6 +100,10 @@ def compare(folder, log, x, recorded, prepare, project, target, secant):
                         jacobian=relative(jac.reshape(6, 8, -1), jac_ref.reshape(6, 8, -1)),
                         force=relative(g, g_ref),
                     )
+        if profile is not None:
+            info.setdefault("stages", []).append(
+                profile(i, h, t, bg, contexts["packed"], reference_pair)
+            )
         info["runs"].append(elapsed)
         snapshot(folder, log)
         print(
@@ -119,6 +128,18 @@ def summarize(folder, log):
         raise ValueError("Invalid or missing radial comparison baseline")
     first, second, _ = labels
     result = dict(cold=report["cold"], table=report["table"], labels=labels)
+    if "stages" in report:
+        rows = report["stages"]
+        if len(rows) != 6 or labels != RECIPROCALS:
+            raise ValueError("Invalid staged timing record")
+        result["pair_stages"] = dict(
+            median={k: float(np.median([r[k] for r in rows])) for k in rows[0] if k.endswith("_s")},
+            max_Dl=max(r["max_Dl"] for r in rows),
+            transfer_differences={
+                k: max(r["transfer_differences"][k] for r in rows) for k in RECIPROCALS[1:]
+            },
+            records=rows,
+        )
     for label in ("value", "dual"):
         keys = ["rows", "c", "parts", "recorded"] + (["secant", "grad"] if label == "dual" else [])
         rows = {

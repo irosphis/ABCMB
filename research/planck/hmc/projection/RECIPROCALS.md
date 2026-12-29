@@ -49,3 +49,13 @@ Keep the pipeline positions from the [DISCO comparison](../modax_pe/DISCO.md).
 bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" pipeline "$POSITIONS" \
   2 0 6 double off off off reciprocals
 ```
+
+On the CPU, run `python -m modax_pe.radial_report out comparison.json`.
+The three algorithms operate on the same histories within each
+eight-row group. A separate [staged probe](../modax_pe/radial_parts.py)
+uses only the first pair per group. It separates source formation,
+radial evaluation, primary spectra, Limber integration and angular
+correlation with a synchronization at each boundary. This probe
+can materialize extra intermediates. Use the complete eight-row
+call to decide between algorithms and the two-row probe to identify
+which individual operations are worth changing.
