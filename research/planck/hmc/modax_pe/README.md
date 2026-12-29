@@ -17,6 +17,11 @@ discrete RSA controls.
 T4 experiment, including synchronized physical inputs to full Planck
 scores, the failed eight-row case and the single-precision control.
 
+[FP32 results on a T4](FP32.md) identify the nested derivative
+underflow, reproduce the failures and test the repaired integration.
+Two seed rows still show 2.18% and 4.78% relative changes in the
+smooth cosmological force for the reduced single-precision system.
+
 [Matched force calculations](FORCES.md) separate changes to perturbation
 precision from changes to the optical projection. The protocol retains
 the raw lowE table in all four scores.

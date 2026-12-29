@@ -1,5 +1,7 @@
 # FP32 in the Enzyme sensitivity solve
 
+[Measured T4 results](FP32.md)
+
 ## Failure at a matched step ceiling
 
 On a Tesla T4 the [original reader](https://github.com/irosphis/ABCMB/tree/1d15b73db47eef107e252b67a1e0db48014cfa0a/research/planck/hmc/modax_pe)
