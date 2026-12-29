@@ -6,6 +6,9 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+[The physical T4 batch](PHYSICAL-T4.md) costs 0.429 s for eight
+proposal values and 2.830 s with derivatives. The
+[isolated compiler](PREBUILD.md) stages the optional ordering comparison.
 [Moving output derivatives](MOVING-SAVES.md) merge disjoint time
 intervals before applying their common sensitivity correction.
 [Interior force probes](GRID-KICKS.md) localize a reverse trajectory

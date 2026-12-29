@@ -144,15 +144,8 @@ def _specialization(
     return system, options
 
 
-def gpu_resources(config, directions, count, phase=None):
-    """Read the current CUDA launch's geometry, stack, registers and residency limit."""
-    import ctypes
-
-    from modax._jax_numba_custom_call import _driver_int, local_bytes, resident_blocks
-    from modax._solve import _make_jax_launch
-
-    if modax.target != "cuda":
-        raise RuntimeError("Resource queries require a live GPU")
+def launch_plan(config, directions, phase):
+    """One definition of the CUDA interval variant for profiling and ahead-of-time compilation."""
     from .groups import sizes
 
     tag = system_key(phase, early=config.early_system, late=config.drop_frozen)
@@ -181,12 +174,28 @@ def gpu_resources(config, directions, count, phase=None):
     params = 9 if config.compact else 3
     if tag is not None:
         params += len(layout(tag, config.compact).frozen)
-    launch = _make_jax_launch(system, copies * count, params * (width + 1), options, True)
+    return system, options, copies, width, params * (width + 1)
+
+
+def gpu_resources(config, directions, count, phase=None):
+    """Read the current CUDA launch's geometry, stack, registers and residency limit."""
+    import ctypes
+
+    from modax._jax_numba_custom_call import _driver_int, local_bytes, resident_blocks
+    from modax._solve import _make_jax_launch, make_generated_kernel
+
+    if modax.target != "cuda":
+        raise RuntimeError("Resource queries require a live GPU")
+    system, options, copies, width, params = launch_plan(config, directions, phase)
+    launch = _make_jax_launch(system, copies * count, params, options, True)
+    dispatch, _ = make_generated_kernel(system, params, options)
     driver = ctypes.CDLL("libcuda.so.1")
     func = ctypes.c_void_p(launch.function)
     threads = int(np.prod(launch.block))
     device = _driver_int(driver.cuCtxGetDevice)
     return {
+        "cache_hits": int(sum(dispatch.stats.cache_hits.values())) if options.cache else 0,
+        "cache_misses": int(sum(dispatch.stats.cache_misses.values())) if options.cache else 0,
         "copies_per_mode": copies,
         "directions_per_thread": width,
         "grid": launch.grid,

@@ -1,0 +1,116 @@
+{
+  "device": "SM75 offline compile",
+  "method": "modax 0.9.0 CUDA kernel build and private cache restore on the same host",
+  "cold": {
+    "variant": "together",
+    "kernel": {
+      "source_sha256": "1568471df790ab23a26d46bfb4822bb69f9a0ca4fa06840f69ca321505c42d13",
+      "max_step": 0.03,
+      "ordering": "probe",
+      "stage_storage": "probe",
+      "saves": "selection",
+      "ceiling_scope": "probe"
+    },
+    "precision": "single",
+    "target": [
+      7,
+      5
+    ],
+    "images": [
+      {
+        "phase": 0,
+        "states": 100,
+        "params": 22,
+        "copies": 4,
+        "threads": 32,
+        "sha256": "0798836ffad851defe96482c44b8dc090986d7fdb8b0ff189f76bc8a435b23e8",
+        "size_bytes": 1058344,
+        "cache_hits": 0,
+        "cache_misses": 1,
+        "elapsed_s": 169.70732947601937
+      },
+      {
+        "phase": 2,
+        "states": 34,
+        "params": 36,
+        "copies": 4,
+        "threads": 32,
+        "sha256": "dd48fa63beaa11b7bd1b38f06959660fe0dbd1b76dea8d1037c25c875b910359",
+        "size_bytes": 532584,
+        "cache_hits": 0,
+        "cache_misses": 1,
+        "elapsed_s": 76.40079853599309
+      },
+      {
+        "phase": 3,
+        "states": 7,
+        "params": 36,
+        "copies": 4,
+        "threads": 32,
+        "sha256": "7d8d1a9e872186a0bd4e38a35fee74756e6f4fa1b56a3496665fdcc52108f606",
+        "size_bytes": 238696,
+        "cache_hits": 0,
+        "cache_misses": 1,
+        "elapsed_s": 29.4227168620273
+      }
+    ],
+    "elapsed_s": 275.530953797017,
+    "max_rss_KiB": 2223096
+  },
+  "warm": {
+    "variant": "together",
+    "kernel": {
+      "source_sha256": "1568471df790ab23a26d46bfb4822bb69f9a0ca4fa06840f69ca321505c42d13",
+      "max_step": 0.03,
+      "ordering": "probe",
+      "stage_storage": "probe",
+      "saves": "selection",
+      "ceiling_scope": "probe"
+    },
+    "precision": "single",
+    "target": [
+      7,
+      5
+    ],
+    "images": [
+      {
+        "phase": 0,
+        "states": 100,
+        "params": 22,
+        "copies": 4,
+        "threads": 32,
+        "sha256": "0798836ffad851defe96482c44b8dc090986d7fdb8b0ff189f76bc8a435b23e8",
+        "size_bytes": 1058344,
+        "cache_hits": 1,
+        "cache_misses": 0,
+        "elapsed_s": 1.1585474470048212
+      },
+      {
+        "phase": 2,
+        "states": 34,
+        "params": 36,
+        "copies": 4,
+        "threads": 32,
+        "sha256": "dd48fa63beaa11b7bd1b38f06959660fe0dbd1b76dea8d1037c25c875b910359",
+        "size_bytes": 532584,
+        "cache_hits": 1,
+        "cache_misses": 0,
+        "elapsed_s": 0.11208463599905372
+      },
+      {
+        "phase": 3,
+        "states": 7,
+        "params": 36,
+        "copies": 4,
+        "threads": 32,
+        "sha256": "7d8d1a9e872186a0bd4e38a35fee74756e6f4fa1b56a3496665fdcc52108f606",
+        "size_bytes": 238696,
+        "cache_hits": 1,
+        "cache_misses": 0,
+        "elapsed_s": 0.10351175398682244
+      }
+    ],
+    "elapsed_s": 1.3742195009835996,
+    "max_rss_KiB": 423592
+  }
+}

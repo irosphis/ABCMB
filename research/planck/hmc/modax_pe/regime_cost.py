@@ -107,6 +107,7 @@ def profile(
     ordering=False,
 ):
     """Run on identical host arrays. Time only the synchronized evolution for each layout."""
+    import resource
     from .evolution import solve
     from .reader import gpu_resources
 
@@ -168,7 +169,9 @@ def profile(
             for key, fn in call.items():
                 result, t = consume(y, host, fn)
                 check(result)
-                trace["warmup"][key] = t
+                trace["warmup"][key] = dict(
+                    t, max_rss_KiB=int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+                )
                 del result
                 # Quiet launches have data-dependent geometry, so a full-grid
                 # resource query would describe the fallback only.

@@ -1,0 +1,296 @@
+{
+  "device": "Tesla T4",
+  "revision": "5ec675f0768931b872622a3b6147a2c28923709e",
+  "warmup_batches": 2,
+  "measured_batches": 4,
+  "batch": 8,
+  "cobaya": {
+    "count": 96,
+    "components": [
+      "planck_2018_highl_plik.TTTEEE",
+      "planck_2018_lowl.TT_clik",
+      "planck_2018_lowl.EE_clik",
+      "prior"
+    ],
+    "max_abs": [
+      4.092726157978177e-12,
+      5.684341886080802e-14,
+      5.684341886080802e-14,
+      6.217248937900877e-15
+    ]
+  },
+  "warm": {
+    "value": {
+      "disco": {
+        "means_s": {
+          "preparation": 0.0,
+          "evolution": 0.08479066249992684,
+          "projection": 0.01238169724990712,
+          "score": 0.020494806500096274,
+          "other": 0.00016839249997246952
+        },
+        "total_s": 0.1178355587499027,
+        "span_s": [
+          0.10761957599970629,
+          0.14531649299988203
+        ],
+        "per_position_ms": 14.729444843737838,
+        "speed_limit_if_zero_evolution": 3.565923096217582
+      },
+      "single_linear": {
+        "means_s": {
+          "preparation": 0.5351885292500356,
+          "evolution": 0.2360762609998801,
+          "projection": 0.5304683302497324,
+          "score": 0.030715064250443902,
+          "other": 0.0
+        },
+        "total_s": 1.332448184750092,
+        "span_s": [
+          1.2093669010000667,
+          1.4798242840001876
+        ],
+        "per_position_ms": 166.5560230937615,
+        "speed_limit_if_zero_evolution": 1.2153249785824192
+      },
+      "single_serial": {
+        "means_s": {
+          "preparation": 0.2590531874999442,
+          "evolution": 0.1875250937500823,
+          "projection": 0.18948761600006492,
+          "score": 0.018446788749997722,
+          "other": 0.0016582089998564697
+        },
+        "total_s": 0.6561708949999456,
+        "span_s": [
+          0.6434332920002817,
+          0.6864100129996586
+        ],
+        "per_position_ms": 82.0213618749932,
+        "speed_limit_if_zero_evolution": 1.4001424812725494
+      },
+      "single_overlap": {
+        "means_s": {
+          "preparation": 0.014984527750129928,
+          "evolution": 0.1912315832501008,
+          "projection": 0.20207684575018448,
+          "score": 0.018761142499897687,
+          "other": 0.0017580574996145515
+        },
+        "total_s": 0.42881215674992745,
+        "span_s": [
+          0.4128957759999139,
+          0.43696571399959794
+        ],
+        "per_position_ms": 53.60151959374093,
+        "speed_limit_if_zero_evolution": 1.804912541598189
+      }
+    },
+    "dual": {
+      "disco": {
+        "means_s": {
+          "preparation": 0.0,
+          "evolution": 0.9071318165001685,
+          "projection": 0.1297435649998988,
+          "score": 0.053704769749856496,
+          "other": 0.00023354975019174162
+        },
+        "total_s": 1.0908137010001155,
+        "span_s": [
+          1.081641650000165,
+          1.101444494000134
+        ],
+        "per_position_ms": 136.35171262501444,
+        "speed_limit_if_zero_evolution": 5.938602513632366
+      },
+      "single_linear": {
+        "means_s": {
+          "preparation": 2.346435507749902,
+          "evolution": 2.566524242250125,
+          "projection": 2.3362241552499654,
+          "score": 0.06348130325011425,
+          "other": 0.0
+        },
+        "total_s": 7.312665208500107,
+        "span_s": [
+          6.8639099789998,
+          7.839889136000238
+        ],
+        "per_position_ms": 914.0831510625134,
+        "speed_limit_if_zero_evolution": 1.540760221936262
+      },
+      "single_serial": {
+        "means_s": {
+          "preparation": 0.9951030047500353,
+          "evolution": 2.106666136499939,
+          "projection": 0.6171934509999346,
+          "score": 0.03445481225014646,
+          "other": 0.0030342054999437096
+        },
+        "total_s": 3.756451609999999,
+        "span_s": [
+          3.614196792999792,
+          4.118363132000013
+        ],
+        "per_position_ms": 469.5564512499999,
+        "speed_limit_if_zero_evolution": 2.276933377301835
+      },
+      "single_overlap": {
+        "means_s": {
+          "preparation": 0.06704087075013376,
+          "evolution": 2.10687638349998,
+          "projection": 0.618186186749881,
+          "score": 0.03502505025016944,
+          "other": 0.00295081899980687
+        },
+        "total_s": 2.830079310249971,
+        "span_s": [
+          2.819370218000131,
+          2.8362113650000538
+        ],
+        "per_position_ms": 353.7599137812464,
+        "speed_limit_if_zero_evolution": 3.9132575458012773
+      }
+    }
+  },
+  "audit": {
+    "worker_finished": false,
+    "peak_board_MiB": 9183.0,
+    "telemetry_gap_s": 0.33299994468688965,
+    "incomplete_probes": [
+      "ordering"
+    ],
+    "value": {
+      "times_s": {
+        "first": 195.7393532839999,
+        "serial": 4.0600794130000395,
+        "overlap": 2.8087092979999397
+      },
+      "full_delta": {
+        "max_abs": 0.06990500307591674,
+        "centered_rms": 0.02541264510145211,
+        "mean_loglike": -0.00616404429312271,
+        "changed_simall": 0
+      },
+      "max_abs_Dl_uK2": [
+        0.13144550082331213,
+        0.00215627548975478,
+        5.7165510458208865e-06,
+        0.009068093359437016
+      ]
+    },
+    "dual": {
+      "times_s": {
+        "first": 429.18555505700033,
+        "serial": 22.42891175900013,
+        "overlap": 17.788498896999954
+      },
+      "full_delta": {
+        "max_abs": 0.11627611233754465,
+        "centered_rms": 0.042586929125790395,
+        "mean_loglike": -0.012000242910209144,
+        "changed_simall": 0
+      },
+      "max_abs_Dl_uK2": [
+        0.2518461599143966,
+        0.0021914605946627428,
+        5.946971925068729e-06,
+        0.014326948245448176
+      ],
+      "smooth": {
+        "median": 0.04827625703904944,
+        "p95": 0.20689946547185303,
+        "max": 0.2909517031786227,
+        "rms": 0.09261923143407748
+      },
+      "guided": {
+        "median": 0.04727766185023399,
+        "p95": 0.1896826927512699,
+        "max": 0.2602450220566038,
+        "rms": 0.08654242378284677
+      },
+      "max_jacobian_D": 0.0003631610530297649
+    }
+  },
+  "orderings": {},
+  "interruption": {
+    "signal_exit": 137,
+    "completed_setup_arms": [
+      "native",
+      "directed",
+      "window"
+    ],
+    "completed_paired_repeats": 0,
+    "arm_under_construction": "combined"
+  },
+  "trajectory": {
+    "reference": "forcesdouble/full",
+    "root": "fixed split metric",
+    "sha256": "b373470024e4222b4938ec6e26582464c21618b658f925911b57bf6f96997365",
+    "pilot": {
+      "positions_sha256": "243f87217dce433ba351d0a7e64903557b8639a343a9e88cea2542b061664cb8",
+      "first_round": 528,
+      "last_round": 2048,
+      "samples": 368,
+      "excluded": 16,
+      "method": "symmetric square root of the pilot covariance"
+    },
+    "dt": 0.58,
+    "arms": {
+      "dual": {
+        "smooth": {
+          "relative_all27": {
+            "median": 0.009118717823386802,
+            "p95": 0.013129953150265068,
+            "max": 0.014699562743929947,
+            "rms": 0.009918656013427639
+          },
+          "momentum_l2": {
+            "median": 0.027678760679718774,
+            "p95": 0.030312813670063304,
+            "max": 0.036184324715241,
+            "rms": 0.027602239007205893
+          },
+          "momentum_rms_per_component": {
+            "median": 0.005326779976423621,
+            "p95": 0.005833703710768672,
+            "max": 0.006963676538263073,
+            "rms": 0.005312053373682237
+          },
+          "held_out_momentum_l2": {
+            "median": 0.028581567209490857,
+            "p95": 0.029806060265544602,
+            "max": 0.02996100302118734,
+            "rms": 0.02800847853180469
+          }
+        },
+        "guided": {
+          "relative_all27": {
+            "median": 0.009195055428670525,
+            "p95": 0.012210322117933955,
+            "max": 0.014537793457272534,
+            "rms": 0.009702904288430503
+          },
+          "momentum_l2": {
+            "median": 0.027678869190637972,
+            "p95": 0.03031322832490533,
+            "max": 0.03618542268059616,
+            "rms": 0.027602453385995138
+          },
+          "momentum_rms_per_component": {
+            "median": 0.005326800859359757,
+            "p95": 0.005833783511130226,
+            "max": 0.006963887841794194,
+            "rms": 0.005312094630899464
+          },
+          "held_out_momentum_l2": {
+            "median": 0.028581699216983288,
+            "p95": 0.029806143686577996,
+            "max": 0.02996118550315002,
+            "rms": 0.028008530541913955
+          }
+        }
+      }
+    }
+  }
+}
