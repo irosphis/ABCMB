@@ -10,6 +10,8 @@ precision projector. There is no surrogate for a theory evaluation.
 its six sensitivity columns during several nuisance updates.
 [Physical FP64 endpoints](ENDPOINTS.md) combine the value-only
 modax solver with a packed layout for the moving radial functions.
+[Six kernels on one T4](ORDERING.md) reduce the median evolution
+time from 2.105 to 1.665 s for eight positions including derivatives.
 [The physical T4 batch](PHYSICAL-T4.md) costs 0.429 s for eight
 proposal values and 2.830 s with derivatives. The
 [isolated compiler](PREBUILD.md) stages the optional ordering comparison.

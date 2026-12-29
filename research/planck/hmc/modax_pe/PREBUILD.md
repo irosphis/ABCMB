@@ -3,6 +3,8 @@
 [Motivating interruption](PHYSICAL-T4.md) · [Driver](pipeline.sh) ·
 [Builder](prebuild.py) · [Launch layout](reader.py) · [Host measurements](prebuild-host.json)
 
+[Completed six-way T4 measurement](ORDERING.md)
+
 ## Lifetime of compiler state
 
 The six-way ordering study used to compile all variants inside the

@@ -83,6 +83,8 @@ the shared clipy library.
 
 ## Incomplete ordering experiment
 
+The [isolated rerun](ORDERING.md) subsequently completed all six variants.
+
 The optional follow-on job was killed with exit 137 while setting up
 the fourth variant. There are no paired repeats from that process.
 Exit 137 alone does not identify an out-of-memory kill. The process
