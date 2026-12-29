@@ -22,6 +22,9 @@ underflow, reproduce the failures and test the repaired integration.
 Two seed rows still show 2.18% and 4.78% relative changes in the
 smooth cosmological force for the reduced single-precision system.
 
+[DISCO and ABCMB](DISCO.md) separates the work in the two solvers and
+describes the [source and lensing changes](../projection/CHANNELS.md).
+
 [Matched force calculations](FORCES.md) separate changes to perturbation
 precision from changes to the optical projection. The protocol retains
 the raw lowE table in all four scores.

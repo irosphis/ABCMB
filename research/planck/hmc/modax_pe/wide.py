@@ -84,12 +84,15 @@ def block(rows, dual, prepare, evolve, project, *, progress=None):
     checks = np.asarray(counters)
     if progress:
         progress("synchronized evolution")
-    if (
-        checks.shape != (len(rows), 200, 4)
-        or np.any(checks[..., 0])
-        or np.any(checks[..., 3] != 500)
-    ):
-        raise ArithmeticError("Invalid mode in the wide solve")
+    if checks.shape != (len(rows), 200, 4):
+        raise ArithmeticError("Unexpected counter layout in the wide solve")
+    failed = (checks[..., 0] != 0) | (checks[..., 3] != 500)
+    if np.any(failed):
+        indices = np.column_stack((np.argwhere(failed)[:10], checks[failed][:10]))
+        raise ArithmeticError(
+            f"Invalid mode in the wide solve ({int(failed.sum())} failures). "
+            f"First [chain, mode, status, trials, rejects, saves] {indices}"
+        )
     results = []
     for n, (x, bg, times) in enumerate(zip(inputs, backgrounds, save_grids, strict=True)):
         h = jax.lax.slice_in_dim(history, 2 * n, 2 * n + 2, axis=1)

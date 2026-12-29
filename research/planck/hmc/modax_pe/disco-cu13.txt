@@ -1,0 +1,2 @@
+disco-eb==2.7.0
+disco-cmb==1.1.0
