@@ -94,6 +94,9 @@ extern "C" __global__ void radial(
 #if LOCAL_DEGREE
     const double high = fmax(spec[3],fmax(spec[5],spec[7]));
     const LocalReal* nodes = samples + il*LOCAL_KNOTS*2;
+#ifdef PAIR_CROSSING
+    const double start = fmin(spec[3],fmin(spec[5],spec[7]));
+#endif
 #endif
     double k = waves[ik];
     const int slab = nt*nk, row = nl*nk;
@@ -124,6 +127,26 @@ extern "C" __global__ void radial(
         const double x = k*distances[at];
 #ifdef PAIR_INVERSE
         const double inv = inv_k*inv_chi[at];
+#ifdef PAIR_CROSSING
+        if (x < low) break;
+        // The three transition thresholds differ. A single pair of
+        // adjacent-order values serves whichever channels have crossed.
+        Radial r;
+        if (x >= PAIR_LIMIT) {
+            r = values(x,spec,table,size);
+        } else {
+            r = x >= start ? local_values<LocalReal, LOCAL_DEGREE>(x,spec,nodes,inv)
+                           : Radial{0.,0.,0.,0.};
+            if (x < high) {
+                if (x < spec[3]) {
+                    r.t0 = tabulate(x,spec[2],spec[3],table,size);
+                    r.e = (spec[1]*(inv*inv))*r.t0;
+                }
+                if (x < spec[5]) r.t1 = tabulate(x,spec[4],spec[5],table+size,size);
+                if (x < spec[7]) r.t2 = tabulate(x,spec[6],spec[7],table+2*size,size);
+            }
+        }
+#else
 #ifdef PAIR_PHASES
         if (x < bound) break;
         const bool oscillatory = phase == 1;
@@ -134,6 +157,7 @@ extern "C" __global__ void radial(
         const Radial r = oscillatory
             ? local_values<LocalReal, LOCAL_DEGREE>(x,spec,nodes,inv)
             : values(x,spec,table,size);
+#endif
 #elif LOCAL_DEGREE
         if (x < low) break;  // This path requires decreasing distances.
 #if PAIR_WIDTH

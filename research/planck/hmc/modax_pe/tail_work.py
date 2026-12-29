@@ -11,9 +11,10 @@ from .regime_cost import order
 
 LABELS = ("native", "linear", "paired")
 RECIPROCALS = ("packed", "inverse", "ordered")
+LAYOUTS = RECIPROCALS + ("crossing", "medium", "short")
 
 
-def build(ss, decode, table, maps, device, *, reciprocals=False):
+def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False):
     from projection.angular import geometry
     from projection.debye_pair import coefficients, pack
     from .split_model import moving
@@ -30,6 +31,19 @@ def build(ss, decode, table, maps, device, *, reciprocals=False):
         blocked, pack_s = measured(jax.jit(pack), pair)
         contexts = {name: ((*base, blocked), (angles, maps), ()) for name in RECIPROCALS}
         setup += pack_s
+    data = dict(setup_s=setup, bytes=pair.nbytes)
+    if layouts:
+        from projection.local import initial_values
+
+        if not reciprocals:
+            raise ValueError("Use the packed control for a layout comparison")
+        extra = data["panels"] = {}
+        for name in LAYOUTS[len(RECIPROCALS) :]:
+            nodes, seconds = measured(
+                lambda tag=name + "64": jax.device_put(initial_values(base[0], tag), device)
+            )
+            contexts[name] = ((*base, nodes), (angles, maps), ())
+            extra[name] = dict(bytes=nodes.nbytes, setup_s=seconds)
     calls = {}
     for dual in (False, True):
         for name in contexts:
@@ -40,16 +54,16 @@ def build(ss, decode, table, maps, device, *, reciprocals=False):
                 factored=name != "native",
                 radial=None if name in ("native", "linear") else name + "64",
             )
-    return contexts, calls, dict(setup_s=setup, bytes=pair.nbytes)
+    return contexts, calls, data
 
 
 def compare(folder, log, x, recorded, prepare, project, target, secant, *, profile=None):
     """One setup then all six orderings with the same physical histories and sky angles."""
     contexts, calls, meta = project
     labels = tuple(contexts)
-    if labels not in (LABELS, RECIPROCALS):
-        raise ValueError("Require three matched full-angle projection algorithms")
-    if profile is not None and labels != RECIPROCALS:
+    if labels not in (LABELS, RECIPROCALS, LAYOUTS):
+        raise ValueError("Require matched full-angle projection algorithms")
+    if profile is not None and labels not in (RECIPROCALS, LAYOUTS):
         raise ValueError("The staged probe requires the packed FP64 baseline")
     info = log["tail_work"] = dict(start=time.time(), table=meta, labels=labels, cold={}, runs=[])
     scale = np.array(log["scales"][:6])
@@ -101,9 +115,7 @@ def compare(folder, log, x, recorded, prepare, project, target, secant, *, profi
                         force=relative(g, g_ref),
                     )
         if profile is not None:
-            info.setdefault("stages", []).append(
-                profile(i, h, t, bg, contexts["packed"], reference_pair)
-            )
+            info.setdefault("stages", []).append(profile(i, h, t, bg, contexts, reference_pair))
         info["runs"].append(elapsed)
         snapshot(folder, log)
         print(
@@ -124,19 +136,19 @@ def summarize(folder, log):
     if len(report["runs"]) != 6 or report["end"] <= report["start"]:
         raise ValueError("Incomplete paired-Debye audit")
     labels = tuple(report.get("labels", LABELS))
-    if labels not in (LABELS, RECIPROCALS):
+    if labels not in (LABELS, RECIPROCALS, LAYOUTS):
         raise ValueError("Invalid or missing radial comparison baseline")
-    first, second, _ = labels
+    first, second = labels[:2]
     result = dict(cold=report["cold"], table=report["table"], labels=labels)
     if "stages" in report:
         rows = report["stages"]
-        if len(rows) != 6 or labels != RECIPROCALS:
+        if len(rows) != 6 or labels not in (RECIPROCALS, LAYOUTS):
             raise ValueError("Invalid staged timing record")
         result["pair_stages"] = dict(
             median={k: float(np.median([r[k] for r in rows])) for k in rows[0] if k.endswith("_s")},
             max_Dl=max(r["max_Dl"] for r in rows),
             transfer_differences={
-                k: max(r["transfer_differences"][k] for r in rows) for k in RECIPROCALS[1:]
+                k: max(r["transfer_differences"][k] for r in rows) for k in labels[1:]
             },
             records=rows,
         )

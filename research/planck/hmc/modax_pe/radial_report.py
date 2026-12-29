@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import numpy as np
-from modax_pe.tail_work import summarize, RECIPROCALS
+from modax_pe.tail_work import summarize, RECIPROCALS, LAYOUTS
 from modax_pe.regime_cost import order
 from reference.cost import telemetry
 
@@ -23,15 +23,16 @@ def describe(base):
     ):
         raise ValueError("Expected complete physical double histories")
     stats = summarize(run, report)
-    if stats["labels"] != RECIPROCALS:
+    labels = stats["labels"]
+    if labels not in (RECIPROCALS, LAYOUTS):
         raise ValueError("Unexpected radial algorithms")
     n = 0
     for i, row in enumerate(raw["runs"]):
         for label in ("value", "dual"):
-            if tuple(row[label]) != order(i, RECIPROCALS):
+            if tuple(row[label]) != order(i, labels):
                 raise ValueError("Unexpected launch order")
         reference = None
-        for name in RECIPROCALS:
+        for name in labels:
             pair = {}
             for label in ("value", "dual"):
                 with np.load(run / f"tail_{label}_{name}_{i:03d}.npz", allow_pickle=False) as f:
@@ -50,7 +51,7 @@ def describe(base):
             )
     for label in ("value", "dual"):
         ref = stats[label]["packed"]["seconds"]
-        for name in RECIPROCALS:
+        for name in labels:
             data = stats[label][name]
             ratios = np.asarray(ref) / np.asarray(data["seconds"])
             data["paired_speedup_range"] = [float(ratios.min()), float(ratios.max())]
@@ -77,6 +78,6 @@ if __name__ == "__main__":
     stats = describe(a.base)
     a.out.write_text(json.dumps(stats, indent=2, allow_nan=False) + "\n")
     for k in ("value", "dual"):
-        for n in RECIPROCALS:
+        for n in stats["labels"]:
             m = stats[k][n]
             print(k, n, m["median_s"], m["speedup_vs_packed"], m["vs_packed"]["delta"]["max_abs"])

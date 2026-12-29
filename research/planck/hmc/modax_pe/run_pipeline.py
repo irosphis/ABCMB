@@ -465,12 +465,26 @@ def run(args):
             return h, physical[-1], background, None, jax.device_put(y, device)
 
         full = tail_work.build(
-            ss, decode, solver.table, lens_map.build(ss), device, reciprocals=True
+            ss,
+            decode,
+            solver.table,
+            lens_map.build(ss),
+            device,
+            reciprocals=True,
+            layouts=args.radial_layouts,
         )
         from .radial_parts import probe
 
         tail_work.compare(
-            args.out, log, x, recorded, histories, full, target, secant, profile=probe(ss, decode)
+            args.out,
+            log,
+            x,
+            recorded,
+            histories,
+            full,
+            target,
+            secant,
+            profile=probe(ss, decode, tuple(full[0])),
         )
     else:
         state = exercise(False, None, None, None)
@@ -546,6 +560,9 @@ if __name__ == "__main__":
         action="store_true",
         help="Apply delayed optical-depth propagation and profile tangent elision and radiation time",
     )
+    p.add_argument(
+        "--radial-layouts", action="store_true", help="Add three moving FP64 coefficient layouts"
+    )
     radial = p.add_mutually_exclusive_group()
     radial.add_argument(
         "--radial-reciprocals",
@@ -565,6 +582,8 @@ if __name__ == "__main__":
         help="Emit optical and matter fields before combining a fixed number of wave tiles",
     )
     args = p.parse_args()
+    if args.radial_layouts and not args.radial_reciprocals:
+        p.error("Coefficient layouts require --radial-reciprocals")
     if args.integrated_score and (
         not args.chain_kernel
         or args.regimes

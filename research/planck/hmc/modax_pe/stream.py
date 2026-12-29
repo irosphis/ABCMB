@@ -9,7 +9,7 @@ import numpy as np
 
 from .bridge import host_tree
 
-PAIRED_SKIES = ("paired", "packed", "inverse", "ordered")
+PAIRED_SKIES = ("paired", "packed", "inverse", "ordered", "crossing", "medium", "short")
 FULL_SKIES = ("native", "linear", *PAIRED_SKIES)
 
 

@@ -23,10 +23,11 @@ def debye(ell, x, *, pi=np.pi):
 def initial_values(specs, precision):
     """Compute (u, u') for u=x*j_l(x) once. All node positions are exact."""
     if precision in PAIRED:
-        from .debye_pair import coefficients, pack
+        from .debye_pair import coefficients, layout, pack
 
-        values = coefficients(specs)
-        return values if precision == "paired64" else pack(values)
+        grid = layout(precision)
+        values = coefficients(specs, grid)
+        return values if precision == "paired64" else pack(values, grid)
     if precision not in ("float32", "float64"):
         raise ValueError("Use float32 or float64 for the local radial solution")
     ell = np.asarray(specs, dtype=np.float64)[:, :1]

@@ -7,7 +7,8 @@ import subprocess
 import numpy as np
 import pytest
 
-from .debye_pair import LIMIT, coefficients, pack
+from .debye_pair import LIMIT
+from .local import initial_values
 from .radial import radial_source
 
 
@@ -90,16 +91,17 @@ def test_inverse_columns(tmp_path, columns):
     distances = rng.normal(size=(columns, nb, nt))
     distances[0] = np.stack((chi, 0.993 * chi))
     table = rng.normal(size=(nl, 3, 50))
-    nodes = np.ascontiguousarray(pack(coefficients(specs)))
     outputs = []
-    for mode in ("packed64", "inverse64", "ordered64"):
+    for mode in ("packed64", "inverse64", "ordered64", "crossing64", "medium64", "short64"):
+        nodes = np.ascontiguousarray(initial_values(specs, mode))
         call = kernel(tmp_path, mode, columns)
         out = np.full((columns, nb, 2, nl, len(k)), np.nan)
         d = distances if mode == "packed64" else np.concatenate((distances, 1.0 / distances[:1]))
         call(values, d, k, specs, table, nodes, out, nb, len(k), nt, nl, table.shape[-1])
         assert np.isfinite(out).all()
         outputs.append(out)
-    packed, inverse, ordered = outputs
+    packed, inverse, ordered, crossing, medium, short = outputs
     np.testing.assert_array_equal(inverse, ordered)
-    for ref, candidate in zip(packed, inverse, strict=True):
-        np.testing.assert_allclose(candidate, ref, rtol=3.0e-13, atol=2.0e-13)
+    for variant in (inverse, crossing, medium, short):
+        for ref, candidate in zip(packed, variant, strict=True):
+            np.testing.assert_allclose(candidate, ref, rtol=3.0e-13, atol=2.0e-13)

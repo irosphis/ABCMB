@@ -59,3 +59,40 @@ correlation with a synchronization at each boundary. This probe
 can materialize extra intermediates. Use the complete eight-row
 call to decide between algorithms and the two-row probe to identify
 which individual operations are worth changing.
+
+## Sharing the oscillatory branch across channel thresholds
+
+The three native tabulated channels change to their asymptotic formula
+at different arguments. For thresholds $b_0,b_1,b_2$ the packed kernel
+tabulates the adjacent Debye pair for $x\geq\max_i b_i$. In between
+the thresholds it can still evaluate both analytic oscillatory phases.
+One such cell makes other threads in the warp wait. On one physical
+499-time grid, 0.106% of cells lay in this interval. In groups of
+32 adjacent wavenumbers, 1.24% of groups contained such a cell.
+
+The new variants start the two polynomials at the segment containing
+$\min_i b_i$. The analytic expansion is defined throughout this segment.
+Setup verifies that the segment begins above both turning points.
+Evaluate the pair once. Each channel below its individual threshold
+still uses its own cubic table. Recompute the polarization radial using
+the selected monopole. The original analytic branch handles arguments
+from 8192 onward. All products, sums and coefficients remain in FP64.
+
+A second change trades less per-cell arithmetic for a larger,
+higher-resolution coefficient table. Narrower segments vary less over
+the local coordinate, so fewer Horner terms suffice. The table below
+uses the host translation of the CUDA kernel for the same two physical
+source histories as the packed reference. These are transfer residuals.
+
+| Layout | Width | Degree | Segments per tile | Table MiB | Max absolute change | Relative L2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| crossing | 4 | 18 | 32 | 77.19 | 5.56e-17 | 1.11e-16 |
+| medium | 2 | 14 | 32 | 121.88 | 2.40e-16 | 2.61e-15 |
+| short | 1 | 12 | 1 | 211.25 | 2.02e-16 | 2.37e-15 |
+
+All three SM75 builds used 68 registers per primal thread and 96 per
+five-column thread. The compiler reported zero spill loads and stores.
+These figures exclude pressure from the rest of the projection.
+On the GPU, replace the final word `reciprocals` with `layouts` in the
+command above for a six-way comparison. Each layout occupies each
+launch rank once. The original three-way command still works.

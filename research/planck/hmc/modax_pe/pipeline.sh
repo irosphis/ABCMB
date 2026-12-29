@@ -21,6 +21,9 @@ fi
 if [[ ${12:-} == paired ]]; then
     extra+=(--paired-debye)
     budget=9000
+elif [[ ${12:-} == layouts ]]; then
+    extra+=(--radial-reciprocals --radial-layouts)
+    budget=10800
 elif [[ ${12:-} == reciprocals ]]; then
     extra+=(--radial-reciprocals)
     budget=9000
