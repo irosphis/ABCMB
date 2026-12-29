@@ -19,6 +19,20 @@ from .run_stream import advance
 from .split_hmc import KICK_SCALE, contracted, grid_force, physical_pullback, split
 
 
+def force_layout(*, inner_steps, join_values, group_pullback, adjoint_sky):
+    """Choose where spectral columns are consumed in the standalone and orbit calls.
+
+    A single trial score needs only one contraction. Nested orbits instead
+    need all columns, but only within the chain group that owns the sky.
+    """
+    if inner_steps < 1 or (inner_steps > 1 and (not join_values or adjoint_sky)):
+        raise ValueError("Use joined endpoints and explicit columns for nuisance substeps")
+    if group_pullback and adjoint_sky:
+        raise ValueError("Choose either grouped columns or the optical adjoint")
+    local = group_pullback or (join_values and not adjoint_sky)
+    return local, (local or adjoint_sky) and inner_steps == 1
+
+
 def launch(
     args,
     report,
@@ -127,7 +141,7 @@ def launch(
             value,
             score,
             lowe=lowe,
-            adjoint=reference_force is not None,
+            adjoint=report["orbit_contracted"],
             join_values=args.join_values,
             grid_kicks=args.grid_kicks,
             inner_steps=args.inner_steps,
@@ -222,6 +236,12 @@ def _run(args, ahead, finish=None):
     )
     begin_host = time.perf_counter()
     proposal_force = make_force(score, lowe)
+    local, r["orbit_contracted"] = force_layout(
+        inner_steps=args.inner_steps,
+        join_values=args.join_values,
+        group_pullback=args.group_pullback,
+        adjoint_sky=args.adjoint_sky,
+    )
     compare_values = None
     if args.compare_values:
         from functools import partial
@@ -234,7 +254,7 @@ def _run(args, ahead, finish=None):
         args,
         r,
         projection_force=proposal_force if args.adjoint_sky else None,
-        group_force=proposal_force if args.group_pullback else None,
+        group_force=proposal_force if local else None,
         double_compiler=finish,
         compare_values=compare_values,
         ahead=ahead,
@@ -313,7 +333,7 @@ def _run(args, ahead, finish=None):
         root,
         origin,
         compile_call,
-        reference_force=grad if args.adjoint_sky or args.group_pullback else None,
+        reference_force=grad if args.adjoint_sky or local else None,
         ahead=ahead,
         pilot_rows=pilot_rows,
         after=after,
@@ -405,7 +425,7 @@ if __name__ == "__main__":
     p.add_argument(
         "--group-pullback",
         action="store_true",
-        help="Contract the six spectral columns with the score inside each chain group",
+        help="Contract within each chain group (automatic with joined values and forward columns)",
     )
     p.add_argument(
         "--adjoint-sky",
@@ -505,10 +525,15 @@ if __name__ == "__main__":
         or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0
     ):
         p.error("Require positive finite step and counts")
-    if args.inner_steps < 1 or (
-        args.inner_steps > 1 and (not args.join_values or args.adjoint_sky or args.group_pullback)
-    ):
-        p.error("Use positive inner steps, joined endpoints and explicit columns for subcycling")
+    try:
+        force_layout(
+            inner_steps=args.inner_steps,
+            join_values=args.join_values,
+            group_pullback=args.group_pullback,
+            adjoint_sky=args.adjoint_sky,
+        )
+    except ValueError as error:
+        p.error(str(error))
     if args.force_cells and not args.late_tau:
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
@@ -537,8 +562,6 @@ if __name__ == "__main__":
         not args.modax_endpoint or args.endpoint_sky != "paired" or args.chain_groups not in (2, 4)
     ):
         p.error("Paired value comparison needs a modax FP64 endpoint, paired sky and 2 or 4 groups")
-    if args.adjoint_sky and args.group_pullback:
-        p.error("Choose either grouped columns or the optical adjoint")
     if args.adjoint_sky and args.projection != "shared":
         p.error("The optical adjoint requires the shared projection")
     if args.reduce_waves and (not args.bounded_sky or args.adjoint_sky):

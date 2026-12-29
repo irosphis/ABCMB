@@ -143,3 +143,24 @@ def test_volume_and_unsafe_metric():
     volume = jnp.linalg.det(jax.jacfwd(apply)(ab, good))
     np.testing.assert_allclose(volume, 1.0, rtol=0, atol=2e-13)
     assert not jnp.isfinite(apply(ab, good.at[0, 6].set(1e-6))).all()
+
+
+def test_pilot_and_scan_use_different_contractions():
+    from .run_split import force_layout
+
+    def select(inner_steps=1, joined=True, grouped=False, adjoint=False):
+        return force_layout(
+            inner_steps=inner_steps, join_values=joined, group_pullback=grouped, adjoint_sky=adjoint
+        )
+
+    # The compiled pilot must never differentiate through all 16 rows.
+    assert select(4) == select(4, grouped=True) == (True, False)
+    assert select() == select(grouped=True) == (True, True)
+    assert select(joined=False) == (False, False)
+    assert select(adjoint=True) == (False, True)
+    with pytest.raises(ValueError):
+        select(2, joined=False)
+    with pytest.raises(ValueError):
+        select(2, adjoint=True)
+    with pytest.raises(ValueError):
+        select(grouped=True, adjoint=True)

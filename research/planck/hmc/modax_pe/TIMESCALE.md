@@ -140,3 +140,25 @@ is the median synchronized block duration per round after the first
 block. The separate ESS rates include compilation and rejected draws,
 with an additional clock through the end of the reverse calculation.
 Report cold and warm costs separately.
+
+## Bound the pilot as well as the orbit
+
+The [first T4 launch](https://drive.google.com/file/d/1I7kLLxd16xjrE13wu6cF2EJKn1UMMSjS/view)
+of the four-substep command reached the initial physical columns and
+the FP64 endpoint. It failed before the first orbit. The stand-alone
+force used the general independent-row derivative transformation on a
+function that already returned all six columns. With the grouped
+contraction disabled, XLA requested 15,325,714,368 temporary bytes for
+this force. A T4 could not serve that allocation. In the previous
+two-step run the same input and output sizes with a local contraction
+used 2,508,261,736 temporary bytes. These are compiler memory estimates,
+separate from sampled board memory. No draws came from that failed job.
+
+Joined forward-column runs now always contract the standalone score
+**within** each group. During the actual nested trajectory, a group
+keeps the columns and applies each new nuisance score to them before
+leaving that group. No full derivative history is propagated between
+groups. The pilot, which does not integrate a trajectory, still
+checks the local force against all six numerical columns computed
+before metric estimation. This check also covers the SimAll proposal
+term when enabled.
