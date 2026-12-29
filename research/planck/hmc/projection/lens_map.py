@@ -83,14 +83,16 @@ class LinearLens:
         return jnp.where(query <= nodes[-1], jnp.abs(inside), tail).reshape(jnp.shape(k))
 
 
-def potential(lens, ells, pt, bg, params, *, bounded=False):
+def potential(lens, ells, pt, bg, params, *, bounded=False, tilt_moment=False):
     """Evaluate the same Limber integral, limiting live wave lookups to one time block.
 
     The original full vmap expands 500 times by 3761 multipoles by all
     physical tangent directions. Keep the original ordered trapezoid over
     its 500 scalar integrands. Only the producer of that array changes.
     """
-    if not bounded:
+    if tilt_moment and (not isinstance(lens, LinearLens) or lens.nonlinear):
+        raise ValueError("The tilt moment requires ABCMB's linear matter spectrum")
+    if not bounded and not tilt_moment:
         return lens.lensing_Cl(ells, pt, bg, params)
 
     # Mirror SpectrumSolver.lensing_Cl, including the safe observer point.
@@ -103,15 +105,29 @@ def potential(lens, ells, pt, bg, params, *, bounded=False):
         k = (ells + 0.5) / chi
         window = (last_scattering - chi) / last_scattering / chi
         power = lens.lensing_power_spectrum(k, at, pt, bg, params)
-        return jnp.where(time < 0.0, chi / bg.aH(at, params) * window**2 * power, 0.0)
+        value = jnp.where(time < 0.0, chi / bg.aH(at, params) * window**2 * power, 0.0)
+        if tilt_moment:
+            # Use the actual Limber k even when the density lookup clips its query.
+            return value, value * jnp.log(k / lens.k_pivot)
+        return value
 
-    values = jax.lax.map(integrand, times, batch_size=min(25, len(times)))
-    return 8.0 * jnp.pi**2 / (ells + 0.5) ** 3 * jnp.trapezoid(values, times, axis=0)
+    if bounded:
+        values = jax.lax.map(integrand, times, batch_size=min(25, len(times)))
+    else:
+        values = jax.vmap(integrand)(times)
+    coeff = 8.0 * jnp.pi**2 / (ells + 0.5) ** 3
+    return jax.tree.map(lambda v: coeff * jnp.trapezoid(v, times, axis=0), values)
+
+
+def with_potential(ss, context, raw, pp, *, response=False):
+    """Apply the full angular map after assembling every physical potential column."""
+    geom, maps = context
+    smooth = jnp.matmul(raw, maps.multipoles.T, precision="highest")
+    result = correlate(geom, smooth, pp, len(ss.ells), response=response)
+    return tuple(c[ss.ells - 2] for c in result)
 
 
 def from_nodes(ss, context, raw, pt, bg, params, *, response=False, bounded=False):
-    geom, maps = context
-    smooth = jnp.matmul(raw, maps.multipoles.T, precision="highest")
+    _, maps = context
     pp = potential(LinearLens(ss, maps), ss.lensing_ells, pt, bg, params, bounded=bounded)
-    result = correlate(geom, smooth, pp, len(ss.ells), response=response)
-    return tuple(c[ss.ells - 2] for c in result)
+    return with_potential(ss, context, raw, pp, response=response)

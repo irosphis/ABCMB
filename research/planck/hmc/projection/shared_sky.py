@@ -29,8 +29,11 @@ class Schedule:
     order: int = 6
     radials: int = 3
     bounded: bool = False
+    limber_moments: bool = False
 
     def __post_init__(self):
+        if type(self.limber_moments) is not bool:
+            raise ValueError("Invalid lensing derivative setting")
         if type(self.bounded) is not bool:
             raise ValueError("Invalid memory schedule")
         if self.radials not in (2, 3):
@@ -262,7 +265,18 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
         else:
             exact = jnp.empty((*tr.shape[:3], 0, 0), dtype=tr.dtype)
 
-        def sky(transfer, partial, scale, t, bg, p):
+        use_moments = settings.limber_moments and dz is not None
+        if use_moments:
+            from . import primordial
+
+            matter, dmatter = primordial.columns(
+                ss, angular[1], pt, z, dpt, dz, dp, bounded=settings.bounded
+            )
+        else:
+            matter = pt, z[0]
+            dmatter = None if dz is None else pad_directions((dpt, dz[0]), active)
+
+        def sky(transfer, partial, scale, matter, p):
             if native is not None:
                 raw = long_waves.nodes(ss, transfer, partial, scale, p)
             else:
@@ -270,9 +284,14 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
                 raw = node_spectra(
                     ss, transfer, dict(n_s=p["n_s"], A_s=p["A_s"] * scale ** (1 - p["n_s"]))
                 )
-            tt, te, ee, _, bb = lens_map.from_nodes(
-                ss, angular, raw, t, bg, p, bounded=settings.bounded
-            )
+            if use_moments:
+                spectra = lens_map.with_potential(ss, angular, raw, matter)
+            else:
+                t, bg = matter
+                spectra = lens_map.from_nodes(
+                    ss, angular, raw, t, bg, p, bounded=settings.bounded
+                )
+            tt, te, ee, _, bb = spectra
             return jnp.pad(jnp.stack((tt, ee, bb, te)), ((0, 0), (2, 0))) * (2.7255e6) ** 2
 
         tangent = (
@@ -282,11 +301,10 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
                 pad_directions(tr[1:], active),
                 pad_directions(exact[1:], active),
                 pad_directions(ds, active),
-                pad_directions(dpt, active),
-                pad_directions(dz[0], active),
+                dmatter,
                 dp,
             )
         )
-        return jvp_stage(jax.vmap(sky), (tr[0], exact[0], s, pt, *z), tangent)
+        return jvp_stage(jax.vmap(sky), (tr[0], exact[0], s, matter, z[1]), tangent)
 
     return project

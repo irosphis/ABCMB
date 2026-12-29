@@ -234,6 +234,11 @@ if __name__ == "__main__":
     p.add_argument("--chains", type=int, choices=(2, 4, 8), default=8)
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
     p.add_argument(
+        "--limber-moments",
+        action="store_true",
+        help="Use the primordial amplitude and tilt moments in the linear lensing potential",
+    )
+    p.add_argument(
         "--bounded-sky",
         action="store_true",
         help="Stream wave panels and Limber evaluations within the shared projector",
@@ -317,6 +322,8 @@ if __name__ == "__main__":
         p.error("The state budget must be zero or at least two")
     if args.chains % args.width or (args.groups and args.wave_tiles != 1):
         p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
+    if args.limber_moments and args.projection != "shared":
+        p.error("The primordial lensing moments require the shared projection")
     if args.bounded_sky and args.projection != "shared":
         p.error("Panel and Limber streaming require the shared projection")
     if args.adjoint_sky and args.projection != "shared":

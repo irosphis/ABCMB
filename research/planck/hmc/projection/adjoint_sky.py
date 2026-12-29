@@ -69,11 +69,18 @@ def build(ss, blocks, schedule, native, force):
             pp = lens_map.potential(lens, ss.lensing_ells, t, b, p, bounded=schedule.bounded)
             return pp, p["A_s"], p["n_s"]
 
-        (pp, amplitude, tilt), matter_dots = jvp_stage(
-            jax.vmap(matter),
-            (pt, *z),
-            (pad_directions(dpt, ACTIVE), pad_directions(dz[0], ACTIVE), dp),
-        )
+        if schedule.limber_moments:
+            from . import primordial
+
+            pp, dpp = primordial.columns(ss, maps, pt, z, dpt, dz, dp, bounded=schedule.bounded)
+            amplitude, tilt = z[1]["A_s"], z[1]["n_s"]
+            matter_dots = dpp, dp["A_s"], dp["n_s"]
+        else:
+            (pp, amplitude, tilt), matter_dots = jvp_stage(
+                jax.vmap(matter),
+                (pt, *z),
+                (pad_directions(dpt, ACTIVE), pad_directions(dz[0], ACTIVE), dp),
+            )
 
         def one(transfer, low, ratio, potential, amp, index):
             raw = long_waves.nodes(ss, transfer, low, ratio, {"A_s": amp, "n_s": index})

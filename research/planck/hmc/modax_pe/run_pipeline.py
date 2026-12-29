@@ -73,7 +73,11 @@ def run(args):
         split_quotients=args.precision == "single",
         max_directions_per_thread=1,
     )
-    schedule = shared_sky.Schedule(radials=args.radial_families, bounded=args.bounded_sky)
+    schedule = shared_sky.Schedule(
+        radials=args.radial_families,
+        bounded=args.bounded_sky,
+        limber_moments=args.limber_moments,
+    )
     log["wave_sha256"] = digest(k)
     log["schedule"] = asdict(schedule)
     log["projection"] = optical.options()
@@ -359,6 +363,11 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("--precision", choices=("double", "single"), required=True)
     p.add_argument("--radial-families", type=int, choices=(2, 3), default=3)
+    p.add_argument(
+        "--limber-moments",
+        action="store_true",
+        help="Use the primordial amplitude and tilt moments in the linear lensing potential",
+    )
     p.add_argument(
         "--bounded-sky",
         action="store_true",

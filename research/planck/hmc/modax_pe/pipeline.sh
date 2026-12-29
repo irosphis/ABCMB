@@ -32,6 +32,9 @@ fi
 if [[ ${15:-} == bounded ]]; then
     extra+=(--bounded-sky)
 fi
+if [[ ${16:-} == moments ]]; then
+    extra+=(--limber-moments)
+fi
 ulimit -c 0
 test -s "$positions"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
