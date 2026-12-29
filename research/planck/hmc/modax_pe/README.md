@@ -17,6 +17,10 @@ discrete RSA controls.
 T4 experiment, including synchronized physical inputs to full Planck
 scores, the failed eight-row case and the single-precision control.
 
+[Matched force calculations](FORCES.md) separate changes to perturbation
+precision from changes to the optical projection. The protocol retains
+the raw lowE table in all four scores.
+
 [Physical batches](BATCHES.md) measures 8 to 32 distinct cosmologies
 with the full Planck score. It includes the new storage layout, the
 eight-row smooth gradient and the failed 16-row modax derivative call.
