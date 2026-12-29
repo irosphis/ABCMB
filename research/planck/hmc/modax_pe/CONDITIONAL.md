@@ -142,3 +142,18 @@ was 2.15e-14 or less. The maximum absolute log-density discrepancy
 was 3.87e-12 or less. These measurements compare two contractions of
 the same FP64 physical derivatives. They do not measure the error of
 those derivatives against a separate Boltzmann solver.
+
+## Measure motion in the two transitions
+
+[The motion summary](move_stats.py) reconstructs the point after the
+HMC accept/reject test from the previous state and the raw endpoint.
+It then compares that intermediate point to the retained point after
+the foreground update. Write $a$ and $b$ for the two physical jumps,
+each divided by the retained marginal standard deviation. The output
+`moves.json` reports the means of $a^2$, $b^2$, $2ab$ and $(a+b)^2$.
+The cross term matters when the second transition cancels part of
+the first. All averages include self-transitions. The width column
+compares row norms of the actual transformed-coordinate factor and
+its pilot factor. This ratio is invariant to a right orthogonal rotation
+such as replacing the original square root with a Cholesky factor.
+Use ESS and rank diagnostics to assess long-range mixing.

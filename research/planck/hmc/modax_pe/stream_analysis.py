@@ -22,7 +22,7 @@ def load_runs(path, report):
         keys += ("fg_accept", "fg_count", "fg_delta")
     for i in range(report["blocks"]):
         with np.load(path / f"block_{i:04d}.npz", allow_pickle=False) as b:
-            records.append({k: b[k] for k in keys})
+            records.append(dict(endpoint=b["trial"][:, -1], **{k: b[k] for k in keys}))
     return {k: np.concatenate([d[k] for d in records]) for k in records[0]}
 
 
@@ -120,7 +120,10 @@ def analyze(base, out, controls):
         original_lowE=True,
         conditional_foreground=checked.get("foreground"),
     )
+    from .move_stats import analyze as motion
+
     stats, x = summarize(raw["x"], info)
+    write(motion(folder, raw, stats), out / "moves.json")
     stem = out / "direct"
     write(stats, stem.with_suffix(".json"))
     np.savez(stem.with_suffix(".npz"), x=x, names=np.asarray(NAMES))
