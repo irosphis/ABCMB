@@ -1,0 +1,227 @@
+{
+  "ceiling": 0.03,
+  "attempted": [
+    103895,
+    1092,
+    62126,
+    40887
+  ],
+  "accepted": [
+    103042,
+    1092,
+    59788,
+    36770
+  ],
+  "mandatory": [
+    101160,
+    844,
+    35653,
+    25053
+  ],
+  "mandatory_total": 162710,
+  "minimum_to_attempts": 0.7822596153846154,
+  "first_input_tangent": [
+    -2.830078125,
+    -2.84375
+  ],
+  "quiet_prefix": [
+    120,
+    120,
+    55,
+    0
+  ],
+  "last_quiet_end": [
+    [
+      -3.4750740381946486,
+      -3.4729949398228186
+    ],
+    [
+      -3.415169814163203,
+      -3.413079016377491
+    ],
+    [
+      -4.144828965793159,
+      -4.142828565713143
+    ]
+  ],
+  "early": {
+    "phases": [
+      {
+        "physical_attempts": 103895,
+        "stage_solves": 6649280,
+        "off_diagonal_products": 2599868480,
+        "lanes": 1600,
+        "blocks": 50,
+        "warp_iterations": 13057,
+        "trajectory_attempts": 415580,
+        "maximum": 351,
+        "lane_slots": 417824,
+        "useful_fraction": 0.9946293176074137
+      },
+      {
+        "physical_attempts": 1092,
+        "stage_solves": 69888,
+        "off_diagonal_products": 27326208,
+        "lanes": 1600,
+        "blocks": 50,
+        "warp_iterations": 141,
+        "trajectory_attempts": 4368,
+        "maximum": 4,
+        "lane_slots": 4512,
+        "useful_fraction": 0.9680851063829787
+      },
+      {
+        "physical_attempts": 62126,
+        "stage_solves": 3976064,
+        "off_diagonal_products": 568577152,
+        "lanes": 1600,
+        "blocks": 50,
+        "warp_iterations": 8157,
+        "trajectory_attempts": 248504,
+        "maximum": 401,
+        "lane_slots": 261024,
+        "useful_fraction": 0.952035061910016
+      },
+      {
+        "physical_attempts": 40887,
+        "stage_solves": 2616768,
+        "off_diagonal_products": 81119808,
+        "lanes": 1600,
+        "blocks": 50,
+        "warp_iterations": 5630,
+        "trajectory_attempts": 163548,
+        "maximum": 614,
+        "lane_slots": 180160,
+        "useful_fraction": 0.9077930728241563
+      }
+    ],
+    "totals": {
+      "physical_attempts": 208000,
+      "trajectory_attempts": 832000,
+      "warp_iterations": 26985,
+      "lane_slots": 863520,
+      "off_diagonal_products": 3276891648,
+      "stage_solves": 13312000
+    }
+  },
+  "quiet": {
+    "phases": [
+      {
+        "physical_attempts": 103895,
+        "stage_solves": 5775056,
+        "off_diagonal_products": 2258046896,
+        "lanes": 1360,
+        "blocks": 43,
+        "warp_iterations": 11513,
+        "trajectory_attempts": 360941,
+        "maximum": 351,
+        "lane_slots": 368416,
+        "useful_fraction": 0.979710436028837
+      },
+      {
+        "physical_attempts": 1092,
+        "stage_solves": 58752,
+        "off_diagonal_products": 22972032,
+        "lanes": 1360,
+        "blocks": 43,
+        "warp_iterations": 118,
+        "trajectory_attempts": 3672,
+        "maximum": 4,
+        "lane_slots": 3776,
+        "useful_fraction": 0.972457627118644
+      },
+      {
+        "physical_attempts": 62126,
+        "stage_solves": 3597632,
+        "off_diagonal_products": 514461376,
+        "lanes": 1490,
+        "blocks": 47,
+        "warp_iterations": 7427,
+        "trajectory_attempts": 224852,
+        "maximum": 401,
+        "lane_slots": 237664,
+        "useful_fraction": 0.9460919617611417
+      },
+      {
+        "physical_attempts": 40887,
+        "stage_solves": 2616768,
+        "off_diagonal_products": 81119808,
+        "lanes": 1600,
+        "blocks": 50,
+        "warp_iterations": 5630,
+        "trajectory_attempts": 163548,
+        "maximum": 614,
+        "lane_slots": 180160,
+        "useful_fraction": 0.9077930728241563
+      }
+    ],
+    "totals": {
+      "physical_attempts": 208000,
+      "trajectory_attempts": 753013,
+      "warp_iterations": 24688,
+      "lane_slots": 790016,
+      "off_diagonal_products": 2876600112,
+      "stage_solves": 12048208
+    }
+  },
+  "budget": {
+    "phases": [
+      {
+        "physical_attempts": 103895,
+        "stage_solves": 4986960,
+        "off_diagonal_products": 1949901360,
+        "lanes": 800,
+        "blocks": 25,
+        "warp_iterations": 6564,
+        "trajectory_attempts": 207790,
+        "maximum": 351,
+        "lane_slots": 210048,
+        "useful_fraction": 0.9892500761730652
+      },
+      {
+        "physical_attempts": 1092,
+        "stage_solves": 52416,
+        "off_diagonal_products": 20494656,
+        "lanes": 800,
+        "blocks": 25,
+        "warp_iterations": 71,
+        "trajectory_attempts": 2184,
+        "maximum": 4,
+        "lane_slots": 2272,
+        "useful_fraction": 0.9612676056338029
+      },
+      {
+        "physical_attempts": 62126,
+        "stage_solves": 2485040,
+        "off_diagonal_products": 355360720,
+        "lanes": 400,
+        "blocks": 13,
+        "warp_iterations": 2297,
+        "trajectory_attempts": 62126,
+        "maximum": 401,
+        "lane_slots": 73504,
+        "useful_fraction": 0.8452057030909882
+      },
+      {
+        "physical_attempts": 40887,
+        "stage_solves": 1635480,
+        "off_diagonal_products": 50699880,
+        "lanes": 400,
+        "blocks": 13,
+        "warp_iterations": 1808,
+        "trajectory_attempts": 40887,
+        "maximum": 614,
+        "lane_slots": 57856,
+        "useful_fraction": 0.7067028484513275
+      }
+    ],
+    "totals": {
+      "physical_attempts": 208000,
+      "trajectory_attempts": 312987,
+      "warp_iterations": 10740,
+      "lane_slots": 343680,
+      "off_diagonal_products": 2376456616,
+      "stage_solves": 9159896
+    }
+  }
+}

@@ -12,6 +12,8 @@ numerical work, data movement and scheduling from the timings.
 phase windows and CPU/GPU pipeline.
 [Early hierarchy](EARLY.md) derives the reduced system, compares its
 sparsity with DISCO and measures the effect on physical histories.
+[Delaying the optical-depth derivative](OPTICAL-DEPTH.md) explains when a derivative
+column is exactly zero and counts the work forced by the step ceiling.
 [Optical pullback](../projection/ADJOINT.md) contracts the scalar Planck
 gradient before propagating the six parameter columns through the sky.
 

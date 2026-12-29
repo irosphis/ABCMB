@@ -182,6 +182,7 @@ def segment(
     max_steps,
     constants=None,
     phase=None,
+    quiet=0,
     split_quotients=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -220,17 +221,35 @@ def segment(
             count, -1
         )
     t = times.transpose(1, 0, 2).reshape(count, -1)
-    last, q, stats = _run(
-        system,
-        joint,
-        t,
-        params,
-        table,
-        rows,
-        options=options,
-        settings=settings,
-        return_stats=True,
-    )
+    if quiet:
+        from .quiet import evaluate
+
+        def launch(y, times, p, ids, control):
+            return _run(
+                system,
+                y,
+                times,
+                p,
+                table,
+                ids,
+                options=options,
+                settings=control,
+                return_stats=True,
+            )
+
+        last, q, stats = evaluate(launch, joint, t, params, tab, rows, settings, quiet)
+    else:
+        last, q, stats = _run(
+            system,
+            joint,
+            t,
+            params,
+            table,
+            rows,
+            options=options,
+            settings=settings,
+            return_stats=True,
+        )
     end = last.reshape(waves, batch, columns, states).transpose(2, 1, 0, 3)
     saved = q.reshape(waves, batch, times.shape[-1], columns, -1).transpose(3, 1, 0, 2, 4)
     if phase is not None:

@@ -36,12 +36,24 @@ class Options:
     save_windows: tuple[tuple[int, ...], ...] = ()
     early_system: bool = False
     sensitivity_budget: int = 0
+    quiet_prefix: tuple[int, ...] = ()
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
         if type(self.sensitivity_budget) is not int or self.sensitivity_budget < 0:
             raise ValueError("A nonnegative state budget is required")
         thread_limit(None, self.compact, self.max_directions_per_thread, self.sensitivity_budget)
+        if self.quiet_prefix and (
+            len(self.quiet_prefix) != 4
+            or any(type(v) is not int or v < 0 for v in self.quiet_prefix)
+            or self.save_windows
+            or self.wave_tiles != 1
+            or self.max_directions_per_thread != 1
+            or not self.aligned
+        ):
+            raise ValueError(
+                "Quiet rows require four intervals, independent seeds and an untiled grid"
+            )
         if self.save_windows and (
             len(self.save_windows) != 4 or not self.aligned or self.wave_tiles != 1
         ):
@@ -111,6 +123,8 @@ def _reader(k_host, batch, opts):
 
     def evaluate(table, start, cut, initial, saves, *, tile_k=None):
         cols = initial.shape[0]
+        if opts.quiet_prefix and (cols != 5 or max(opts.quiet_prefix) > len(k_host)):
+            raise ValueError("Quiet rows require four physical tangents and an in-bounds prefix")
         if initial.shape[1:] != (batch, len(k_host), 103) or start.shape != initial.shape[:-1]:
             raise ValueError("ABCMB modes do not match the static configuration")
         if (
@@ -177,6 +191,7 @@ def _reader(k_host, batch, opts):
                     opts.sensitivity_budget,
                 ),
                 phase=reduced,
+                quiet=opts.quiet_prefix[phase] if opts.quiet_prefix else 0,
                 split_quotients=opts.split_quotients,
                 stage_loop=opts.stage_loop,
                 fused=opts.fused,

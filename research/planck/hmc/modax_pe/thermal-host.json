@@ -1,0 +1,399 @@
+{
+  "shape": [
+    8,
+    2,
+    6
+  ],
+  "cold": {
+    "native": 129.45611642200674,
+    "late": 131.81037574700895
+  },
+  "times": [
+    {
+      "native": 0.5271853629965335,
+      "late": 0.5603484860039316
+    },
+    {
+      "late": 0.5714548179967096,
+      "native": 0.576798157999292
+    },
+    {
+      "native": 0.6629247380042216,
+      "late": 0.572243183007231
+    },
+    {
+      "late": 0.501839389995439,
+      "native": 0.5050905149983009
+    },
+    {
+      "native": 0.6173046699987026,
+      "late": 0.8210108310013311
+    },
+    {
+      "late": 0.4749906319921138,
+      "native": 0.981139883006108
+    },
+    {
+      "native": 0.6908515359973535,
+      "late": 0.4059686020045774
+    },
+    {
+      "late": 0.44969591200060677,
+      "native": 0.5664989680080907
+    }
+  ],
+  "checks": [
+    {
+      "bg": {
+        "unmatched": 1882,
+        "size": 2025862,
+        "scale": 5.929687956284094e-15,
+        "max_abs": 5.684341886080802e-14
+      },
+      "encoded": {
+        "table": {
+          "unmatched": 1533,
+          "size": 6562560,
+          "scale": 1.4239718570501936e-14,
+          "max_abs": 2.2737367544323206e-13
+        },
+        "start": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "cut": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "initial": {
+          "unmatched": 0,
+          "size": 206000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "saves": {
+          "unmatched": 0,
+          "size": 5000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "dtau_z": [
+        99.44399092158751,
+        102.34697294830295
+      ]
+    },
+    {
+      "bg": {
+        "unmatched": 3905,
+        "size": 2025862,
+        "scale": 2.717901020992381e-14,
+        "max_abs": 9.414691248821327e-14
+      },
+      "encoded": {
+        "table": {
+          "unmatched": 3291,
+          "size": 6562560,
+          "scale": 2.8064831645958005e-14,
+          "max_abs": 4.547473508864641e-13
+        },
+        "start": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "cut": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "initial": {
+          "unmatched": 0,
+          "size": 206000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "saves": {
+          "unmatched": 0,
+          "size": 5000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "dtau_z": [
+        108.83528288164582,
+        96.4816378162611
+      ]
+    },
+    {
+      "bg": {
+        "unmatched": 33303,
+        "size": 2025862,
+        "scale": 1.8843309907989637e-15,
+        "max_abs": 7.275957614183426e-12
+      },
+      "encoded": {
+        "table": {
+          "unmatched": 16767,
+          "size": 6562560,
+          "scale": 1.2730911047496837e-14,
+          "max_abs": 1.1368683772161603e-13
+        },
+        "start": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "cut": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "initial": {
+          "unmatched": 0,
+          "size": 206000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "saves": {
+          "unmatched": 0,
+          "size": 5000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "dtau_z": [
+        115.92175548729566,
+        97.5421897458112
+      ]
+    },
+    {
+      "bg": {
+        "unmatched": 11046,
+        "size": 2025862,
+        "scale": 1.3925922561702304e-14,
+        "max_abs": 7.275957614183426e-12
+      },
+      "encoded": {
+        "table": {
+          "unmatched": 7027,
+          "size": 6562560,
+          "scale": 2.7558668115568796e-14,
+          "max_abs": 3.637978807091713e-12
+        },
+        "start": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "cut": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "initial": {
+          "unmatched": 0,
+          "size": 206000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "saves": {
+          "unmatched": 0,
+          "size": 5000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "dtau_z": [
+        99.54835264292737,
+        106.78820963581559
+      ]
+    },
+    {
+      "bg": {
+        "unmatched": 4057,
+        "size": 2025862,
+        "scale": 4.1323022797663457e-14,
+        "max_abs": 4.973799150320701e-14
+      },
+      "encoded": {
+        "table": {
+          "unmatched": 3767,
+          "size": 6562560,
+          "scale": 1.4164316207776527e-14,
+          "max_abs": 2.9558577807620168e-12
+        },
+        "start": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "cut": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "initial": {
+          "unmatched": 0,
+          "size": 206000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "saves": {
+          "unmatched": 0,
+          "size": 5000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "dtau_z": [
+        100.99907968109405,
+        103.97932485469853
+      ]
+    },
+    {
+      "bg": {
+        "unmatched": 1888,
+        "size": 2025862,
+        "scale": 3.03833869434031e-14,
+        "max_abs": 3.907985046680551e-14
+      },
+      "encoded": {
+        "table": {
+          "unmatched": 1733,
+          "size": 6562560,
+          "scale": 1.003421677481843e-14,
+          "max_abs": 4.320099833421409e-12
+        },
+        "start": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "cut": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "initial": {
+          "unmatched": 0,
+          "size": 206000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "saves": {
+          "unmatched": 0,
+          "size": 5000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "dtau_z": [
+        103.20402791321293,
+        96.91955778385724
+      ]
+    },
+    {
+      "bg": {
+        "unmatched": 2096,
+        "size": 2025862,
+        "scale": 3.187151400595086e-14,
+        "max_abs": 7.275957614183426e-12
+      },
+      "encoded": {
+        "table": {
+          "unmatched": 2068,
+          "size": 6562560,
+          "scale": 1.2822755932493722e-14,
+          "max_abs": 2.9558577807620168e-12
+        },
+        "start": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "cut": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "initial": {
+          "unmatched": 0,
+          "size": 206000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "saves": {
+          "unmatched": 0,
+          "size": 5000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "dtau_z": [
+        100.02934891309013,
+        94.72263868406448
+      ]
+    },
+    {
+      "bg": {
+        "unmatched": 2932,
+        "size": 2025862,
+        "scale": 3.0605680534444344e-15,
+        "max_abs": 7.275957614183426e-12
+      },
+      "encoded": {
+        "table": {
+          "unmatched": 3010,
+          "size": 6562560,
+          "scale": 2.1233434101212396e-14,
+          "max_abs": 3.410605131648481e-13
+        },
+        "start": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "cut": {
+          "unmatched": 0,
+          "size": 2000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "initial": {
+          "unmatched": 0,
+          "size": 206000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        },
+        "saves": {
+          "unmatched": 0,
+          "size": 5000,
+          "scale": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "dtau_z": [
+        96.95858045256189,
+        98.58010228883543
+      ]
+    }
+  ]
+}
