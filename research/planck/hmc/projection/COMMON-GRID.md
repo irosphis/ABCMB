@@ -146,3 +146,32 @@ Saved input positions, spectra, checks and commands are in two archive parts.
 
 [Part 1 of 2](https://drive.google.com/file/d/17WDfHv1sxoDvwZg8iarmr3-eNsRajX6H/view) ·
 [Part 2 of 2](https://drive.google.com/file/d/1WuAu6izQsg3yQDmPsICR6G53dubaDWBP/view)
+
+## Reduce storage while constructing the table
+
+The original comparison needs the complete FP64 and FP32 versions at
+the same time. The inference worker only consumes one of them. In the
+compact configuration, constructing the full FP64 cache followed by
+a cast of every tile kept both versions alive during setup.
+
+The streamed constructor evaluates the **same** FP64 Bessel code and
+uses a separate JAX cast after the tile is ready. It waits for that
+conversion and releases the FP64 reference before requesting the next
+tile. Time and wave coordinates, the integration measure, temperature
+and polarization sources, drift equations and angular lensing are
+unchanged. The original explicit two-table calculation is still available
+in the common-endpoint comparison.
+
+If $B$ is the total FP64 table size and $b$ the largest FP64 wave tile,
+the live storage required by the completed and in-flight table arrays
+drops from $B+B/2$ to at most $B/2+b$. On the 13-tile physical grid
+$B=3{,}117{,}975{,}552$ and $b=298{,}920{,}960$ bytes. The two bounds
+are 4,676,963,328 and 1,857,908,736 bytes. Kernel scratch, the histories,
+other arrays and allocator reservations are outside these bounds.
+
+[CPU tests](test_common_grid.py) use real tabulated radial functions
+with two and three families. A weak reference checks the release of
+each master object and a bitwise comparison checks the stored values
+against a post-cast of the full double cache. An object lifetime test
+cannot establish physical GPU memory use. For that, record the device
+allocator counters and sampled process footprint separately.

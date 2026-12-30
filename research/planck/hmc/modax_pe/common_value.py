@@ -28,28 +28,6 @@ def choose(ratio, margin, cached, original):
     return jnp.where(valid[:, None, None], sky, jnp.nan)
 
 
-def table_storage(cache, info, single_tables):
-    """Use the measured storage conversion without narrowing the interpolation grid."""
-    from .common_endpoints import cheaper_storage
-
-    size = sum(t.nbytes for t in cache.tables)
-    if (
-        info["storage"] != "float64"
-        or size != info["table_bytes"]
-        or not size
-        or any(t.dtype != jnp.float64 for t in cache.tables)
-    ):
-        raise ValueError("Expected the FP64 master table and its byte count")
-    if single_tables:
-        cache, _, _ = cheaper_storage((cache, None, None))
-    info.update(
-        storage=str(cache.tables[0].dtype),
-        table_bytes=sum(t.nbytes for t in cache.tables),
-        master_table_bytes=size,
-    )
-    return cache
-
-
 def build(solver, decode, host, prep, rows, moving, arrays, method, *, single_tables=False):
     from projection import common_grid
     from .common_endpoints import FIDUCIAL
@@ -70,8 +48,8 @@ def build(solver, decode, host, prep, rows, moving, arrays, method, *, single_ta
         lens_width=2,
         radials=3,
         context=arrays[1],
+        single_tables=single_tables,
     )
-    cache = table_storage(cache, info, single_tables)
     shared = pipeline.projection(decode, raw, rows)
     margin = info["schedule"]["margin"]
     inputs = jax.block_until_ready((arrays, cache, low))

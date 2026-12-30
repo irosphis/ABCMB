@@ -71,3 +71,46 @@ def test_lens_takes_raw_nodes_in_independent_batches():
             chunk(width)
     with pytest.raises(ValueError, match="three"):
         lens((raw[:, :2], *x[1:]))
+
+
+@pytest.mark.parametrize("radials", [2, 3])
+def test_release_each_double_tile_before_next_wave_panel(monkeypatch, radials):
+    """Build real ABCMB Bessel tiles and compare to a cast of the complete double grid."""
+    import weakref
+
+    grid = SimpleNamespace(
+        use_bessel_tables=True,
+        ksets=True,
+        k_axis_transfer=jnp.geomspace(0.0001, 0.35, 24),
+        k_node_matrix=jnp.eye(24),
+        lensing_ells_indices=jnp.array([0, 1, 4, 7, 12, 40, 60]),
+    )
+    chi = jnp.geomspace(13790.0, 1.0, 41)
+    measure = jnp.linspace(2.0, 17.0, len(chi))
+    settings = shared_sky.Schedule(tile=8, radials=radials)
+    args = grid, chi, measure, settings
+    blocks, master = shared_sky.build(*args, dtype=jnp.float64)
+    assert len(blocks) == 3
+    refs = []
+    original = shared_sky.build_tile
+
+    def record(*a, **kw):
+        assert not refs or refs[-1]() is None
+        assert kw["dtype"] == jnp.float64
+        tile = original(*a, **kw)
+        refs.append(weakref.ref(tile))
+        return tile
+
+    monkeypatch.setattr(shared_sky, "build_tile", record)
+    layout, compact = shared_sky.build(*args, dtype=jnp.float64, store_single=True)
+    assert len(refs) == 3 and all(ref() is None for ref in refs)
+    assert layout == blocks and compact.measure.dtype == compact.chi.dtype == jnp.float64
+    for actual, expected in zip(compact.tables, master.tables, strict=True):
+        assert actual.dtype == jnp.float32 and 2 * actual.nbytes == expected.nbytes
+        assert np.isfinite(actual).all() and np.any(np.asarray(actual))
+        np.testing.assert_array_equal(
+            np.asarray(actual).view(np.uint32),
+            np.asarray(expected.astype(jnp.float32)).view(np.uint32),
+        )
+    with pytest.raises(ValueError, match="double-precision"):
+        shared_sky.build(*args, dtype=jnp.float32, store_single=True)

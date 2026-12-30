@@ -79,6 +79,20 @@ def projector(ss, blocks, settings, low, angular, *, lens_width=2):
     return project
 
 
+def storage_info(cache, single_tables):
+    """Account for resident tables separately from transient FP64 master tiles."""
+    expected = jnp.float32 if single_tables else jnp.float64
+    if not cache.tables or any(t.dtype != expected or not t.size for t in cache.tables):
+        raise ValueError("Radial tile storage disagrees with the requested precision")
+    return dict(
+        table_bytes=sum(t.nbytes for t in cache.tables),
+        master_table_bytes=sum(t.size * 8 for t in cache.tables),
+        largest_master_tile_bytes=max(t.size * 8 for t in cache.tables),
+        build_storage="cast per tile" if single_tables else "double",
+        storage=str(cache.tables[0].dtype),
+    )
+
+
 def build(
     ss,
     geometry,
@@ -91,12 +105,15 @@ def build(
     radials=3,
     long_count=128,
     context=None,
+    single_tables=False,
 ):
     """Freeze the quadrature once, using an explicit fiducial physical background."""
     if chi.shape != measure.shape or chi.ndim != 1 or not np.all(np.diff(np.asarray(chi)) < 0):
         raise ValueError("Require decreasing reference distances and their quadrature weights")
     settings = shared_sky.Schedule(radials=radials, bounded=True, reduce_waves=True, order=order)
-    blocks, cache = shared_sky.build(ss, chi, measure, settings, dtype=jnp.float64)
+    blocks, cache = shared_sky.build(
+        ss, chi, measure, settings, dtype=jnp.float64, store_single=single_tables
+    )
     auxiliary, low = long_waves.make(ss, cache.chi, settings, width=long_count)
     angular = moving_angles.build(ss, method, False, nodes=True)
     if context is None:
@@ -108,8 +125,7 @@ def build(
         lens_width=lens_width,
         long_count=long_count,
         tiles=blocks,
-        table_bytes=sum(a.nbytes for a in cache.tables),
-        storage=str(cache.tables[0].dtype),
+        **storage_info(cache, single_tables),
         coordinate_system="rescaled and moving",
     )
     return call, (cache, context, auxiliary), info

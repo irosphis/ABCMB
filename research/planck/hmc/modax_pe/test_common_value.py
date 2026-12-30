@@ -42,20 +42,24 @@ def test_coverage_includes_rejected_locations():
 
 def test_alternate_table_record_and_native_fallback():
     from projection.shared_sky import Reference
-    from .common_value import table_storage
+    from projection.common_grid import storage_info
+    from .common_endpoints import cheaper_storage
 
     t = jnp.linspace(-2.4, 0.7, 24, dtype=jnp.float64).reshape(1, 1, 3, 8)
     grid = Reference(jnp.arange(8.0), jnp.ones(8), (t, -t))
-    info = dict(storage="float64", table_bytes=2 * t.nbytes, schedule=dict(margin=0.06, radials=3))
-    assert table_storage(grid, info, False) is grid
-    alt = table_storage(grid, info, True)
+    master = storage_info(grid, False)
+    assert master["master_table_bytes"] == master["table_bytes"] == 2 * t.nbytes
+    alt, _, _ = cheaper_storage((grid, None, None))
+    info = dict(storage_info(alt, True), schedule=dict(margin=0.06, radials=3))
+    assert info["largest_master_tile_bytes"] == t.nbytes
+    assert info["master_table_bytes"] == master["master_table_bytes"]
     assert alt.chi is grid.chi and alt.measure is grid.measure
     assert info["storage"] == "float32" and info["table_bytes"] == t.nbytes
     np.testing.assert_array_equal(alt.tables[0], np.asarray(t).astype(np.float32))
     result = audit(np.array([[[0.9, 1.0]]]), info, 1, 2)
     assert result["table_dtype"] == "float32" and result["fallback_per_chain"] == [1, 0]
     with pytest.raises(ValueError):
-        table_storage(alt, info, False)
+        storage_info(alt, False)
     info["table_bytes"] += 1
     with pytest.raises(ValueError, match="size"):
         audit(np.array([[[1.0]]]), info, 1, 1)

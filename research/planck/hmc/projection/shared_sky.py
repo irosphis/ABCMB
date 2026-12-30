@@ -109,7 +109,7 @@ def build_tile(indices, k, chi, *, dtype, chunk=8, radials=3):
     return jax.lax.map(part, k.reshape(-1, chunk)).reshape(len(k), len(indices), radials, len(chi))
 
 
-def build(ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32):
+def build(ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32, store_single=False):
     """Freeze before the first proposal, from one explicitly recorded reference input."""
     if not ss.use_bessel_tables or ss.ksets is None or not jax.config.x64_enabled:
         raise ValueError("Expected the sparse tabulated ABCMB x64 path")
@@ -122,9 +122,15 @@ def build(ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32):
         raise ValueError("Invalid fixed grid")
     if dtype not in (jnp.float32, jnp.float64):
         raise ValueError("Use single or double radial storage")
+    if type(store_single) is not bool or (store_single and dtype != jnp.float64):
+        raise ValueError("Post-casting requires double-precision tile generation")
     chunks = layout(ss, chi, settings)
-    tables = tuple(
-        jax.block_until_ready(
+
+    def tile(lo, hi, nl):
+        # Preserve the FP64 kernel and the independent conversion used by
+        # the two-table comparison. Finish the cast before requesting the
+        # next wave tile so its predecessor's FP64 buffer can be reused.
+        master = jax.block_until_ready(
             build_tile(
                 ss.lensing_ells_indices[:nl],
                 ss.k_axis_transfer[lo:hi],
@@ -134,8 +140,11 @@ def build(ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32):
                 chunk=int(np.gcd(8, hi - lo)),
             )
         )
-        for lo, hi, _, _, nl in chunks
-    )
+        if store_single:
+            return jax.block_until_ready(master.astype(jnp.float32))
+        return master
+
+    tables = tuple(tile(lo, hi, nl) for lo, hi, _, _, nl in chunks)
     return chunks, jax.tree.map(jax.lax.stop_gradient, Reference(chi, measure, tables))
 
 

@@ -10,7 +10,6 @@ import numpy as np
 
 from . import pipeline
 from .common_endpoints import FIDUCIAL, reference
-from .common_value import table_storage
 from .endpoint_batch import checked_result, prepare_batch
 from .evolution import solve
 from .measure import digest, measured, save, snapshot
@@ -43,9 +42,15 @@ def run(args, finish):
     (chi, measure), log["fiducial_s"] = measured(reference, solver, cpu, prep, n)
     start = time.perf_counter()
     raw, (cache, optics, native), info = common_grid.build(
-        solver.model.SS, solver.angular, chi, measure, method="combined", lens_width=2, radials=3
+        solver.model.SS,
+        solver.angular,
+        chi,
+        measure,
+        method="combined",
+        lens_width=2,
+        radials=3,
+        single_tables=True,
     )
-    cache = table_storage(cache, info, True)
     geometry = jax.block_until_ready((cache, optics, native))
     project = pipeline.projection(decode, raw, n)
     log["grid_s"] = time.perf_counter() - start
