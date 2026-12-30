@@ -609,6 +609,13 @@ if __name__ == "__main__":
     )
     p.add_argument("--bank-sha256", help="Required content digest of the pilot bank")
     p.add_argument(
+        "--pipeline-rounds",
+        choices=("apply", "measure"),
+        nargs="?",
+        const="apply",
+        help="Stage the next independent group across rounds within a single checkpoint block",
+    )
+    p.add_argument(
         "--linear-response",
         action="store_true",
         help="Vary the proposal response over six physical coordinates using the frozen pilot",
@@ -653,6 +660,10 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.pipeline_rounds and not (
+        args.pilot_bank is not None and args.chain_groups == 4 and args.prefetch
+    ):
+        p.error("Cross-round prefetch requires two endpoint groups and a frozen pilot")
     if args.chains == 32 and args.pilot_bank is None:
         p.error("Use the 32-chain pipeline with a verified derivative bank")
     if args.linear_response and not (args.pilot_kicks and args.chains in (16, 32)):

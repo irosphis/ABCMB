@@ -105,7 +105,35 @@ def launch(
         flush=True,
     )
     orbit = symmetric(jnp.asarray(origin), endpoint)
-    kernel = block(
+    control = block(
         None, steps=1, count=args.block, orbit=orbit, after=refreshed(after, kick, template)
     )
-    advance(args, report, state, (root, arrays), kernel, device, physical, compile_call)
+    report["pipeline_rounds"] = bool(args.pipeline_rounds)
+    if args.pipeline_rounds:
+        from . import round_pipeline
+
+        kernel = round_pipeline.block(
+            args.block,
+            shift,
+            jnp.asarray(origin),
+            decode,
+            score,
+            lowe,
+            after,
+            template,
+            center,
+            value,
+        )
+    else:
+        kernel = control
+    advance(
+        args,
+        report,
+        state,
+        (root, arrays),
+        kernel,
+        device,
+        physical,
+        compile_call,
+        round_control=control if args.pipeline_rounds == "measure" else None,
+    )

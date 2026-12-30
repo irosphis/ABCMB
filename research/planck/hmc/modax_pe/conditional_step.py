@@ -54,12 +54,23 @@ def build(data, names, center, spec, score, count, seed, shift, encode, decode, 
 def bind(propose, seed, shift, encode, decode, *, refresh=None):
     """Compose a conditional independence MH move after each physical transition."""
 
-    def after(current, cache, endpoint, accepted, root, diagnostic, *, columns=None):
+    def after(
+        current, cache, endpoint, accepted, root, diagnostic, *, columns=None, group_offset=None
+    ):
         key, z, lp, force, parts = current
         previous, iteration, *stored = cache
         if (refresh is None) != (columns is None) or len(stored) != int(columns is not None):
             raise ValueError("Force refresh and cached columns must be requested together")
-        if z.shape != shift.shape or root.shape != (z.shape[1],) * 2:
+
+        def active(array):
+            if group_offset is None:
+                return array
+            if len(shift) != 2 * len(z) or columns is not None:
+                raise ValueError("Expect two endpoint-only groups for the conditional update")
+            return jax.lax.dynamic_slice_in_dim(array, group_offset, len(z))
+
+        local_shift = active(shift)
+        if z.shape != local_shift.shape or root.shape != (z.shape[1],) * 2:
             raise ValueError("Invalid triangular foreground metric or shift")
         if endpoint.shape != previous.shape or endpoint.shape[0] != len(z):
             raise ValueError("Missing retained spectra for the previous physical states")
@@ -67,19 +78,19 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
         # On HMC rejection the old sky remains current. Only an accepted
         # physical endpoint may replace its chain's retained spectrum.
         cube = jnp.where(accepted[:, None, None], endpoint, previous)
-        x, ld = decode(z @ root.T + shift)[:2]
+        x, ld = decode(z @ root.T + local_shift)[:2]
 
         def update():
-            keys = refresh_keys(seed, iteration, len(z))
+            keys = active(refresh_keys(seed, iteration, len(shift)))
             y, trial, take, delta, ratio, number, valid = propose(keys, x, cube, parts)
             # Since the upper-right block is exactly zero, solve only
-            # for the new nuisance coordinates. Each chain has its own shift.
-            rhs = encode(y, jnp)[:, FIXED:] - shift[:, FIXED:]
+            # for the new nuisance coordinates. Each chain has its own local_shift.
+            rhs = encode(y, jnp)[:, FIXED:] - local_shift[:, FIXED:]
             rhs -= z[:, :FIXED] @ root[FIXED:, :FIXED].T
             tail = jax.scipy.linalg.solve_triangular(root[FIXED:, FIXED:], rhs.T, lower=True)
             candidate = z.at[:, FIXED:].set(tail.T)
             candidate = jnp.where((number > 0)[:, None], candidate, z)
-            roundtrip, proposed_ld = decode(candidate @ root.T + shift)[:2]
+            roundtrip, proposed_ld = decode(candidate @ root.T + local_shift)[:2]
             code, residual = checks(valid, root, z, candidate, x, y, roundtrip, parts, trial)
             # This ratio is in physical amplitude space. The transformed
             # density below includes the Jacobian for the NEXT HMC move.
@@ -133,7 +144,9 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
             retained = (*retained, jac)
 
             def recompute():
-                rows, _, backward = physical_pullback(final_z, root, lambda q: decode(q + shift))
+                rows, _, backward = physical_pullback(
+                    final_z, root, lambda q: decode(q + local_shift)
+                )
                 scored, gx, gc = refresh(rows, cube)
                 new_force = backward(pullback(gx, gc, jac))
                 ok = jnp.all(jnp.abs(scored - final_parts) < 1e-8, axis=1)

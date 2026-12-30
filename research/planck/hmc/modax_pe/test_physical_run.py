@@ -113,6 +113,16 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert "--linear-response" in wide
     command.extend(["--chains", "32"])
     for width in (16, 8):
+        command.append("--pipeline-rounds")
+        if width == 16:
+            runner.main()
+            assert (
+                "--pipeline-rounds" in json.loads((work / "invocation.json").read_text())["sampler"]
+            )
+        else:
+            with pytest.raises(SystemExit):
+                runner.main()
+        command.pop()
         runner.main()
         pop = json.loads((work / "invocation.json").read_text())["sampler"]
         assert pop[pop.index("--chains") + 1] == "32"

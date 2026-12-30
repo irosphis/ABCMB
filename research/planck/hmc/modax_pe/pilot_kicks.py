@@ -62,20 +62,30 @@ def residual_kick(position, momentum, force, origin, duration):
     )
 
 
+def propose(initial, origin, dt):
+    """First half kick and rotation, before any background is requested."""
+    q = initial.position
+    p = residual_kick(q, initial.momentum, initial.logdensity_grad, origin, dt * 0.5)
+    return rotate_core(q, p, origin, dt)
+
+
+def finish(y, p, origin, dt, output):
+    """Complete a candidate using its own freshly integrated sky."""
+    parts, ld, rows, g, c = output
+    v = residual_kick(y, p, g, origin, dt * 0.5)
+    state = IntegratorState(y, v, parts.sum(-1) + ld, g)
+    record = dict(position=y, force=g, parts=parts, ld=ld, trial=rows, c=c)
+    return state, jax.tree.map(lambda a: a[None], record)
+
+
 def symmetric(origin, evaluate):
     """One kick, exact reference rotation, one kick. Reuse the starting force."""
 
     def orbit(initial, dt, steps, root, *context):
         if steps != 1 or initial.position.shape != origin.shape or origin.shape[1] <= FIXED:
             raise ValueError("Require a single rotation and a separate foreground update")
-        q = initial.position
-        p = residual_kick(q, initial.momentum, initial.logdensity_grad, origin, dt * 0.5)
-        y, p = rotate_core(q, p, origin, dt)
-        parts, ld, rows, g, c = evaluate(y, root, *context)
-        v = residual_kick(y, p, g, origin, dt * 0.5)
-        state = IntegratorState(y, v, parts.sum(-1) + ld, g)
-        record = dict(position=y, force=g, parts=parts, ld=ld, trial=rows, c=c)
-        return state, jax.tree.map(lambda a: a[None], record)
+        y, p = propose(initial, origin, dt)
+        return finish(y, p, origin, dt, evaluate(y, root, *context))
 
     return orbit
 

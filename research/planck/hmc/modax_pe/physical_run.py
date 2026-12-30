@@ -264,6 +264,13 @@ def main():
         help="Skip homogeneous optical-depth directions on an anchored physical orbit",
     )
     p.add_argument(
+        "--pipeline-rounds",
+        choices=("apply", "measure"),
+        nargs="?",
+        const="apply",
+        help="Overlap backgrounds across rounds in a two-group response run",
+    )
+    p.add_argument(
         "--linear-response",
         action="store_true",
         help="Add position-dependent terms to the fixed pilot pullback",
@@ -327,6 +334,10 @@ def main():
     chains = args.chains if args.chains is not None else default_chains
     if chains != default_chains and not (chains == 32 and args.pilot_bank is not None):
         p.error("The only alternate population is 32 chains with a verified response bank")
+    if args.pipeline_rounds and (
+        args.pilot_bank is None or chains != (32 if args.wide_endpoint else 16)
+    ):
+        p.error("Use two physical groups with a verified derivative bank for --pipeline-rounds")
     work.mkdir(parents=True, exist_ok=True)
     data = data_directory(work, args.data, args.archive)
     command = [
@@ -347,6 +358,8 @@ def main():
         command.extend(["--passive-tau", args.passive_tau])
     if args.linear_response:
         command.append("--linear-response")
+    if args.pipeline_rounds:
+        command.extend(["--pipeline-rounds", args.pipeline_rounds])
     if args.pilot_bank is not None:
         # The split engine joins two force groups for each physical endpoint.
         groups = 2 * chains // (16 if args.wide_endpoint else 8)

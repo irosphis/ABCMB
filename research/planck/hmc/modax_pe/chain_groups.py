@@ -188,6 +188,9 @@ def production_work(report):
             raise ValueError("A pilot orbit uses one endpoint without midpoint calls")
         steps = 0
     crossing = report.get("interleave", False)
+    rounds = report.get("pipeline_rounds", False)
+    if rounds and (not report.get("pilot_bank") or value_groups != 2 or not report.get("prefetch")):
+        raise ValueError("Cross-round scheduling requires two endpoint groups and a bank")
     result = {"endpoint": {}, "force": {}, "prefetched_blocks": 0}
     for block in report["series"]:
         # split_model binds the endpoint first. A resumed allocation may
@@ -200,12 +203,16 @@ def production_work(report):
         else:
             value, force = block["host"]
         enabled = bool(value["queued"])
+        if rounds and not enabled:
+            raise ValueError("Cross-round background producer is idle")
         result["prefetched_blocks"] += int(enabled)
         for name, stats, calls, changes, width in (
             ("endpoint", value, 1, 1, value_groups),
             ("force", force, steps, max(0, steps - 1), groups),
         ):
             across = changes * count if crossing and enabled else 0
+            if rounds and name == "endpoint":
+                across = count - 1
             queued = calls * (width - 1) * count + across if enabled else 0
             if (
                 stats["calls"] != calls * width * count

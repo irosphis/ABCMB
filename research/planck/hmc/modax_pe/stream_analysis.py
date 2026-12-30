@@ -234,6 +234,8 @@ def analyze(base, out, controls):
             value_groups=s.get("value_groups", s.get("chain_groups", 1)),
             value_group_size=s.get("value_group_size", s.get("group_size", s["chains"])),
             prefetch=s.get("prefetch", False),
+            pipeline_rounds=s.get("pipeline_rounds", False),
+            round_comparison=s.get("round_comparison"),
             interleave=s.get("interleave", False),
             prefetch_check=s.get("prefetch_check"),
             host_counters=s.get("host_counters"),

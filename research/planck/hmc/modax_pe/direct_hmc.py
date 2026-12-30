@@ -100,6 +100,29 @@ def verlet(evaluate):
     )
 
 
+def complete(key, keys, start, end, history, parts, root, after, tail, enabled, columns=None):
+    """Resolve the HMC and optional foreground tests in either scan layout."""
+    result, accepted, prob, delta = decide(keys, start, end)
+    kept = jnp.where(accepted[:, None], history["parts"][-1], parts)
+    new = (key, result.position, result.logdensity, result.logdensity_grad, kept)
+    extra = {}
+    if after is not None:
+        new, extra = after(new, tail, history["c"][-1], accepted, root, enabled, columns=columns)
+    trace = dict(
+        **extra,
+        accepted=accepted,
+        prob=prob,
+        delta=delta,
+        keys=keys,
+        p0=start.momentum,
+        p1=end.momentum,
+        retained=new[4],
+        logp=new[2],
+        z=new[1],
+    )
+    return new, trace
+
+
 def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
     """Batch chains along the leading axis and advance time sequentially.
 
@@ -159,27 +182,10 @@ def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
                 history = jax.tree.map(
                     lambda a, b: jnp.concatenate((a, b[None]), axis=0), prefix, last
                 )
-            result, accepted, prob, delta = decide(keys, start, end)
-            kept = jnp.where(accepted[:, None], history["parts"][-1], parts)
-            new = (key, result.position, result.logdensity, result.logdensity_grad, kept)
-            extra = {}
-            if after is not None:
-                new, extra = after(
-                    new, carry[5:], history["c"][-1], accepted, root, enabled, columns=columns
-                )
-            trace = dict(
-                **history,
-                **extra,
-                accepted=accepted,
-                prob=prob,
-                delta=delta,
-                keys=keys,
-                p0=start.momentum,
-                p1=end.momentum,
-                retained=new[4],
-                logp=new[2],
-                z=new[1],
+            new, summary = complete(
+                key, keys, start, end, history, parts, root, after, carry[5:], enabled, columns
             )
+            trace = dict(**history, **summary)
             return new, trace
 
         return jax.lax.scan(move, state, launches, length=count)

@@ -132,12 +132,15 @@ def sample(
     advance(args, report, state, context, kernel, device, physical, compile_call)
 
 
-def advance(args, report, state, context, kernel, device, physical, compile_call):
+def advance(
+    args, report, state, context, kernel, device, physical, compile_call, *, round_control=None
+):
     """Run a complete warm scan with checkpointed history and a fresh reverse block."""
     from .continuation import recover, seal
 
     out = args.out
     first, state = recover(args, report, state, device)
+    compare_from = state if round_control is not None else None
     root = context[0]
     dt = jnp.asarray(args.dt, dtype=state[1].dtype)
     scan, disabled = instrument(kernel, state, args.block)
@@ -200,6 +203,21 @@ def advance(args, report, state, context, kernel, device, physical, compile_call
     snapshot(out, report)
     report["reverse"] = audit(out, runner, before, dt, context, trace, first_sky=True)
     snapshot(out, report)
+    if round_control is not None:
+        from .round_pipeline import compare
+
+        report["round_comparison"] = compare(
+            runner,
+            round_control,
+            args.block,
+            compare_from,
+            before,
+            dt,
+            context,
+            compile_call,
+            report["host_counters"],
+        )
+        snapshot(out, report)
 
 
 def run(args):
