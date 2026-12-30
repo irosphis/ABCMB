@@ -79,3 +79,36 @@ covering 6,482,792 returned array elements. The first release reduced
 process RSS from 3,415,596 to 2,118,956 KiB (1.24 GiB). It took 9.52 s,
 including cache and garbage collection. The second took 3.72 s.
 This isolated check excludes CUDA compilation and the transition scan.
+
+## Live T4 run
+
+Commit `b5b0b5a` finished the same optical schedule, initial positions
+and seed using the bounded build on a new T4 allocation. The two
+retirements took 11.56 s together.
+
+| Stage | RSS before, MiB | RSS after, MiB | Elapsed s |
+| --- | ---: | ---: | ---: |
+| Metric pilot (four ODE directions) | 8,727 | 4,145 | 7.13 |
+| Isolated proposal and exact score | 6,102 | 4,187 | 4.43 |
+
+Lowering the scan took 29.92 s and compilation took 141.75 s. Cumulative
+process high water was 9,254,880 KiB through this build. The GPU session
+peaked at 9,431 MiB. The worker finished all 512 rounds for 16 chains
+and the 128 reverse paths. The [statistical result](TAU-KICK.md#live-result)
+is a separate check. The earlier failed build gives no baseline scan
+time. Source revisions and T4 allocations differ.
+
+All FP64 initialization arrays in `initial.npz` matched byte for byte.
+Of 35 arrays covering initialization, pilot columns and metric,
+18 differed. Mixed pilot columns already differ **before** the first
+retirement. Relative L2 differences for the spectra, spectral Jacobian
+and gradient were respectively $6.67\times10^{-13}$, $9.27\times10^{-12}$
+and $7.90\times10^{-8}$. The largest absolute Plik difference was
+$2.13\times10^{-6}$, the original SimAll values were unchanged and
+the metric root differed by at most $2.12\times10^{-8}$. This comparison
+cannot attribute those differences to the build change.
+
+The sampler returned zero. Its parent returned one when a Colab inline
+backend prevented Matplotlib import during subsequent CPU analysis.
+[Replaying the saved blocks](RUN.md#recovering-a-completed-run-after-a-plotting-failure)
+on CPU recovered the diagnostics. The archive keeps the two exit codes.

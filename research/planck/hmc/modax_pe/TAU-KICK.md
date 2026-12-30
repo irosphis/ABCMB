@@ -117,3 +117,45 @@ python "$HMC/modax_pe/physical_run.py" optical "$WORK" \
 
 See [the run instructions](RUN.md) for data, separate CPU checks
 and checkpoint handling.
+
+## Live result
+
+[Corner plot](https://drive.google.com/file/d/15DaakkqlN9mH3m_XPzb-wGy6y5zM8Wmd/view)
+· [CLASS comparison](https://drive.google.com/file/d/1kR2QkgVgLL1n0izpjYd4oDEyBpuT8Ji3/view)
+· [Bounded build and CPU recovery](BUILD-LIFETIME.md#live-t4-run)
+
+Both T4 jobs use a moving FP64 endpoint, full Plik TTTEEE, Commander
+and unmodified SimAll. Each uses 16 chains, 512 rounds and a discard
+of 128 rounds. A warm round advances all 16 chains. Rates below divide
+the smallest ESS across 27 coordinates by elapsed seconds through the
+last forward block, including startup.
+
+| Quantity | Four live ODE directions | Optical only |
+| --- | ---: | ---: |
+| Warm round, s | 9.360 | 7.178 |
+| First block including startup, s | 1,167 | 1,496 |
+| Through last block, s | 5,894 | 5,118 |
+| HMC acceptance | 0.854 | 0.766 |
+| Minimum bulk / tail ESS | 2,480 / 1,505 | 2,033 / 1,038 |
+| Minimum bulk / tail ESS per s | 0.421 / 0.255 | 0.397 / 0.203 |
+| Maximum rank-normalized R-hat | 1.00462 | 1.01104 |
+
+The single tangent saved 23.3% per warm round. The weakest coordinate
+changed from the thermal SZ amplitude to h for both ESS measures.
+Cold matter density (1.01104) and h (1.01012) missed the 1.01 R-hat
+cut. Keep the four-direction proposal for the live reference.
+These are separate runs with different seeds and build schedules.
+The optical run is excluded from the constraint table.
+
+All 128 optical reverse paths returned to within $1.78\times10^{-15}$
+in position. The largest absolute log-ratio closure error was
+$1.50\times10^{-5}$ or less. No reverse SimAll entry changed. The
+independent CPU Cobaya wrapper rescored 3,136 rows, including controls.
+This tests the interfaces and shared spectra. Both wrappers use clipy.
+
+### Private numerical archive
+
+[Part 1 of 4](https://drive.google.com/file/d/1X1xQlVPBvwKxnSXPWYG41AGwi6zasA-2/view) ·
+[Part 2 of 4](https://drive.google.com/file/d/19trcffl3cpuQVi150tBL5pq7fXE6MBTA/view) ·
+[Part 3 of 4](https://drive.google.com/file/d/1gBK8LL6iZX55ZmuG7cor9H3hyewvaRtS/view) ·
+[Part 4 of 4](https://drive.google.com/file/d/1nZjK8cJep8dsCTZ9z1emMGV23NcRy9ap/view)
