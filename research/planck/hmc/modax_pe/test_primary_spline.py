@@ -66,6 +66,14 @@ def test_bind_verify_and_label(tmp_path, split, kind):
                 endpoint_sky="ordered-offset",
             )
             assert check(tmp_path, combined) == kind
+            wide = dict(
+                combined,
+                endpoint_sky="ordered-offset-batch",
+                common_grid={**shared, "method": "offset-batch"},
+            )
+            assert check(tmp_path, wide) == kind
+            with pytest.raises(ValueError, match="angular"):
+                check(tmp_path, dict(wide, common_grid=shared))
             with pytest.raises(ValueError, match="label"):
                 check(tmp_path / "lost", {"common_grid": shared})
             assert sky_source(True, shared, "sss", kind).endswith("-sss-" + kind)
@@ -99,3 +107,21 @@ def test_incompatible_targets():
     ):
         with pytest.raises(SystemExit):
             check_spline(parser, SimpleNamespace(**{**vars(options), key: value}))
+
+
+def test_only_the_shared_operator_uses_wide_wigner_batches():
+    from .endpoint_plan import projection_pair
+
+    sky = "ordered-offset-batch"
+    with pytest.raises(ValueError, match="common"):
+        projection_pair(sky, False)
+    assert projection_pair(sky, True) == ("ordered-offset", "offset-batch")
+    assert projection_pair("ordered-grouped", True) == ("ordered-grouped", "grouped")
+    assert projection_pair("spin-offset", False) == ("spin-offset", None)
+    parser = argparse.ArgumentParser()
+    for primary in (None, "quintic"):
+        args = SimpleNamespace(primary_spline=primary, endpoint_sky=sky, common_grid=False)
+        with pytest.raises(SystemExit):
+            check_spline(parser, args)
+        args.common_grid = True
+        check_spline(parser, args)

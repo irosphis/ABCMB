@@ -144,7 +144,7 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
         recipe = json.loads((work / "invocation.json").read_text())["sampler"]
         assert recipe[6:9] == ["--split", "--selected-saves", "--chains"]
         assert recipe[recipe.index("--phase-precision") + 1] == trial
-        for endpoint in ("ordered-combined", "ordered-offset"):
+        for endpoint in ("ordered-combined", "ordered-offset", "ordered-offset-batch"):
             command[command.index("--endpoint-sky") + 1] = endpoint
             command.extend(["--primary-spline", "quintic"])
             runner.main()

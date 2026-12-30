@@ -14,9 +14,10 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
     from projection import debye_pair, lens_map
     from projection.options import Projection
     from .stream import FULL_SKIES, PAIRED_SKIES, angle_method, full_inputs
-    from .endpoint_plan import SPLINE_SKIES
+    from .endpoint_plan import SPLINE_SKIES, BATCH_SKIES
 
-    assert set(SPLINE_SKIES) <= set(FULL_SKIES)
+    assert set(SPLINE_SKIES) <= set(FULL_SKIES) | set(BATCH_SKIES)
+    assert set(BATCH_SKIES).isdisjoint(FULL_SKIES)
 
     solver = SimpleNamespace(
         model=SimpleNamespace(SS=object()),

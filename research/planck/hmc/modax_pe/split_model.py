@@ -239,12 +239,15 @@ def build(
             h, status, _ = direct(table, start, cut, initial, saves)
             return h, status
 
-    full, target_arrays, target_projection = endpoint_sky(solver, decode, args.endpoint_sky)
+    from .endpoint_plan import projection_pair
+
+    common = getattr(args, "common_grid", False)
+    fallback, shared = projection_pair(args.endpoint_sky, common)
+    full, target_arrays, target_projection = endpoint_sky(solver, decode, fallback)
     if getattr(args, "primary_spline", None):
         from .primary_spline import install
 
         target_arrays = install(args, log, ss, target_arrays)
-    common = getattr(args, "common_grid", False)
     if common:
         from . import common_value
 
@@ -258,7 +261,7 @@ def build(
             len(value_example),
             full,
             target_arrays,
-            angle_method(args.endpoint_sky),
+            shared,
             single_tables=args.single_tables,
         )
         log["common_grid"]["primary_spline"] = getattr(args, "primary_spline", None) or "cubic"

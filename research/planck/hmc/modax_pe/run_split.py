@@ -11,6 +11,7 @@ import numpy as np
 from dynamics import amplitude_coordinates, coordinates
 from score import make_force, pullback
 
+from .endpoint_plan import BATCH_SKIES
 from .stream import FULL_SKIES
 from .direct_hmc import block, value_force
 from .measure import begin, digest, measured, save, snapshot, timed
@@ -527,7 +528,7 @@ if __name__ == "__main__":
     )
     p.add_argument(
         "--endpoint-sky",
-        choices=FULL_SKIES,
+        choices=(*FULL_SKIES, *BATCH_SKIES),
         default="native",
         help="Full-angle moving FP64 projection for both sides of the Metropolis test",
     )

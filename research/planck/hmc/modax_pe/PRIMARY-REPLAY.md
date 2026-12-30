@@ -141,3 +141,15 @@ more comparable than either stage alone. This is a matched conditional
 forward test. A speed ratio here does not estimate posterior throughput.
 The importance-weight overlap and residuals against tight CLASS describe
 the particular configurations tested and the retained region only.
+
+## Reuse the full angular batch in a chain
+
+For a separate trial, use `--endpoint-sky ordered-offset-batch`
+with `--common-grid` in the physical response command. The operator
+combines the angular powers for all rows in the current endpoint
+batch. It does not join foreground moves or independent chains'
+acceptance tests. A row outside the supported radial range retains
+the original pairwise moving projection with the same offset
+recurrence. The checkpoint identifies the exact shared operator.
+A different angular layout must start a new run, since floating-point
+order can affect discrete likelihood decisions.

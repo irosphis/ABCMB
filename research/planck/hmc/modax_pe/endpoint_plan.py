@@ -5,7 +5,8 @@ from dataclasses import dataclass
 
 # Shared by the standard-library launcher and the two physical drivers.
 FULL_ANGLES = ("combined", "grouped", "offset")
-TABLE_SKIES = tuple("ordered-" + angular for angular in FULL_ANGLES)
+BATCH_SKIES = ("ordered-offset-batch",)
+TABLE_SKIES = tuple("ordered-" + angular for angular in FULL_ANGLES) + BATCH_SKIES
 SPLINE_SKIES = (*TABLE_SKIES, *("spin-" + angular for angular in FULL_ANGLES))
 
 
@@ -83,7 +84,19 @@ def spline_option(parser):
     )
 
 
+def projection_pair(variant, common):
+    """Return the moving fallback and the optional common-grid method for a physical trial."""
+    if variant in BATCH_SKIES and not common:
+        raise ValueError("A population-wide Wigner transform requires --common-grid")
+    moving = variant.removesuffix("-batch") if variant in BATCH_SKIES else variant
+    return moving, variant.removeprefix("ordered-") if common else None
+
+
 def check_spline(parser, args):
+    try:
+        projection_pair(args.endpoint_sky, getattr(args, "common_grid", False))
+    except ValueError as err:
+        parser.error(str(err))
     if args.primary_spline and (
         getattr(args, "ode_precision", "double") != "double"
         or (getattr(args, "common_grid", False) and args.endpoint_sky not in TABLE_SKIES)
