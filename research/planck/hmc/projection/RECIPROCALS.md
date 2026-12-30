@@ -96,3 +96,57 @@ These figures exclude pressure from the rest of the projection.
 On the GPU, replace the final word `reciprocals` with `layouts` in the
 command above for a six-way comparison. Each layout occupies each
 launch rank once. The original three-way command still works.
+
+## Six full-angle projections on a Tesla T4
+
+[Measured arrays](radial-t4.json) · [Complete numerical archive](https://drive.google.com/file/d/1GPYfgDgzRpJvekmsKwGg8w9Zf4TKXzGB/view)
+· [Measured source revision](https://github.com/irosphis/ABCMB/commit/cc735256f52e1a102369d5125d77a8f084b0f83a)
+
+Each measurement uses the same full FP64 physical histories across
+six layouts. Six batches of eight give 48 distinct positions. Rotate
+the order so each kernel occupies every rank once, then compare the
+timings within each batch. A joint call uses the four perturbation
+derivatives and also returns the two primordial columns. The times
+below are synchronized medians in seconds for eight positions, from
+history to lensed spectra. They exclude integration and scoring.
+
+| Implementation | Value | Joint | Median paired value speedup | Max change in value log likelihood |
+| --- | ---: | ---: | ---: | ---: |
+| packed | 1.33849 | 5.19448 | 1.000 | 0 |
+| inverse | 1.18376 | 4.95631 | 1.132 | 3.86e-11 |
+| ordered | 1.08039 | 4.92652 | 1.239 | 3.86e-11 |
+| crossing | 1.18284 | 4.97866 | 1.132 | 4.57e-11 |
+| medium | 1.31617 | 5.02669 | 1.019 | 9.77e-11 |
+| short | 1.59425 | 5.17169 | 0.840 | 1.23e-10 |
+
+The ordered version won every matched comparison against packed.
+The six ratios were 1.227–1.239 for values and 1.047–1.058 for the
+joint calculation. The reciprocal factorization supplies the first
+part of the gain. Using the monotonicity of the moving argument for
+loop boundaries gives a further median factor of 1.094 over inverse
+for values. Reducing the degree by increasing the table to 211 MiB
+made value evaluation slower. The measurement does not separate
+cache misses from instruction scheduling.
+
+In a separate synchronized stage profile of each batch's first pair,
+the radial kernel fell from 0.24070 to 0.16777 seconds. Source
+construction, power integration, lensing potential and angular
+correlation took 0.00738, 0.00058, 0.02590 and 0.06969 seconds
+respectively. These separate calls introduce extra synchronization.
+The primary difference is inside the radial operator.
+
+For ordered, the maximum relative change in spectral derivative norm
+was 5.89e-16 or less. The corresponding maximum change in the scaled
+smooth physical score was below 4.67e-12. The original SimAll values
+agreed for all six layouts in both calls. A separate Cobaya/clipy CPU
+worker verified the three likelihood terms and prior for 576 saved
+rows. The largest absolute component error was below 4.78e-12.
+Both interfaces use clipy.
+
+The first ordered value and joint calls including compilation took
+12.56 and 38.10 seconds, after the same control had loaded shared
+code. Setup of the common FP64 coefficient table took 5.33 seconds.
+Peak board use during this comparison was 11,067 MiB with multiple
+layouts resident. Total pipeline time was 1,547.6 seconds including
+the physical preparations. The measured projection gain alone does
+not determine sampling throughput.
