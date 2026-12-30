@@ -91,10 +91,20 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     flags = frozen["sampler"]
     assert flags[flags.index("--endpoint-sky") + 1] == "crossing"
     assert flags[flags.index("--pilot-bank") + 1] == str(derivatives)
+    command.append("--wide-endpoint")
+    runner.main()
+    wide = json.loads((work / "invocation.json").read_text())["sampler"]
+    assert wide[wide.index("--chain-groups") + 1] == "2"
+    assert "--join-values" in wide and "--prefetch" not in wide
+    command.pop()
     derivatives.write_bytes(b"changed derivative data")
     with pytest.raises(SystemExit):
         runner.main()
     command[:] = command[:-6]
+    command.append("--wide-endpoint")
+    with pytest.raises(SystemExit):
+        runner.main()
+    command.pop()
     item.write_bytes(b"modified")
     with pytest.raises(ValueError, match="component"):
         runner.main()

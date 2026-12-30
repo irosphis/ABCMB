@@ -243,6 +243,11 @@ def main():
     p.add_argument("--pilot-bank", type=Path, help="Trusted response derivative file")
     p.add_argument("--bank-sha256", help="Expected digest of the derivative file")
     p.add_argument(
+        "--wide-endpoint",
+        action="store_true",
+        help="With a pilot bank, evolve all 16 endpoints together and disable group prefetch",
+    )
+    p.add_argument(
         "--endpoint-sky",
         choices=("packed", "inverse", "ordered", "crossing", "medium", "short"),
         default="packed",
@@ -265,6 +270,8 @@ def main():
             p.error("Pass the executable Python in the Cobaya reference environment")
     if digest(args.positions) != PILOT_SHA:
         p.error("Use the reported CLASS pilot bank. For a different bank use suite.sh directly")
+    if args.wide_endpoint and args.pilot_bank is None:
+        p.error("An all-chain endpoint requires a frozen response bank")
     if (args.pilot_bank is None) != (args.bank_sha256 is None):
         p.error("Provide both --pilot-bank and --bank-sha256")
     if args.pilot_bank is not None and (
@@ -283,6 +290,9 @@ def main():
         *flags(args.schedule, args.blocks, args.seed),
     ]
     command[command.index("--endpoint-sky") + 1] = args.endpoint_sky
+    if args.wide_endpoint:
+        command[command.index("--chain-groups") + 1] = "2"
+        command.remove("--prefetch")
     if args.pilot_bank is not None:
         command += [
             "--pilot-bank",

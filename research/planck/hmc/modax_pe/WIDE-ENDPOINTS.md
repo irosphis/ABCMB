@@ -55,3 +55,14 @@ bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" endpoints positions.npz
 JAX_ENABLE_X64=true JAX_PLATFORMS=cpu python -m modax_pe.endpoint_resolution \
   out "$BASE/paired" "$TIGHT/tight" comparison.json --bands-data "$DATA"
 ```
+
+## Selecting the same layout in the HMC scan
+
+For a [reused pilot](PILOT-BANK.md) pass `--wide-endpoint` to
+`physical_run.py response`. The driver joins two groups of eight and
+removes `--prefetch`, since no second group remains. The ordinary
+response recipe joins four groups of four into two groups of eight
+and overlaps the two. In both cases, the moving sky uses pairs.
+Changing the grouping changes the restart signature. The wider mode
+requires a fresh run. It does not alter the number of chains, the pilot
+response, the transition law or the number of physical solves.

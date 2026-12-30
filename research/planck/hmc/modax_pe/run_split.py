@@ -666,13 +666,19 @@ if __name__ == "__main__":
         p.error("Use a joined shared-wave core orbit with delayed tau and reduced lensing blocks")
     if args.foreground < 0:
         p.error("Use a nonnegative conditional foreground count")
+    # With a derivative file no midpoint or device pilot uses the force groups.
+    # Pairing two virtual groups gives one FP64 batch and eliminates the loop.
+    wide = args.pilot_bank is not None and args.chain_groups == 2 and not args.prefetch
     if args.join_values and (
-        args.chain_groups != 4
+        (args.chain_groups != 4 and not wide)
         or args.chains != 16
         or not (args.interleave or args.pilot_kicks)
         or args.groups
     ):
-        p.error("Use four groups of four chains, no save windows and interleaving or pilot kicks")
+        p.error(
+            "Join 16 chains without save windows in four interleaved or pilot groups, "
+            "or two groups with a pilot bank and no prefetch"
+        )
     if args.interleave and not args.prefetch:
         p.error("Interleaving needs the ordered chain-group producer (--prefetch)")
     if args.prefetch and args.chain_groups == 1:
