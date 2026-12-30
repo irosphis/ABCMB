@@ -173,3 +173,72 @@ almost a factor of three for both variables, with little benefit
 to the measured RMS. The two fifth-degree maps advance to the
 physical comparison. The raw reconstruction test alone cannot
 determine which one gives better cosmological parameter estimates.
+
+## Matched physical comparison on one T4
+
+[Measured values](multipoles-t4.json) · [Figure](https://drive.google.com/file/d/1usWBzYSBtQsEFBmQyeqrLuPCrPw1mCCj/view) ·
+[Figure code](multipole_impact.py) · [CLASS resolution](../reference/PHYSICAL-PAIRS.md)
+
+On 768 retained 27-parameter positions, changing the interpolation
+matrix reduced the centered RMS difference from tight CLASS by **30%**.
+The transfer functions, 130 sparse multipoles, full angular calculation
+and three separate Planck likelihoods were otherwise unchanged. Each
+group of 16 positions shared its FP64 perturbation solve across the
+three interpolation tests. No physical history was shared between
+distinct positions. The revision was `37ef53a`.
+
+| Interpolation | Warm projection + Planck, s | Centered RMS | Max absolute difference | SimAll changes vs CLASS |
+| --- | ---: | ---: | ---: | ---: |
+| Cubic Cl | 1.76379 | 0.16376 | 0.68292 | 675 |
+| Quintic Cl | 1.76322 | 0.11390 | 0.42242 | 675 |
+| Quintic Dl | 1.76305 | 0.11399 | 0.42868 | 673 |
+
+The times average 42 warm groups in balanced order. The median
+paired cubic/quintic Cl time ratio was 0.99997. The perturbation
+calculation added 0.943 s per group. Worker wall time was 805 s
+including startup and all three projections. Sampled board peak was
+5,051 MiB. A separate CPU Cobaya/clipy process verified 2,304 saved
+inputs with maximum component error below 5.46e-12.
+
+The following entries are the tight CLASS mean minus the indicated
+ABCMB mean, in posterior SD, with paired Monte Carlo errors. Each
+column reweights the same original positions. The Kish fractions
+relative to equal weights were 0.989 for quintic Cl and 0.974 for
+tight CLASS. They do not account for chain autocorrelation.
+
+| Parameter | Cubic Cl | Quintic Cl | Quintic Dl |
+| --- | ---: | ---: | ---: |
+| Baryon density | −0.02463 ± 0.00566 | −0.00272 ± 0.00427 | −0.00372 ± 0.00428 |
+| Cold matter density | +0.05347 ± 0.00571 | +0.00113 ± 0.00420 | +0.00206 ± 0.00421 |
+| H0 | −0.06581 ± 0.00591 | −0.00452 ± 0.00428 | −0.00532 ± 0.00429 |
+| Optical depth | −0.00513 ± 0.00583 | −0.01664 ± 0.00397 | −0.01624 ± 0.00398 |
+| Log amplitude | +0.01848 ± 0.00629 | −0.00433 ± 0.00416 | −0.00371 ± 0.00416 |
+| Scalar tilt | −0.05056 ± 0.00609 | −0.00692 ± 0.00426 | −0.00750 ± 0.00427 |
+
+The $H_0$ correction from moving to quintic Cl alone is −0.06129 SD.
+It accounts for most of the earlier difference on these inputs.
+Five cosmological shifts shrink. The exception is optical depth.
+For its remaining −0.01664 SD shift, the additive band attribution is
+−0.01383 from TE, −0.00549 from TT, +0.00051 from EE, +0.00069 from
+Commander and +0.00148 from SimAll. Removing the discrete lowE term
+would change the posterior and would leave the leading TE contribution.
+The decomposition concerns the likelihood response and does not
+identify which physical model or numerical method causes the residual.
+
+Use the quintic Cl option for the next sampling comparison. It improved
+the separate reconstruction check and the physical comparison at no
+measurable cost here. The tiny Cl versus Dl difference in total RMS
+does not establish a general preference. The original cubic remains
+the default. Never concatenate posterior draws across these targets.
+
+Rebuild the figure from the projection directory with
+
+```bash
+python multipole_impact.py raw-multipoles.json multipoles-t4.json impact
+```
+
+Owner archives with the matched inputs, execution record and numerical checks
+
+[Part 1 of 3](https://drive.google.com/file/d/1HCgLWnhzw-p-oV5yLxNCjg7469BOLV3d/view) ·
+[Part 2 of 3](https://drive.google.com/file/d/1JAyXGyrtA5sVeTnaksfGIWeIanJlG2Hj/view) ·
+[Part 3 of 3](https://drive.google.com/file/d/1X7aWiReaAD40pG_e6tC2fk5VIsVq4wr9/view)
