@@ -1,0 +1,76 @@
+"""Verify row provenance, order balancing and reuse across projection and precision choices."""
+
+from collections import Counter
+from itertools import chain
+from types import SimpleNamespace
+
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from projection import common_grid
+
+from .endpoint_batch import validate_rows
+from .primary_replay import LAYOUTS, schedule
+
+
+def test_grouping_preserves_chains_and_rounds():
+    x = np.arange(36 * 32 * 27, dtype=float).reshape(36, 32, 27)
+    f = x[..., :4].copy()
+    ids = np.arange(97, 378, 8)
+    rows, components = validate_rows(x, f, ids, population=True)
+    assert rows.shape == (72, 16, 27)
+    for i in range(36):
+        np.testing.assert_array_equal(rows[2 * i : 2 * i + 2].reshape(32, 27), x[i])
+        np.testing.assert_array_equal(components[2 * i : 2 * i + 2].reshape(32, 4), f[i])
+    for invalid in (ids[::-1], ids + 1, ids[:-1]):
+        with pytest.raises(ValueError):
+            validate_rows(x, f, invalid, population=True)
+    with pytest.raises(ValueError):
+        validate_rows(x, f, ids, population=False)
+    f[0, 0, 0] = np.nan
+    with pytest.raises(ValueError):
+        validate_rows(x, f, ids, population=True)
+
+
+def test_projection_pairs_are_balanced_after_warmup():
+    records = [schedule(i) for i in range(6, 72)]
+    for group in records:
+        assert sorted(angular for _, seq in group for angular in seq) == sorted(
+            chain.from_iterable(LAYOUTS.values())
+        )
+    for i in range(3):
+        assert set(Counter(g[i][0] for g in records).values()) == {22}
+    for code, methods in LAYOUTS.items():
+        for i in range(len(methods)):
+            freq = Counter(dict(g)[code][i] for g in records)
+            assert freq == {k: 66 // len(methods) for k in methods}
+
+
+def test_one_radial_construction_per_set_of_angles(monkeypatch):
+    count = []
+    chi = jnp.array([3.0, 2.0, 1.0])
+    item = jnp.ones((2, 3), dtype=jnp.float32)
+
+    def radial(*args, **kw):
+        count.append(kw["store_single"])
+        return (1,), SimpleNamespace(chi=chi, tables=(item,))
+
+    monkeypatch.setattr(common_grid.shared_sky, "build", radial)
+    monkeypatch.setattr(common_grid.long_waves, "make", lambda *a, **kw: (1, 2))
+    monkeypatch.setattr(common_grid.moving_angles, "build", lambda ss, tag, *a, **kw: tag)
+    monkeypatch.setattr(common_grid, "projector", lambda *a, **kw: a[4])
+    context = object()
+    calls, arrays, info = common_grid.build_many(
+        None, None, chi, chi, methods=("combined", "offset"), context=context, single_tables=True
+    )
+    assert count == [True]
+    assert calls == {"combined": "combined", "offset": "offset"}
+    assert arrays[0].tables[0] is item and arrays[1] is context
+    assert info["table_bytes"] == item.nbytes
+    assert info["methods"] == ("combined", "offset")
+    for invalid in (("combined", "factored"), ("offset", "bad"), ("offset", "offset"), ()):
+        with pytest.raises(ValueError):
+            common_grid.build_many(None, None, chi, chi, methods=invalid, context=context)
+    assert count == [True]
+    one, _, single = common_grid.build(None, None, chi, chi, context=context, single_tables=True)
+    assert one == "combined" and single["method"] == "combined" and "methods" not in single

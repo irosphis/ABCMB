@@ -4,11 +4,9 @@ from dataclasses import dataclass
 
 
 # Shared by the standard-library launcher and the two physical drivers.
-SPLINE_SKIES = tuple(
-    f"{radial}-{angular}"
-    for radial in ("ordered", "spin")
-    for angular in ("combined", "grouped", "offset")
-)
+FULL_ANGLES = ("combined", "grouped", "offset")
+TABLE_SKIES = tuple("ordered-" + angular for angular in FULL_ANGLES)
+SPLINE_SKIES = (*TABLE_SKIES, *("spin-" + angular for angular in FULL_ANGLES))
 
 
 @dataclass(frozen=True)
@@ -87,11 +85,9 @@ def spline_option(parser):
 
 def check_spline(parser, args):
     if args.primary_spline and (
-        getattr(args, "common_grid", False)
-        or getattr(args, "ode_precision", "double") != "double"
+        getattr(args, "ode_precision", "double") != "double"
+        or (getattr(args, "common_grid", False) and args.endpoint_sky not in TABLE_SKIES)
         or getattr(args, "compare_values", False)
         or args.endpoint_sky not in SPLINE_SKIES
     ):
-        parser.error(
-            "Use a full moving FP64 combined, grouped or offset sky for the alternate primary spline"
-        )
+        parser.error("Use a full combined, grouped or offset projection with FP64 primary spectra")

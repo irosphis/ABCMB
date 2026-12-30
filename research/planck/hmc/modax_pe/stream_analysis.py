@@ -13,6 +13,7 @@ from reference.limits import run as compare_limits
 from reference.samples import NAMES, read_json
 
 from .compare_interior import round_trip
+from .endpoint_plan import TABLE_SKIES
 from .replay_direct import audit
 
 
@@ -51,7 +52,7 @@ def validate_split(s):
             and s["pilot_kicks"]
             and s.get("external_ode")
             and s["value_group_size"] == 16
-            and s["endpoint_sky"] == "ordered-combined"
+            and s["endpoint_sky"] in TABLE_SKIES
             and (s.get("common_grid") or {}).get("storage") == "float32"
             and options["lu"] == "per-regime"
             and options.get("precision_by_system") == s.get("precision_by_system") == policy(mode)
@@ -86,7 +87,7 @@ def sky_source(split, grid, phase=None, spline=None):
             raise ValueError("Unexpected precision trial")
         source += "-" + phase
     if spline:
-        if grid or phase or spline not in ("quintic", "weighted"):
+        if spline not in ("quintic", "weighted"):
             raise ValueError("Unsupported primary spline target")
         source += "-" + spline
     if source not in CAPTION:

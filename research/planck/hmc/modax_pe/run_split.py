@@ -673,7 +673,7 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=2)
     p.add_argument("--lowe-secant", action="store_true")
     p.add_argument("--seed", type=int, default=600191)
-    from .endpoint_plan import check_spline, spline_option
+    from .endpoint_plan import TABLE_SKIES, check_spline, spline_option
 
     spline_option(p)
     args = p.parse_args()
@@ -702,11 +702,11 @@ if __name__ == "__main__":
         args.pilot_bank is not None
         and args.common_grid
         and args.single_tables
-        and args.endpoint_sky == "ordered-combined"
+        and args.endpoint_sky in TABLE_SKIES
         and args.modax_endpoint
         and args.chain_groups * 8 == args.chains
     ):
-        p.error("Phase trials need a pilot bank, 16-row endpoints and ordered-combined FP32 tables")
+        p.error("Phase trials need a pilot bank, 16-row endpoints and ordered compact FP32 tables")
     if args.single_tables and not args.common_grid:
         p.error("--single-tables requires --common-grid")
     if args.common_grid and (

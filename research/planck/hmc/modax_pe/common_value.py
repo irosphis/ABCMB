@@ -56,6 +56,8 @@ def build(solver, decode, host, prep, rows, moving, arrays, method, *, single_ta
     info.update(
         fiducial=FIDUCIAL,
         reference_sha256=digest((chi[0], measure[0])),
+        # The rescaled branch and the fallback both read full[1].
+        primary_matrix_sha256=digest(arrays[1][1].multipoles),
         group_width=rows,
         setup_s=time.perf_counter() - before,
         outside="original moving grid for that row",

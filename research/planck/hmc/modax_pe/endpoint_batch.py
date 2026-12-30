@@ -18,7 +18,20 @@ from .stream import paired_background
 from .value_cost import two_calls
 
 
-def collect(source, destination):
+def validate_rows(x, recorded, ids, *, population):
+    """Preserve round-major order, then pack complete groups of 16 cosmologies."""
+    expected, chains = (np.arange(97, 378, 8), 32) if population else (np.arange(129, 506, 8), 16)
+    if (
+        x.shape != (len(expected), chains, 27)
+        or recorded.shape != (len(expected), chains, 4)
+        or any(v.dtype != np.float64 or not np.isfinite(v).all() for v in (x, recorded))
+        or not np.array_equal(ids, expected)
+    ):
+        raise ValueError("Unexpected replay positions, input precision or round IDs")
+    return x.reshape(-1, 16, 27), recorded.reshape(-1, 16, 4)
+
+
+def collect(source, destination, *, population=False):
     """Only send positions and component values to the GPU worker."""
     from reference.compare_resolution import rows
     from reference.samples import NAMES
@@ -26,13 +39,9 @@ def collect(source, destination):
     m = json.loads((source / "summary.json").read_text())
     ids = m["first"] + m["stride"] * np.arange(m["used_per_chain"])
     x, recorded, _ = rows(source, ids, ("x", "abcmb"))
-    if (
-        m["names"] != NAMES
-        or x.shape != (48, 16, 27)
-        or recorded.shape != (48, 16, 4)
-        or not np.array_equal(ids, np.arange(129, 506, 8))
-    ):
-        raise ValueError("Expected the 768-state physical replay")
+    validate_rows(x, recorded, ids, population=population)
+    if m["names"] != NAMES:
+        raise ValueError("Wrong physical parameter order")
     with destination.open("xb") as stream:
         np.savez(
             stream,
@@ -43,18 +52,12 @@ def collect(source, destination):
         )
 
 
-def read(path):
+def read(path, *, population=False):
     with np.load(path, allow_pickle=False) as f:
         x, recorded, ids = (f[k] for k in ("rows", "recorded", "ids"))
         src = f["source"]
-    if (
-        x.shape != (48, 16, 27)
-        or recorded.shape != (48, 16, 4)
-        or any(v.dtype != np.float64 or not np.isfinite(v).all() for v in (x, recorded))
-        or not np.array_equal(ids, np.arange(129, 506, 8))
-        or src.shape != (32,)
-        or src.dtype != np.uint8
-    ):
+    x, recorded = validate_rows(x, recorded, ids, population=population)
+    if src.shape != (32,) or src.dtype != np.uint8:
         raise ValueError("Missing physical rows, components or source identifier")
     return x, recorded, ids, src.tobytes().hex()
 
@@ -117,7 +120,7 @@ def checked_result(result, recorded):
     return delta.tolist()
 
 
-def prepare_batch(args, *, refinement=True, phase_comparison=False):
+def prepare_batch(args, *, refinement=True, phase_comparison=False, population=False):
     """Set up the same physical and thermal inputs for both numerical studies."""
     import modax
     from boltzmann import stages
@@ -135,7 +138,7 @@ def prepare_batch(args, *, refinement=True, phase_comparison=False):
     if phase_comparison:
         name = "phase-precision"
     log = begin(args.out, name, ["modax-solvers", "clipy-like"])
-    x, recorded, ids, source = read(args.inputs)
+    x, recorded, ids, source = read(args.inputs, population=population)
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     names, _, _, score, _ = build_target(args.data, spec)
     kernel = describe()

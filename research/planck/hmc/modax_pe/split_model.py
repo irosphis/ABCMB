@@ -261,6 +261,7 @@ def build(
             angle_method(args.endpoint_sky),
             single_tables=args.single_tables,
         )
+        log["common_grid"]["primary_spline"] = getattr(args, "primary_spline", None) or "cubic"
     if compare_values is not None:
         compare_values(
             args,

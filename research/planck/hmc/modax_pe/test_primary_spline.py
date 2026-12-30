@@ -51,8 +51,30 @@ def test_bind_verify_and_label(tmp_path, split, kind):
         assert sky_source(split, None, spline=checked).endswith("-" + kind)
         with pytest.raises(ValueError):
             check(tmp_path, {})
-        with pytest.raises(ValueError):
-            sky_source(split, {"storage": "float64"}, spline=kind)
+        if split:
+            shared = dict(
+                storage="float32",
+                primary_spline=kind,
+                method="offset",
+                primary_matrix_sha256=log["primary_spline"]["matrix_sha256"],
+            )
+            combined = dict(
+                log,
+                common_grid=shared,
+                diagnostic_precision=True,
+                phase_precision="sss",
+                endpoint_sky="ordered-offset",
+            )
+            assert check(tmp_path, combined) == kind
+            with pytest.raises(ValueError, match="label"):
+                check(tmp_path / "lost", {"common_grid": shared})
+            assert sky_source(True, shared, "sss", kind).endswith("-sss-" + kind)
+            for field in ("primary_matrix_sha256", "method", "storage"):
+                with pytest.raises(ValueError):
+                    check(tmp_path, dict(combined, common_grid={**shared, field: "stale"}))
+        else:
+            with pytest.raises(ValueError):
+                sky_source(False, {"storage": "float64"}, spline=kind)
         log["primary_spline"]["matrix_sha256"] = "0000"
         with pytest.raises(ValueError, match="Changed"):
             check(tmp_path, log)
@@ -65,8 +87,12 @@ def test_incompatible_targets():
     for method in ("spin-combined", "ordered-offset", "spin-offset"):
         options.endpoint_sky = method
         check_spline(parser, options)
+    options.common_grid = True
+    with pytest.raises(SystemExit):
+        check_spline(parser, options)
+    options.endpoint_sky = "ordered-offset"
+    check_spline(parser, options)
     for key, value in (
-        ("common_grid", True),
         ("ode_precision", "single"),
         ("endpoint_sky", "packed"),
         ("compare_values", True),

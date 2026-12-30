@@ -130,6 +130,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for label in ("inputs", "data", "out", "nominal_overlay"):
         parser.add_argument(label, type=Path)
+    parser.add_argument("--primary-replay", action="store_true")
     opts = parser.parse_args()
+    if opts.primary_replay:
+        from .primary_replay import run as experiment
+    else:
+        experiment = run
     with compiler(opts.nominal_overlay) as build:
-        run(opts, build)
+        experiment(opts, build)

@@ -43,15 +43,24 @@ def check(folder, report):
     """Fail on a lost label, stale matrix, different exterior node or an unrecorded target."""
     path = folder / "primary-spline.npz"
     description = report.get("primary_spline")
+    grid = report.get("common_grid")
+    if grid and grid.get("primary_spline", "cubic") != (description or {}).get("name", "cubic"):
+        raise ValueError("Inconsistent primary spline label on the shared grid")
     if description is None and not path.exists():
         return None
-    if (
-        not description
-        or not path.is_file()
-        or report.get("common_grid")
-        or report.get("diagnostic_precision")
-    ):
+    if not description or not path.is_file():
         raise ValueError("Missing or inconsistent primary spline")
+    if grid and (
+        grid.get("primary_matrix_sha256") != description["matrix_sha256"]
+        or report.get("endpoint_sky") != "ordered-" + grid.get("method", "")
+    ):
+        raise ValueError("Different primary matrix or angular method on the shared grid")
+    if report.get("diagnostic_precision") and not (
+        grid
+        and grid.get("storage") == "float32"
+        and report.get("phase_precision") in ("dss", "sss")
+    ):
+        raise ValueError("Unverified primary power precision")
     from abcmb.utils import bessel
 
     name = description["name"]

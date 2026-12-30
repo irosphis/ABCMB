@@ -87,3 +87,8 @@ inconsistent byte count. The command and restart signature distinguish
 the two precisions. Do not treat changes in the discretized score as a
 change in the HMC proposal alone. Use a separate output directory and
 the same seed, metric, grouping and response choices in all three runs.
+
+The [shared primary replay](PRIMARY-REPLAY.md) describes how to select
+the higher-order primary interpolation for both the shared quadrature
+and its exact moving-grid fallback. It also describes how to compare
+alternative angular operators with one copy of the common grid.

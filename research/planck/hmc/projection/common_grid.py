@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import channels, lens_map, long_waves, moving_angles, shared_sky, wave_sum
-from .options import COMPACT_ANGLES
+from .options import ANGLE_MAPS, COMPACT_ANGLES
 
 
 def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params):
@@ -93,13 +93,20 @@ def storage_info(cache, single_tables):
     )
 
 
-def build(
+def build(ss, geometry, chi, measure, *, method="combined", **settings):
+    """One angular operator on the shared quadrature."""
+    calls, arrays, info = build_many(ss, geometry, chi, measure, methods=(method,), **settings)
+    del info["methods"]
+    return calls[method], arrays, dict(info, method=method)
+
+
+def build_many(
     ss,
     geometry,
     chi,
     measure,
     *,
-    method="combined",
+    methods,
     lens_width=2,
     order=6,
     radials=3,
@@ -107,7 +114,13 @@ def build(
     context=None,
     single_tables=False,
 ):
-    """Freeze the quadrature once, using an explicit fiducial physical background."""
+    """Bind compatible angular operators to one physical grid and one set of radial tables."""
+    methods = tuple(methods)
+    if not methods or len(set(methods)) != len(methods) or set(methods) - set(ANGLE_MAPS):
+        raise ValueError("Require distinct angular methods")
+    compact = methods[0] in COMPACT_ANGLES
+    if any((tag in COMPACT_ANGLES) != compact for tag in methods):
+        raise ValueError("Angular operators must use the same lensing geometry")
     if chi.shape != measure.shape or chi.ndim != 1 or not np.all(np.diff(np.asarray(chi)) < 0):
         raise ValueError("Require decreasing reference distances and their quadrature weights")
     settings = shared_sky.Schedule(radials=radials, bounded=True, reduce_waves=True, order=order)
@@ -115,17 +128,26 @@ def build(
         ss, chi, measure, settings, dtype=jnp.float64, store_single=single_tables
     )
     auxiliary, low = long_waves.make(ss, cache.chi, settings, width=long_count)
-    angular = moving_angles.build(ss, method, False, nodes=True)
     if context is None:
-        context = (geometry, lens_map.build(ss, compact=method in COMPACT_ANGLES))
-    call = projector(ss, blocks, settings, low, angular, lens_width=lens_width)
+        context = (geometry, lens_map.build(ss, compact=compact))
+    calls = {
+        tag: projector(
+            ss,
+            blocks,
+            settings,
+            low,
+            moving_angles.build(ss, tag, False, nodes=True),
+            lens_width=lens_width,
+        )
+        for tag in methods
+    }
     info = dict(
         schedule=asdict(settings),
-        method=method,
+        methods=methods,
         lens_width=lens_width,
         long_count=long_count,
         tiles=blocks,
         **storage_info(cache, single_tables),
         coordinate_system="rescaled and moving",
     )
-    return call, (cache, context, auxiliary), info
+    return calls, (cache, context, auxiliary), info

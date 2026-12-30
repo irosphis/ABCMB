@@ -19,9 +19,9 @@ import tempfile
 import urllib.request
 
 if __package__:
-    from .endpoint_plan import SPLINE_SKIES, EndpointPlan, check_spline, spline_option
+    from .endpoint_plan import SPLINE_SKIES, TABLE_SKIES, EndpointPlan, check_spline, spline_option
 else:
-    from endpoint_plan import SPLINE_SKIES, EndpointPlan, check_spline, spline_option
+    from endpoint_plan import SPLINE_SKIES, TABLE_SKIES, EndpointPlan, check_spline, spline_option
 
 HERE = Path(__file__).resolve().parent
 HMC = HERE.parent
@@ -385,10 +385,10 @@ def main():
         args.pilot_bank is not None
         and args.common_grid
         and args.single_tables
-        and args.endpoint_sky == "ordered-combined"
+        and args.endpoint_sky in TABLE_SKIES
         and plan.rows == 16
     ):
-        p.error("Phase trials need a pilot bank, 16-row endpoints and ordered-combined FP32 tables")
+        p.error("Phase trials need a pilot bank, 16-row endpoints and ordered compact FP32 tables")
     if args.single_tables and not args.common_grid:
         p.error("--single-tables requires --common-grid")
     if args.common_grid and (

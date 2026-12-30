@@ -1,0 +1,150 @@
+"""Audit an independent 32-chain replay, restoring chain axes before estimating shifts."""
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from abcmb.utils import bessel
+from forward.class_anchor import TIGHT
+from projection.multipoles import matrix
+from reference.compare_resolution import class_run, meta, rows
+from reference.cost import telemetry
+from reference.paired_endpoints import contrast
+from reference.samples import NAMES, read_json
+from .common_endpoints import FIDUCIAL
+from .common_report import spectra
+from .endpoint_batch import validate_rows
+from .endpoint_resolution import load_run
+from .measure import digest
+from .paired import add_bands
+from .phase_precision import policy
+from .primary_replay import LAYOUTS, schedule
+
+
+def check_log(folder, log, x, ids, source):
+    grid = log["common"]
+    nodes = np.asarray(bessel.table_ells(bessel.table_indices(2, 3762)))
+    ell = np.arange(2, 3763)
+    for key, degree in (("cubic", 3), ("quintic", 5)):
+        expected = matrix(nodes, ell, degree=degree, dl=False)
+        if grid[key + "_sha256"] != digest(expected):
+            raise ValueError("Changed primary interpolation")
+    if (
+        log["stream_sha256"] != source
+        or log["input_sha256"] != digest(x)
+        or log["names"] != NAMES
+        or log["batch"] != 16
+        or log["completed"] != len(x)
+        or len(log["calls"]) != len(x)
+        or log["lens_reconstruction"]
+        or not log["atomic_rates"]
+        or log["options"]["nominal"]["tighten"] != 1.0
+        or log["refinement"]["max_step"] != 0.03
+        or log["precision_by_system"] != {k: policy(k) for k in LAYOUTS}
+        or grid["storage"] != "float32"
+        or grid["methods"] != ["combined", "offset"]
+        or 2 * grid["table_bytes"] != grid["master_table_bytes"]
+    ):
+        raise ValueError("Incomplete precision or endpoint contract")
+    np.testing.assert_array_equal(ids, log["rounds"])
+    with np.load(folder / "reference.npz", allow_pickle=False) as f:
+        np.testing.assert_array_equal(f["rows"], FIDUCIAL)
+        if digest((f["chi"], f["measure"])) != log["reference_sha256"]:
+            raise ValueError("Changed physical grid")
+    for i in range(len(x)):
+        item = log["calls"][str(i)]
+        if item["order"] != [[k, v] for k, v in schedule(i)]:
+            raise ValueError("Incorrect method order")
+        q = np.asarray(item["scale"])
+        if (
+            q.shape != (16,)
+            or not np.isfinite(q).all()
+            or np.max(abs(q - 1)) > grid["schedule"]["margin"]
+        ):
+            raise ValueError("Input outside the shared radial grid")
+        for methods in LAYOUTS.values():
+            for key in ("ode_s", "phase_trials", "phase_rejected", "status_sha256"):
+                if any(item[k][key] != item[methods[0]][key] for k in methods):
+                    raise ValueError("Perturbation evolution changed across projection choices")
+
+
+def report(out, control, tight, bands_data=None):
+    folder = out / "regimes"
+    log = read_json(folder / "summary.json")
+    base = meta(control)
+    ids = np.arange(97, 378, 8)
+    x, ref, retained, d, parent = rows(control, ids, ("x", "cobaya", "sky", "abcmb"))
+    flat, recorded = validate_rows(x, d, ids, population=True)
+    check_log(folder, log, flat, ids, base["stream_sha256"])
+    sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
+    for regime, methods in LAYOUTS.items():
+        for name in methods:
+            c, parts, cost = load_run(folder, log, name, flat, recorded)
+            for i in range(len(flat)):
+                with np.load(folder / f"{name}_{i:03d}.npz", allow_pickle=False) as f:
+                    if digest(f["stats"]) != log["calls"][str(i)][name]["status_sha256"]:
+                        raise ValueError("Changed solver status")
+            sky[name] = c.reshape(*x.shape[:2], 4, 2509)
+            terms[name] = parts.reshape(*x.shape[:2], 3) - d[..., :3]
+            costs[name] = dict(
+                cost, policy=regime, total_s=cost["ode_s"] + cost["projection_with_score_s"]
+            )
+    sky["tight"], values, worker = class_run(
+        tight, "tight", TIGHT, base, ids, parent, x, ref[..., 3]
+    )
+    terms["tight"] = values - d[..., :3]
+    stats, errors = {}, {}
+    for a, b in [
+        ("retained", "moving"),
+        ("moving", "quintic"),
+        ("single", "corrected"),
+        ("quintic", "early64"),
+        ("early64", "corrected"),
+        ("corrected", "offset"),
+        *((name, "tight") for name in costs),
+    ]:
+        tag = a + "_to_" + b
+        stats[tag] = contrast(x, terms[a], terms[b], NAMES)
+        errors[tag] = spectra(sky[a], sky[b])
+    if bands_data:
+        add_bands(
+            bands_data,
+            NAMES,
+            ids,
+            x,
+            sky,
+            terms,
+            {k: stats[k] for k in ("quintic_to_tight", "corrected_to_tight", "early64_to_tight")},
+        )
+    trace = telemetry(out / "gpu_samples.csv")
+    live = trace[(trace[:, 0] >= log["start"]) & (trace[:, 0] <= log["end"])]
+    return dict(
+        stream_sha256=log["stream_sha256"],
+        input_sha256=log["input_sha256"],
+        device=log["device"],
+        jax=log["jax"],
+        positions=int(len(flat) * 16),
+        rounds=ids.tolist(),
+        peak_MiB=float(live[:, 1].max()),
+        wall_s=log["end"] - log["start"],
+        queue_s=log["queue"]["wall_s"],
+        table=log["common"],
+        class_control=worker,
+        costs=costs,
+        comparisons=stats,
+        spectra=errors,
+    )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("out", "paired", "tight", "result"):
+        p.add_argument(name, type=Path)
+    p.add_argument("--bands-data", type=Path)
+    a = p.parse_args()
+    r = report(a.out, a.paired, a.tight, a.bands_data)
+    a.result.write_text(json.dumps(r, indent=2, allow_nan=False) + "\n")
+    for tag, one in r["comparisons"].items():
+        print(tag, one["centered_rms"], one["parameters"]["h"]["shift_in_sd"])

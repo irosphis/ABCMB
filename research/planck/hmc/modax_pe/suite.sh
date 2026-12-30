@@ -56,12 +56,13 @@ case "${3:-full}" in
     forces) source "$here/force_pairs.sh"; exit $? ;;
     regimes)
         positions=$(realpath "${4:?Supply the retained physical positions}")
+        shift 4
         python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves
         export PYTHONPATH="$root/scratch/value-src:$PYTHONPATH"
         export NUMBA_CACHE_DIR="$root/cache-regimes"
         export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
         run regimes 7200 python -m modax_pe.regime_endpoints "$positions" "$PLANCK_DATA" \
-            out/regimes "$root/scratch/value-src"
+            out/regimes "$root/scratch/value-src" "$@"
         exit "$(cat regimes.exit)"
         ;;
     common)

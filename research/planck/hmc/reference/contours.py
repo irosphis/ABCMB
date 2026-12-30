@@ -37,6 +37,14 @@ CAPTION = {"ABCMB-modax": "ABCMB modax   /   T4 HMC",
            "ABCMB-split-common-grid-table32-sss": "HMC   /   SSS trial"}
 
 
+# The interpolation choice is independent of the ODE and radial arithmetic.
+CAPTION.update({
+    key + suffix: title + label
+    for key, title in CAPTION.items() if key.startswith("ABCMB-split-common-grid")
+    for suffix, label in (("-quintic", ", quintic Cl"), ("-weighted", ", quintic Dl"))
+})
+
+
 def load(prefix):
     record = json.loads(prefix.with_suffix(".json").read_text())
     with np.load(prefix.with_suffix(".npz")) as f:
