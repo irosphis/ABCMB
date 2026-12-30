@@ -149,3 +149,42 @@ uses explicit CUDA columns for derivatives. Two more variants apply
 [the potential sweep](LIMBER-SWEEP.md). Each adjacent pair of
 batches runs in opposite order. The radial stage profile measures only
 the six distinct radial algorithms.
+
+## Full-angle replay on a Tesla T4
+
+[Measured arrays and errors](angles-t4.json) · [Evaluated tree](https://github.com/irosphis/ABCMB/tree/bd3c4ace665c37b42598f4479204774489cd17ff) ·
+[Potential calculation](LIMBER-SWEEP.md)
+
+We replayed two saved physical power spectra and six cosmological
+columns on the same T4. The numbers below are **milliseconds per pair**.
+Each median uses twelve synchronized warm calls, alternating the order
+and rotating the starting implementation. Ratios are medians of paired
+ratios against the corresponding control. Timing excludes the initial
+compilation, geometry preparation (1.12 s), CUDA binding (8.16 s) and
+checks on the resulting arrays.
+
+| Implementation | Value | Joint | Value ratio | Joint ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 66.55 | 245.64 | 1.00 | 1.00 |
+| Factored | 63.14 | 191.01 | 1.05 | 1.28 |
+| Separate | 57.26 | 191.04 | 1.17 | 1.28 |
+| Fused primal | 30.75 | 186.61 | 2.18 | 1.32 |
+| Explicit columns | 30.81 | 70.17 | 2.18 | 3.51 |
+
+Fusing only the primal saves 36 ms in the value case. Once derivatives
+are required, executing each power direction through a separate
+contraction still costs most of the interval. Sharing the input Wigner
+tiles, local response terms and deflection dependence across the six
+columns saves another 116 ms per pair. This makes the explicit column
+path useful in a direct FP64 gradient trajectory. A split trajectory
+with a value-only FP64 endpoint benefits from the primal kernel.
+
+The explicit columns changed the relative spectral derivative norm by
+at most $5.97\times10^{-13}$. The larger of the two scaled force
+differences was $7.77\times10^{-12}$ in relative norm. Across all
+variants the largest absolute change to the total Planck log likelihood
+was $2.02\times10^{-10}$. All SimAll values matched. The CPU
+Cobaya/clipy check of 20 scores agreed within $1.82\times10^{-12}$
+per component. The same two rows are reused here. The complete moving
+projection on different physical states is reported in [the joint
+comparison](PANELS.md).

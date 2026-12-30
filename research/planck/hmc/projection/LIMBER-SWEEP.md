@@ -115,3 +115,27 @@ component scores and smooth forces all agreed bit for bit with the
 blocked implementation on these two rows. The separate CPU replay
 agreed within 4.33e-12 on the four sets of component scores. This
 checks the host path. It does not measure device timing.
+
+## Device measurement on the T4
+
+[Timing arrays and comparison errors](angles-t4.json) ·
+[Angular replay](ANGULAR-BLOCKS.md)
+
+Sixteen synchronized warm calls in alternating order used two fixed
+physical matter histories and the same angular and time nodes. The
+potential step includes spline preparation, the integrals and assembly
+of the requested outputs. Joint evaluation carries four dynamical
+directions and the two primordial responses.
+
+| Milliseconds per pair | Panel control | Time sweep | Median paired ratio |
+| --- | ---: | ---: | ---: |
+| Potential | 16.345 | 5.119 | 3.20 |
+| Potential and derivatives | 45.970 | 15.785 | 2.91 |
+
+The largest relative norm difference was $1.99\times10^{-16}$ on
+values and $5.02\times10^{-15}$ on derivative columns. The device
+launch only covers part of the physical model. At this batch size
+there are about 11 ms per value pair or 30 ms per joint pair to
+recover if the isolated savings carry over to the full projection.
+[The moving comparison](PANELS.md) recomputes this effect within
+a complete projection.

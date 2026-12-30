@@ -95,3 +95,72 @@ JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m projection.panel_replay ABCMB-ra
 bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" pipeline "$POSITIONS" \
     2 0 6 double off off off blocks
 ~~~
+
+## Twelve moving projections on one Tesla T4
+
+[Reduced results](blocks-t4.json) · [Isolated optical timings](angles-t4.json) ·
+[Measured source](https://github.com/irosphis/ABCMB/tree/bd3c4ace665c37b42598f4479204774489cd17ff)
+
+For this experiment replace the last argument above with **angles**.
+The twelve-arm case rotates the order three times and reverses each
+adjacent pair of batches. Each arm precedes every other arm three
+times. The six batches use 48 physical positions and the same ABCMB
+perturbation histories, moving distances and FP64 full-angle quadrature.
+The three Planck components are evaluated separately after timing each
+projection. The derivative arm supplies the spectrum and six columns.
+We retain the precision distinction for the residual encodings described
+above. The selected combined path uses ordinary FP64 coefficients.
+
+| Layout | Value, seconds per 8 | Joint, seconds per 8 |
+| --- | ---: | ---: |
+| Packed baseline | 1.31591 | 5.19191 |
+| Ordered coefficients | 1.07948 | 4.93207 |
+| Spin support | 1.01950 | 4.75813 |
+| Full panels | 1.42252 | 5.04176 |
+| Residual 6 | 1.23196 | 4.93922 |
+| Residual 4 | 1.05130 | 4.83377 |
+| Ordered + angular response | 1.06774 | 3.62698 |
+| Ordered + factored correlations | 1.05827 | 3.38740 |
+| Ordered + separate factors | 1.00149 | 3.42024 |
+| Ordered + fused angular map | 0.93066 | 2.94750 |
+| Ordered + potential sweep | 0.98510 | 2.72730 |
+| Ordered + both optical kernels | **0.84306** | **1.99808** |
+
+These are medians of synchronized warm calls. The final row beat the
+packed control on all six pairs, by 1.55–1.60 times for values and
+2.57–2.72 times with columns. The packed control uses the original
+automatic angular differentiation. Against the stronger ordered control
+with response reuse the ratio of median joint times is 1.82.
+The first calls with both kernels took 12.12 s and 39.72 s in a process
+that had already compiled the preceding variants. The complete
+twelve-arm worker including setup and checks took 1,540 s. The sampled
+peak for this worker was 11,097 MiB, including other layouts.
+
+The combined implementation keeps the [ordered radial evaluation](RECIPROCALS.md),
+passes the density and tilt moments through [one time sweep](LIMBER-SWEEP.md),
+then shares the [angular calculation](ANGULAR-BLOCKS.md) across physical
+columns. Compared with the ordered response variant the separate
+joint reductions are 0.679 s and 0.900 s. Their sum is close to the
+observed 1.629 s reduction with both changes. The simpler radial
+[spin optimization](SPIN.md) still has a measurable benefit without
+either optical kernel. This experiment did not measure a spin plus
+combined layout.
+
+No SimAll bin score changed across any of the 12 algorithms. With both
+optical kernels the largest absolute log-score change vs packed was
+$2.93\times10^{-10}$ and the largest relative change to the scaled
+smooth force was $3.07\times10^{-11}$. A separate CPU Cobaya/clipy
+process rescored all 1,152 saved rows. The largest component difference
+was $4.55\times10^{-12}$. This checks packing and contraction. The
+same clipy implementation is used on both sides.
+
+Use **--endpoint-sky ordered-combined** in the
+[physical driver](../modax_pe/RUN.md). For split HMC this changes the
+FP64 acceptance evaluator. Direct HMC uses the full joint projection at
+every drift. The ratios above exclude recombination, evolution, score
+evaluation, foreground updates and trajectory initialization.
+
+Raw calls, replay inputs and checks are in two archive parts.
+
+[Part 1 of 2](https://drive.google.com/file/d/1sU8N1rjLWBOXtrrCoqCiSwGgCptG0Htf/view) ·
+[Part 2 of 2](https://drive.google.com/file/d/1BF5UAbv_1BCzuZ96teX0dWFc6AF2LFET/view)

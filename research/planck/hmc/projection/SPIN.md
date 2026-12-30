@@ -85,3 +85,16 @@ print(cells.sum(), cells[inactive].sum())
 Use `--endpoint-sky spin` to request this FP64 endpoint in the physical
 driver. The complete moving comparison times it against the ordered
 control using the same coefficient buffer on every call.
+
+## T4 result
+
+[Measurements](blocks-t4.json) · [All variants](PANELS.md)
+
+The support test saved 9.66% of the stand-alone ordered radial interval
+(173.34 to 156.59 ms per pair). For the whole moving projection the
+median fell from 1.07948 to 1.01950 s per eight rows for values, and
+from 4.93207 to 4.75813 s including six spectral derivatives. The 44.2%
+cell count is a measure of the polarization work that can be skipped.
+Temperature, shared recurrence terms and lensing still have to run.
+The measured combined optical layout used ordered coefficients without
+the spin optimization.
