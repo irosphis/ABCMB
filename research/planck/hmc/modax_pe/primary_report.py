@@ -27,7 +27,24 @@ def check_log(folder, log, x, ids, source):
     grid = log["common"]
     nodes = np.asarray(bessel.table_ells(bessel.table_indices(2, 3762)))
     ell = np.arange(2, 3763)
-    for key, degree in (("cubic", 3), ("quintic", 5)):
+    systems = LAYOUTS
+    matrices = (("cubic", 3), ("quintic", 5))
+    if "channel_products" in grid:
+        from projection.source_product import PRODUCTS
+
+        if (
+            grid["channel_products"] != list(PRODUCTS)
+            or grid["method"] != "offset-batch"
+            or grid["schedule"]["radials"] != 3
+            or grid["lens_width"] != 2
+            or log.get("double_build") is not None
+        ):
+            raise ValueError("Changed three-channel replay configuration")
+        systems = {"sss": tuple(PRODUCTS)}
+        matrices = matrices[1:]
+    elif grid["methods"] != ["combined", "offset", "offset-batch"]:
+        raise ValueError("Changed angular layouts")
+    for key, degree in matrices:
         expected = matrix(nodes, ell, degree=degree, dl=False)
         if grid[key + "_sha256"] != digest(expected):
             raise ValueError("Changed primary interpolation")
@@ -42,9 +59,8 @@ def check_log(folder, log, x, ids, source):
         or not log["atomic_rates"]
         or log["options"]["nominal"]["tighten"] != 1.0
         or log["refinement"]["max_step"] != 0.03
-        or log["precision_by_system"] != {k: policy(k) for k in LAYOUTS}
+        or log["precision_by_system"] != {k: policy(k) for k in systems}
         or grid["storage"] != "float32"
-        or grid["methods"] != ["combined", "offset", "offset-batch"]
         or 2 * grid["table_bytes"] != grid["master_table_bytes"]
     ):
         raise ValueError("Incomplete precision or endpoint contract")
@@ -55,7 +71,7 @@ def check_log(folder, log, x, ids, source):
             raise ValueError("Changed physical grid")
     for i in range(len(x)):
         item = log["calls"][str(i)]
-        if item["order"] != [[k, v] for k, v in schedule(i)]:
+        if item["order"] != [[k, v] for k, v in schedule(i, systems)]:
             raise ValueError("Incorrect method order")
         q = np.asarray(item["scale"])
         if (
@@ -64,24 +80,24 @@ def check_log(folder, log, x, ids, source):
             or np.max(abs(q - 1)) > grid["schedule"]["margin"]
         ):
             raise ValueError("Input outside the shared radial grid")
-        for methods in LAYOUTS.values():
+        for methods in systems.values():
             for key in ("ode_s", "phase_trials", "phase_rejected", "status_sha256"):
                 if any(item[k][key] != item[methods[0]][key] for k in methods):
                     raise ValueError("Perturbation evolution changed across projection choices")
+    return systems
 
 
 def angular_cost(log):
     """Use matched, same-history projection timings. Across-process DISCO times are separate."""
+    products = log.get("common", {}).get("channel_products")
+    tags = products or ("corrected", "offset", "batch")
     x = np.asarray(
         [
-            [
-                log["calls"][str(i)][tag]["project_score_s"]
-                for tag in ("corrected", "offset", "batch")
-            ]
+            [log["calls"][str(i)][tag]["project_score_s"] for tag in tags]
             for i in range(WARMUP, log["completed"])
         ]
     )
-    if x.shape != (60, 3) or not np.all(np.isfinite(x) & (x > 0)):
+    if x.shape != (60, len(tags)) or not np.all(np.isfinite(x) & (x > 0)):
         raise ValueError("Expected 60 positive matched projection times")
 
     def paired(a, b):
@@ -95,6 +111,13 @@ def angular_cost(log):
             mean_saved_s=float(np.mean(a - b)),
         )
 
+    if products:
+        return {
+            a + "_over_" + b: paired(x[:, i], x[:, j])
+            for i, a in enumerate(tags)
+            for j, b in enumerate(tags)
+            if i < j
+        }
     ref, pair, group = x.T
     return dict(
         corrected_over_offset=paired(ref, pair),
@@ -110,9 +133,10 @@ def report(out, control, tight, bands_data=None):
     ids = np.arange(97, 378, 8)
     x, ref, retained, d, parent = rows(control, ids, ("x", "cobaya", "sky", "abcmb"))
     flat, recorded = validate_rows(x, d, ids, population=True)
-    check_log(folder, log, flat, ids, base["stream_sha256"])
+    systems = check_log(folder, log, flat, ids, base["stream_sha256"])
+    products = "channel_products" in log["common"]
     sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
-    for regime, methods in LAYOUTS.items():
+    for regime, methods in systems.items():
         for name in methods:
             c, parts, cost = load_run(folder, log, name, flat, recorded, skip=WARMUP)
             for i in range(len(flat)):
@@ -139,7 +163,7 @@ def report(out, control, tight, bands_data=None):
     )
     terms["tight"] = values - d[..., :3]
     stats, errors = {}, {}
-    for a, b in [
+    pairs = [
         ("retained", "moving"),
         ("moving", "quintic"),
         ("single", "corrected"),
@@ -147,8 +171,11 @@ def report(out, control, tight, bands_data=None):
         ("early64", "corrected"),
         ("corrected", "offset"),
         ("offset", "batch"),
-        *((name, "tight") for name in costs),
-    ]:
+    ]
+    if products:
+        pairs = [("batch", name) for name in costs if name != "batch"]
+        pairs.append(("separate32", "joined32"))
+    for a, b in pairs + [(name, "tight") for name in costs]:
         tag = a + "_to_" + b
         stats[tag] = contrast(x, terms[a], terms[b], NAMES)
         errors[tag] = spectra(sky[a], sky[b])
@@ -160,7 +187,14 @@ def report(out, control, tight, bands_data=None):
             x,
             sky,
             terms,
-            {k: stats[k] for k in ("quintic_to_tight", "corrected_to_tight", "early64_to_tight")},
+            {
+                k: stats[k]
+                for k in (
+                    [key + "_to_tight" for key in costs]
+                    if products
+                    else ("quintic_to_tight", "corrected_to_tight", "early64_to_tight")
+                )
+            },
         )
     live = trace[(trace[:, 0] >= log["start"]) & (trace[:, 0] <= log["end"])]
     return dict(

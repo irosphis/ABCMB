@@ -130,11 +130,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for label in ("inputs", "data", "out", "nominal_overlay"):
         parser.add_argument(label, type=Path)
-    parser.add_argument("--primary-replay", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--primary-replay", action="store_true")
+    mode.add_argument("--channel-products", action="store_true")
     parser.add_argument("--save-midpoint", action="store_true")
     opts = parser.parse_args()
     if opts.save_midpoint and not opts.primary_replay:
         parser.error("The value-only DISCO comparison requires --primary-replay")
+    if opts.channel_products:
+        from . import primary_replay
+
+        primary_replay.run(opts, None, products=True)
+        raise SystemExit(0)
     if opts.primary_replay:
         from .primary_replay import run as experiment
     else:

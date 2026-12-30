@@ -19,7 +19,7 @@ from .options import ANGLE_MAPS, BATCHED_ANGLES, COMPACT_ANGLES
 BATCH = {key + "-batch": key for key in BATCHED_ANGLES}
 
 
-def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params):
+def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params, *, product=None):
     """Accumulate the physical wave integral in two overlapping coordinate systems."""
     if (
         fields.dtype != jnp.float64
@@ -36,7 +36,9 @@ def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params):
         raise ValueError("Require one native pair of T and E per cosmology")
     count = native.shape[-1]
     w = wave_sum.weights(ss, scales, None, params, None, count)
-    high = shared_sky.apply(ss, cache, blocks, settings, fields[None], scales, None, quadrature=w)
+    high = shared_sky.apply(
+        ss, cache, blocks, settings, fields[None], scales, None, quadrature=w, product=product
+    )
     low = wave_sum.weights(ss, scales, None, params, None, count, tail=True)
     return wave_sum.add_native(high, native, low)[0]
 
@@ -44,7 +46,7 @@ def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params):
 def projector(ss, blocks, settings, low, angular, *, lens_width=2):
     """Use a single transfer contraction across the batch and an independent angular map."""
 
-    def project(cache, z, dz, dp, pt, dpt, context, small):
+    def project(cache, z, dz, dp, pt, dpt, context, small, *, product=None):
         if dz is not None or dp is not None or dpt is not None:
             raise ValueError("This endpoint only consumes FP64 primal histories")
 
@@ -54,7 +56,9 @@ def projector(ss, blocks, settings, low, angular, *, lens_width=2):
 
         fields, scales = jax.vmap(source)(pt, *z)
         native = low(small, z, None, pt, None)
-        nodes = reduce_nodes(ss, cache, blocks, settings, fields, scales, native, z[1])
+        nodes = reduce_nodes(
+            ss, cache, blocks, settings, fields, scales, native, z[1], product=product
+        )
 
         def lens(q):
             return angular(context, q, None)[0]

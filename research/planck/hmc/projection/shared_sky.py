@@ -158,7 +158,7 @@ def shift_time(fields, chi, ref, measure, settings):
     return shifted * (scale * measure[None, :, None]), scale
 
 
-def query_maps(k, partial_matrix, ref_k, scales, order):
+def query_maps(k, partial_matrix, ref_k, scales, order, *, distinct=False):
     """Combine the moving wave stencil, k powers and fixed KSet matrix before any time sum."""
 
     def sample(s):
@@ -166,7 +166,7 @@ def query_maps(k, partial_matrix, ref_k, scales, order):
         native = k[idx]
         f = jnp.stack((w, w / native**2, w * native), axis=-1)
         m = jnp.einsum("frc,frk->cfk", f, partial_matrix[idx], precision="highest")
-        return jnp.stack((m[0], m[1], m[2], m[0]))
+        return m if distinct else jnp.stack((m[0], m[1], m[2], m[0]))
 
     return jax.vmap(sample)(scales)
 
@@ -208,16 +208,22 @@ def transfers(radial, fields, scale_pol, normal, k, chi):
     cols, b, _, nk, nt = fields.shape
     nl = radial.shape[1]
     a, v, c, p = fields.transpose(2, 3, 0, 1, 4).reshape(4, nk, cols * b, nt)
-    source = jnp.concatenate((a + v, c, p * scale_pol), axis=-1).astype(radial.dtype)
-    temp = jnp.einsum("flj,fcj->flc", radial.reshape(nk, nl, 3 * nt), source, precision="highest")
-    spin = (jnp.sqrt(6.0) * p / (k[:, None] * chi[None, :])[:, None, :] ** 2).astype(radial.dtype)
-    e = jnp.einsum("flt,fct->flc", radial[:, :, 0], spin, precision="highest")
-    e = e.astype(fields.dtype) * normal[None, :nl, None]
-    tr = jnp.stack((temp.astype(fields.dtype), e), axis=0)
+    tr = three_channels(radial, a + v, c, p, scale_pol, normal, k, chi, fields.dtype)
     return tr.transpose(3, 0, 2, 1).reshape(cols, b, 2, nl, nk)
 
 
-def apply(ss, cache, blocks, settings, inputs, scales, dscales, *, quadrature=None):
+def three_channels(radial, mono, c, p, scale_pol, normal, k, chi, out_dtype):
+    """Consume three source matrices directly in wave, row, time order."""
+    nk, nl, _, nt = radial.shape
+    source = jnp.concatenate((mono, c, p * scale_pol), axis=-1).astype(radial.dtype)
+    temp = jnp.einsum("flj,fcj->flc", radial.reshape(nk, nl, 3 * nt), source, precision="highest")
+    spin = (jnp.sqrt(6.0) * p / (k[:, None] * chi[None, :])[:, None, :] ** 2).astype(radial.dtype)
+    e = jnp.einsum("flt,fct->flc", radial[:, :, 0], spin, precision="highest")
+    e = e.astype(out_dtype) * normal[None, :nl, None]
+    return jnp.stack((temp.astype(out_dtype), e), axis=0)
+
+
+def apply(ss, cache, blocks, settings, inputs, scales, dscales, *, quadrature=None, product=None):
     """Run all cosmologies together, wave tiles separately and time in the reduction dimension."""
     ell = bessel.table_ells(ss.lensing_ells_indices).astype(jnp.float64)
     norm = jnp.sqrt(3.0 / 8.0 * (ell + 2.0) * (ell + 1.0) * ell * (ell - 1.0))
@@ -229,6 +235,22 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales, *, quadrature=No
         table = cache.tables[i]
         if table.shape != (hi - lo, nl, settings.radials, len(cache.chi)):
             raise ValueError("Grid does not match the projection layout")
+        if product is not None:
+            if settings.radials != 3 or dscales is not None or len(inputs) != 1:
+                raise ValueError("Direct three-channel products require a single primal history")
+            value = product(
+                table,
+                k,
+                ss.k_node_matrix[:, left:right],
+                k[lo:hi],
+                inputs[0, ..., left:right],
+                scales,
+                settings.order,
+                ss.scale_pol,
+                norm,
+                cache.chi,
+            )
+            return jnp.pad(value, ((0, 0), (0, 0), (0, 0), (0, len(ell) - nl), (0, 0)))
         dense = refine(
             k,
             ss.k_node_matrix[:, left:right],

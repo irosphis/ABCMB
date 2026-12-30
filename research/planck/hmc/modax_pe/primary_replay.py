@@ -26,7 +26,7 @@ LAYOUTS = {
 WARMUP = 12
 
 
-def schedule(group):
+def schedule(group, systems=LAYOUTS):
     """Balance the evolution order and the within-history projection order."""
 
     def order(values, i):
@@ -36,7 +36,7 @@ def schedule(group):
         choices = tuple(permutations(values))
         return list(choices[i % len(choices)])
 
-    return [(p, order(LAYOUTS[p], 5 * group + 1)) for p in order(LAYOUTS, group)]
+    return [(p, order(systems[p], 5 * group + 1)) for p in order(systems, group)]
 
 
 def score_map(project, score):
@@ -96,17 +96,53 @@ def layouts(solver, decode, score, chi, measure, n):
     )
 
 
-def run(args, finish):
+def channel_layouts(solver, decode, score, chi, measure, n):
+    """Compare channel products on one live history, radial table and Wigner operator."""
+    from functools import partial
+
+    from projection import common_grid, lens_map
+    from projection.multipoles import basis, matrix, replace
+    from projection.source_product import PRODUCTS
+
+    ss = solver.model.SS
+    quintic = matrix(*basis(ss), degree=5, dl=False)
+    optics = replace((solver.angular, lens_map.build(ss, compact=True)), quintic)
+    raw, geometry, info = common_grid.build(
+        ss,
+        solver.angular,
+        chi,
+        measure,
+        method="offset-batch",
+        lens_width=2,
+        radials=3,
+        single_tables=True,
+        context=optics,
+    )
+    project = {}
+    for key, product in PRODUCTS.items():
+        call = raw if product is None else partial(raw, product=product)
+        project[key] = score_map(pipeline.projection(decode, call, n), score), geometry
+    jax.block_until_ready(geometry)
+    info.update(quintic_sha256=digest(quintic), channel_products=list(PRODUCTS))
+    return project, info, geometry[0].chi[0]
+
+
+def run(args, finish, *, products=False):
     log, x, recorded, solver, k, opts, decode, cpu, prep, score = prepare_batch(
         args, refinement=False, phase_comparison=True, population=True
     )
     n, device = len(x[0]), solver.gpu
     (chi, measure), log["fiducial_s"] = measured(reference, solver, cpu, prep, n)
     start = time.perf_counter()
-    project, info, chi0 = layouts(solver, decode, score, chi, measure, n)
+    factory = channel_layouts if products else layouts
+    project, info, chi0 = factory(solver, decode, score, chi, measure, n)
     log["grid_s"] = time.perf_counter() - start
-    launch, log["double_build"] = finish(n * len(k))
-    readers = {name: PhasePrecision(launch, name) for name in LAYOUTS}
+    if products:
+        launch, systems = None, {"sss": tuple(project)}
+    else:
+        launch, log["double_build"] = finish(n * len(k))
+        systems = LAYOUTS
+    readers = {name: PhasePrecision(launch, name) for name in systems}
     engines = {k0: jax.jit(solve(k, n, opts, value_ffi=r)) for k0, r in readers.items()}
     log.update(
         common=info,
@@ -131,7 +167,7 @@ def run(args, finish):
         ratio = np.asarray(scale(bg, physical[-1]))
         if not np.isfinite(ratio).all() or np.max(np.abs(ratio - 1)) > info["schedule"]["margin"]:
             raise ValueError("This physical row needs the moving-grid fallback")
-        record = dict(order=schedule(i), transfer_s=transfer, scale=ratio.tolist())
+        record = dict(order=schedule(i, systems), transfer_s=transfer, scale=ratio.tolist())
         if args.save_midpoint:
             from .disco_planck import value_point
 

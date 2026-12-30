@@ -97,3 +97,23 @@ def test_angular_times_share_warm_groups():
     assert result["offset_over_batch"]["median"] == 2
     assert result["offset_over_batch"]["improved"] == 59
     assert result["corrected_over_batch"]["count"] == 60
+
+
+def test_wave_layouts_compare_one_sss_history_in_balanced_order():
+    from projection.source_product import PRODUCTS
+    from .primary_report import angular_cost
+
+    systems = {"sss": tuple(PRODUCTS)}
+    order = [dict(schedule(i, systems))["sss"] for i in range(WARMUP, 72)]
+    neighbors = Counter(pair for v in order for pair in zip(v, v[1:]))
+    assert len(neighbors) == 12 and set(neighbors.values()) == {15}
+    times = {k: {"project_score_s": float(4 - i)} for i, k in enumerate(PRODUCTS)}
+    log = dict(
+        common=dict(channel_products=list(PRODUCTS)),
+        completed=72,
+        calls={str(i): times for i in range(72)},
+    )
+    pairs = angular_cost(log)
+    assert len(pairs) == 6
+    assert pairs["batch_over_joined32"]["median"] == 4.0
+    assert pairs["separate32_over_joined32"]["improved"] == 60
