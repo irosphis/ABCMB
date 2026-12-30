@@ -447,6 +447,11 @@ if __name__ == "__main__":
         help="Precision for the shared coarse wave products after FP64 geometric interpolation",
     )
     p.add_argument(
+        "--sweep-limber",
+        action="store_true",
+        help="Fuse the two Limber moments of a four-direction response in 16-time tiles",
+    )
+    p.add_argument(
         "--limber-blocks",
         action="store_true",
         help="Use sparse spline panels and stream the two linear lensing moments",
@@ -710,6 +715,14 @@ if __name__ == "__main__":
         args.limber_moments or args.limber_blocks or args.angular_response
     ) and args.projection != "shared":
         p.error("The lensing moment and response options require the shared projection")
+    if args.sweep_limber and (
+        not args.bounded_sky
+        or not args.limber_blocks
+        or args.adjoint_sky
+        or args.tau_kick
+        or args.pilot_kicks
+    ):
+        p.error("Use the time sweep with bounded shared Limber blocks and four live directions")
     if args.bounded_sky and args.projection != "shared":
         p.error("Panel and Limber streaming require the shared projection")
     if args.compare_values and (

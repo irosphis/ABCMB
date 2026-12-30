@@ -304,7 +304,12 @@ def build(
         tiles, cache = shared_sky.build(ss, chi[0], measure[0], schedule)
         small, low = long_waves.make(ss, cache.chi, schedule, tau_only=tau_only)
         ref_arrays = cache, (angle, lens_map.build(ss, compact=args.limber_blocks)), small
-        fixed = shared_sky.projector(ss, tiles, schedule, native=low)
+        sweep = None
+        if args.sweep_limber:
+            from projection import limber_sweep
+
+            sweep = limber_sweep.make_call(5)
+        fixed = shared_sky.projector(ss, tiles, schedule, native=low, sweep=sweep)
         optics = pipeline.projection(decode, fixed, args.width)
         if projection_force is not None:
             from projection import adjoint_sky
@@ -316,6 +321,7 @@ def build(
             blocks_radial=tiles,
             radial_width=args.width,
             limber_blocks=args.limber_blocks,
+            sweep_limber=args.sweep_limber,
         )
     else:
         linear = args.projection == "linear"

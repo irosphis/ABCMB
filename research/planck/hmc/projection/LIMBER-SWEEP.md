@@ -90,3 +90,28 @@ same potential and joint CUDA angular columns. Both share the
 `ordered` radial evaluation. The physical drivers accept
 `--endpoint-sky ordered-sweep` and `--endpoint-sky ordered-combined`.
 These flags leave the split proposal force and acceptance rule unchanged.
+
+## Live physical forces
+
+The [shared radial projector](shared_sky.py) also accepts the time sweep.
+It still computes the original coarse fields, moving source interpolation,
+two radial families, in-tile power integral and angular response. Only
+the call that supplies the potential and its six physical columns changes.
+The four evolving directions share five device rows with the primal.
+The final two directions are reconstructed from the normalization and
+log moment. There is no potential derivative through the time sweep
+beyond these explicit first-order responses.
+
+Use `--sweep-limber` with a live four-direction [physical preset](../modax_pe/physical_run.py).
+The preset always uses the bounded, compact moment calculation. This
+switch leaves the FP64 endpoint and the raw SimAll test independent.
+The separate `--endpoint-sky` argument chooses the endpoint implementation.
+
+A host compilation of the CUDA loop ran inside the complete shared
+physical force on two saved ABCMB histories. This used CPU integration
+for the long-wave correction and the same mixed-precision products for
+the 192-wave tiles. The saved TT, EE, BB, TE values, their six columns,
+component scores and smooth forces all agreed bit for bit with the
+blocked implementation on these two rows. The separate CPU replay
+agreed within 4.33e-12 on the four sets of component scores. This
+checks the host path. It does not measure device timing.

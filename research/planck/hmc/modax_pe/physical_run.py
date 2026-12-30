@@ -243,6 +243,11 @@ def main():
     p.add_argument("--pilot-bank", type=Path, help="Trusted response derivative file")
     p.add_argument("--bank-sha256", help="Expected digest of the derivative file")
     p.add_argument(
+        "--sweep-limber",
+        action="store_true",
+        help="Use a time sweep for the potential and all live gradient directions",
+    )
+    p.add_argument(
         "--adaptive-followers",
         action="store_true",
         help="Release the pre-fluid ceiling for the three response copies",
@@ -299,6 +304,8 @@ def main():
         p.error("Use the reported CLASS pilot bank. For a different bank use suite.sh directly")
     if (args.passive_tau or args.adaptive_followers) and args.schedule not in ("optimized", "core"):
         p.error("Choose an anchored four-direction integration for response controls")
+    if args.sweep_limber and args.schedule not in ("one", "two", "nested", "optimized", "core"):
+        p.error("Choose a live four-direction physical response with --sweep-limber")
     if args.linear_response and args.schedule != "response":
         p.error("Use the response schedule with --linear-response")
     if args.wide_endpoint and args.pilot_bank is None:
@@ -321,6 +328,8 @@ def main():
         *flags(args.schedule, args.blocks, args.seed),
     ]
     command[command.index("--endpoint-sky") + 1] = args.endpoint_sky
+    if args.sweep_limber:
+        command.append("--sweep-limber")
     if args.adaptive_followers:
         command[command.index("--source-window")] = "--adaptive-followers"
     if args.passive_tau:

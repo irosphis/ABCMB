@@ -273,7 +273,10 @@ def apply(ss, cache, blocks, settings, inputs, scales, dscales, *, quadrature=No
     return parts.transpose(1, 2, 3, 4, 0, 5).reshape(*parts.shape[1:-1], -1)
 
 
-def projector(ss, blocks, settings=Schedule(), *, native=None):
+def projector(ss, blocks, settings=Schedule(), *, native=None, sweep=None):
+    """Share radial blocks and optionally lower the joint Limber stage to a device call."""
+    if sweep is not None and not (settings.limber_moments and settings.bounded):
+        raise ValueError("The time sweep requires a bounded Limber moment schedule")
     active = np.array([True] * 4 + [False] * 2)
 
     def sources(pt, bg, p, chi, measure):
@@ -308,7 +311,13 @@ def projector(ss, blocks, settings=Schedule(), *, native=None):
             exact = jnp.empty((*tr.shape[:3], 0, 0), dtype=tr.dtype)
 
         use_moments = settings.limber_moments and dz is not None
-        if use_moments:
+        if use_moments and sweep is not None:
+            from . import limber_sweep
+
+            matter, dmatter = limber_sweep.evaluate(
+                ss, angular[1], pt, z, sweep, tangents=(dpt, dz[0], dp)
+            )
+        elif use_moments:
             from . import primordial
 
             matter, dmatter = primordial.columns(

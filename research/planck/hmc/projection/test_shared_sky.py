@@ -86,3 +86,12 @@ def test_physical_wave_partition():
     x = 1.003
     fd = (rescaled(x + 1.0e-6) - rescaled(x - 1.0e-6)) / (2.0e-6)
     np.testing.assert_allclose(fd, jax.jacfwd(rescaled)(x), rtol=1.0e-6, atol=1.0e-14)
+
+
+def test_sweep_requires_the_tiled_moment_layout():
+    from .shared_sky import projector
+
+    for bounded, moments in [(True, False), (False, True), (False, False)]:
+        opts = Schedule(bounded=bounded, limber_moments=moments)
+        with pytest.raises(ValueError, match="bounded Limber"):
+            projector(None, (), opts, sweep=object())
