@@ -111,6 +111,19 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert wide[wide.index("--chain-groups") + 1] == "2"
     assert "--join-values" in wide and "--prefetch" not in wide
     assert "--linear-response" in wide
+    command.extend(["--chains", "32"])
+    for width in (16, 8):
+        runner.main()
+        pop = json.loads((work / "invocation.json").read_text())["sampler"]
+        assert pop[pop.index("--chains") + 1] == "32"
+        assert pop[pop.index("--chain-groups") + 1] == str(64 // width)
+        assert pop.count("--prefetch") == 1
+        assert ("--linear-response" in pop) == (width == 16)
+        if width == 16:
+            del command[-4:-2]
+    command[-1] = "8"
+    with pytest.raises(SystemExit):
+        runner.main()
     del command[-2:]
     derivatives.write_bytes(b"changed derivative data")
     with pytest.raises(SystemExit):
@@ -120,6 +133,10 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         runner.main()
     command.pop()
+    command.extend(["--chains", "32"])
+    with pytest.raises(SystemExit):
+        runner.main()
+    del command[-2:]
     item.write_bytes(b"modified")
     with pytest.raises(ValueError, match="component"):
         runner.main()

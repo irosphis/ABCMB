@@ -119,6 +119,30 @@ def read(file, sha256, report, rows):
     )
 
 
+def for_population(file, sha256, report, rows, positions, encode):
+    """Validate the original pilot recipe independently of the production population.
+
+    The frozen columns cover the first 16 distinct starts. For the wider
+    population recompute the *source* recipe from the pinned positions.
+    The new covariance and the new mean exclude all 32 starting points.
+    """
+    from .pilot_metric import pilot
+
+    size = report["chains"]
+    if size not in (16, 32) or rows.shape != (size, 27):
+        raise ValueError("Expected 16 or 32 independent physical starting points")
+    if size == 16:
+        return read(file, sha256, report, rows)
+    source_rows, _, _, recipe = pilot(positions, encode, report["names"], 16)
+    live_rows, _, _, live = pilot(positions, encode, report["names"], size)
+    if live != report["pilot"] or recipe["positions_sha256"] != live["positions_sha256"]:
+        raise ValueError("Inconsistent population or pilot position provenance")
+    np.testing.assert_allclose(live_rows, rows, atol=1e-12, rtol=1e-12)
+    source = dict(report, chains=len(source_rows), pilot=recipe)
+    arrays, meta = read(file, sha256, source, rows[:16])
+    return arrays, dict(meta, source_pilot=recipe, production_chains=size)
+
+
 def check_scores(data, parts, grad, scales):
     """Use the current Planck and prior functions, including the original lowE table."""
     np.testing.assert_allclose(parts, data["parts"], atol=1e-8, rtol=0)

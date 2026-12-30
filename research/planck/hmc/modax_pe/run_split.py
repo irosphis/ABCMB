@@ -265,7 +265,9 @@ def _run(args, ahead, finish=None):
         from . import pilot_bank
 
         t = time.perf_counter()
-        bank, r["pilot_bank"] = pilot_bank.read(args.pilot_bank, args.bank_sha256, r, rows)
+        bank, r["pilot_bank"] = pilot_bank.for_population(
+            args.pilot_bank, args.bank_sha256, r, rows, args.positions, encode
+        )
         r["pilot_bank"]["load_s"] = time.perf_counter() - t
     snapshot(out, r)
     evolution = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
@@ -315,25 +317,28 @@ def _run(args, ahead, finish=None):
             raise RuntimeError("Unexpected pilot device stage")
         c, jac = jax.device_put((bank["c"], bank["jac"]))
         r["initial_joint"] = None
-    terms, gx, gc = proposal_force(rows, c)
+    # The initial curvature and the spectral responses belong to the
+    # derivative pilot. The FP64 target below always sees all live rows.
+    anchors = rows[: len(c)]
+    terms, gx, gc = proposal_force(anchors, c)
     grad = pullback(gx, gc, jac)
     if bank is not None:
         pilot_bank.check_scores(bank, terms, grad, scale)
         del bank
         r["pilot_bank"]["replayed"] = True
-    for i in range(0, len(rows), 4):
+    for i in range(0, len(anchors), 4):
         sl = slice(i, i + 4)
         save(
             out,
             f"columns_{i:02d}",
-            rows=rows[sl],
+            rows=anchors[sl],
             c=c[sl],
             jac=jac[:, sl],
             parts=terms[sl],
             grad=grad[sl],
         )
     (root, r["curvature"]), r["metric_s"] = measured(
-        limit_curvature, shift, base, c, jac, decode, score
+        limit_curvature, shift[: len(anchors)], base, c, jac, decode, score
     )
     after = None
     if args.foreground or args.inner_steps > 1:
@@ -416,11 +421,11 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("data", type=Path)
     p.add_argument("positions", type=Path)
-    p.add_argument("--chains", type=int, choices=(2, 4, 8, 16), default=8)
+    p.add_argument("--chains", type=int, choices=(2, 4, 8, 16, 32), default=8)
     p.add_argument(
         "--chain-groups",
         type=int,
-        choices=(1, 2, 4),
+        choices=(1, 2, 4, 8),
         default=1,
         help="Bound one physical launch to a group of independent chains",
     )
@@ -648,7 +653,9 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
-    if args.linear_response and not (args.pilot_kicks and args.chains == 16):
+    if args.chains == 32 and args.pilot_bank is None:
+        p.error("Use the 32-chain pipeline with a verified derivative bank")
+    if args.linear_response and not (args.pilot_kicks and args.chains in (16, 32)):
         p.error("Use a 16-point physical response pilot for --linear-response")
     if (args.pilot_bank is None) != (args.bank_sha256 is None):
         p.error("Provide both --pilot-bank and --bank-sha256")
@@ -656,11 +663,11 @@ if __name__ == "__main__":
         args.pilot_kicks
         and args.modax_endpoint
         and args.saha_panels
-        and args.chains == 16
+        and args.chains in (16, 32)
         and args.join_values
         and args.projection == "shared"
     ):
-        p.error("Use a stored bank only for 16 pilot-kick chains with the modax FP64 endpoint")
+        p.error("Use a stored bank with 16 or 32 pilot-kick chains and the modax FP64 endpoint")
     if args.pilot_kicks and (
         not args.separate_foreground
         or args.steps != 1
@@ -690,18 +697,23 @@ if __name__ == "__main__":
         p.error("Use a joined shared-wave core orbit with delayed tau and reduced lensing blocks")
     if args.foreground < 0:
         p.error("Use a nonnegative conditional foreground count")
-    # With a derivative file no midpoint or device pilot uses the force groups.
-    # Pairing two virtual groups gives one FP64 batch and eliminates the loop.
-    wide = args.pilot_bank is not None and args.chain_groups == 2 and not args.prefetch
+    # A bank removes the force solve. Keep the independent endpoint
+    # groups even so two virtual force groups share one physical solve.
+    if args.pilot_bank is not None:
+        widths = (8, 16)
+        layout = (
+            args.chain_groups in (2, 4, 8)
+            and args.chains * 2 // args.chain_groups in widths
+            and args.prefetch == (args.chain_groups > 2)
+        )
+    else:
+        layout = args.chains == 16 and args.chain_groups == 4
     if args.join_values and (
-        (args.chain_groups != 4 and not wide)
-        or args.chains != 16
-        or not (args.interleave or args.pilot_kicks)
-        or args.groups
+        not layout or not (args.interleave or args.pilot_kicks) or args.groups
     ):
         p.error(
-            "Join 16 chains without save windows in four interleaved or pilot groups, "
-            "or two groups with a pilot bank and no prefetch"
+            "Join four groups of 16 live chains, or use 8 or 16 endpoints per bank group "
+            "with look-ahead exactly when multiple endpoint groups are present"
         )
     if args.interleave and not args.prefetch:
         p.error("Interleaving needs the ordered chain-group producer (--prefetch)")

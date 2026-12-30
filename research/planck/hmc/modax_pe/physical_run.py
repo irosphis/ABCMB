@@ -240,6 +240,12 @@ def main():
     p.add_argument("--device", type=int, default=0)
     p.add_argument("--blocks", type=int, default=64)
     p.add_argument("--seed", type=int)
+    p.add_argument(
+        "--chains",
+        choices=(8, 16, 32),
+        type=int,
+        help="Default 8 for direct, 16 for split. A verified derivative bank also supports 32",
+    )
     p.add_argument("--pilot-bank", type=Path, help="Trusted response derivative file")
     p.add_argument("--bank-sha256", help="Expected digest of the derivative file")
     p.add_argument(
@@ -265,7 +271,7 @@ def main():
     p.add_argument(
         "--wide-endpoint",
         action="store_true",
-        help="With a pilot bank, evolve all 16 endpoints together and disable group prefetch",
+        help="Evolve 16 endpoints per group. Prefetch the next group only if present",
     )
     p.add_argument(
         "--endpoint-sky",
@@ -310,13 +316,17 @@ def main():
     if args.linear_response and args.schedule != "response":
         p.error("Use the response schedule with --linear-response")
     if args.wide_endpoint and args.pilot_bank is None:
-        p.error("An all-chain endpoint requires a frozen response bank")
+        p.error("A wide endpoint requires a frozen response bank")
     if (args.pilot_bank is None) != (args.bank_sha256 is None):
         p.error("Provide both --pilot-bank and --bank-sha256")
     if args.pilot_bank is not None and (
         args.schedule != "response" or args.bank_sha256 != digest(args.pilot_bank)
     ):
         p.error("Use the response preset with a verified derivative file")
+    default_chains = 8 if args.schedule == "direct" else 16
+    chains = args.chains if args.chains is not None else default_chains
+    if chains != default_chains and not (chains == 32 and args.pilot_bank is not None):
+        p.error("The only alternate population is 32 chains with a verified response bank")
     work.mkdir(parents=True, exist_ok=True)
     data = data_directory(work, args.data, args.archive)
     command = [
@@ -337,10 +347,13 @@ def main():
         command.extend(["--passive-tau", args.passive_tau])
     if args.linear_response:
         command.append("--linear-response")
-    if args.wide_endpoint:
-        command[command.index("--chain-groups") + 1] = "2"
-        command.remove("--prefetch")
     if args.pilot_bank is not None:
+        # The split engine joins two force groups for each physical endpoint.
+        groups = 2 * chains // (16 if args.wide_endpoint else 8)
+        command[command.index("--chains") + 1] = str(chains)
+        command[command.index("--chain-groups") + 1] = str(groups)
+        if groups == 2:
+            command.remove("--prefetch")
         command += [
             "--pilot-bank",
             str(args.pilot_bank.resolve()),

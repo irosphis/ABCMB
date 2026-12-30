@@ -106,3 +106,33 @@ def test_no_second_thermal_producer():
     report["series"][0]["host"].append(counts)
     with pytest.raises(ValueError, match="Unexpected producer"):
         production_work(report)
+
+
+def test_wider_production_preserves_the_derivative_recipe(tmp_path):
+    from .pilot_metric import pilot
+    from .pilot_bank import for_population
+
+    report, pilot_rows = fixture(tmp_path)
+    names = list(map(str, range(27)))
+    x = np.random.default_rng(912).normal(size=(96, 4, 27))
+    x[:4] = pilot_rows.reshape(4, 4, 27)
+    positions = tmp_path / "positions.npz"
+    np.savez(positions, index=np.arange(96), x=x, parts=np.zeros((96, 4, 3)))
+    report.update(names=names, pilot=pilot(positions, np.asarray, names, 16)[-1])
+    (tmp_path / "summary.json").write_text(json.dumps(report))
+    path = tmp_path / "bank.npz"
+    pin = pack(tmp_path, path)
+    rows, root, _, recipe = pilot(positions, np.asarray, names, 32)
+    np.testing.assert_allclose(root @ root.T, np.cov(x[8:].reshape(-1, 27), rowvar=False))
+    live = dict(report, chains=32, pilot=recipe)
+    arrays, meta = for_population(path, pin, live, rows, positions, np.asarray)
+    assert arrays["jac"].shape[1] == 16 and meta["production_chains"] == 32
+    assert meta["source_pilot"]["samples"] == 368 and live["pilot"]["samples"] == 352
+    # A new active start cannot be substituted in the second group either.
+    changed = rows.copy()
+    changed[28] = changed[1]
+    with pytest.raises(AssertionError):
+        for_population(path, pin, live, changed, positions, np.asarray)
+    live["pilot"]["samples"] += 1
+    with pytest.raises(ValueError, match="provenance"):
+        for_population(path, pin, live, rows, positions, np.asarray)

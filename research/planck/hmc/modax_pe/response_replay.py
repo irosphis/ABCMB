@@ -79,7 +79,8 @@ def evaluate(folder, data, *, discard, linear=False):
             columns.append(f["jac"])
             pilots.append(f["rows"])
     jac = np.concatenate(columns, axis=1)
-    if jac.shape != (6, log["chains"], 4, 2509):
+    points = log["response_points"] if pilot else log["chains"]
+    if jac.shape != (6, points, 4, 2509):
         raise ValueError("Incomplete pilot sky derivatives")
     basis = log.get("linear_response")
     if pilot and linear and not basis:
@@ -139,7 +140,7 @@ def evaluate(folder, data, *, discard, linear=False):
         start_round=discard + 1,
         interval=log["block"],
         seed=log["seed"],
-        pilot_points=len(shift),
+        pilot_points=points,
         measured_positions=len(ref),
         pilot_kicks=pilot,
         linear_response=basis,

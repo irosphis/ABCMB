@@ -74,6 +74,12 @@ Neither option recomputes the [matched numerical shifts](../reference/PHYSICAL-P
 --cpu-python "$HOME/cobaya/bin/python" --reference "$RESULTS/reference/class"
 ~~~
 
+## Wider production batches
+
+The [response population](POPULATION.md) supports `--chains 32` with a verified
+derivative bank. Use `--wide-endpoint` to evolve sixteen cosmologies at once.
+A second independent group restores CPU prefetch in this configuration.
+
 ## Presets
 
 All use full Plik TTTEEE, Commander TT, original SimAll EE, a flat

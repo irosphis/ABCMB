@@ -34,7 +34,7 @@ def launch(
     if args.linear_response:
         from .response_basis import expand
 
-        basis, info = expand(decode(shift)[0], jac)
+        basis, info = expand(decode(shift[: jac.shape[1]])[0], jac)
         template = jax.device_put(basis, device)
         report["linear_response"] = info
         center = info["center"]

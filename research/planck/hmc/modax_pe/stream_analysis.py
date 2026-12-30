@@ -219,6 +219,8 @@ def analyze(base, out, controls):
             merged_saves=s.get("force_options", {}).get("merge_saves", False),
             save_comparison=s.get("save_comparison"),
             passive_tau=s.get("force_options", {}).get("passive_tau", False),
+            ceiling_scope=s.get("kernel", {}).get("ceiling_scope"),
+            sweep_limber=s.get("sweep_limber", False),
             passive_comparison=s.get("passive_comparison"),
             proposal_precision=s["proposal_precision"],
             endpoint=s["endpoint"],

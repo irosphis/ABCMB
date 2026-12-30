@@ -1,0 +1,22 @@
+{
+  "fixture_sha": "88471351d35904a21029ad4a2e0a0915a3f9e327e6eb4f6a21682e544b8e58d1",
+  "pilot_sha": "aadf6ef316867a30a7cecf290d3f948a532149aeee7217a349eed20d58f10470",
+  "metric_samples": 352,
+  "response_points": 16,
+  "population": 32,
+  "positions": 32,
+  "checks": {
+    "fixed": {
+      "score_error": 5.229594535194337e-12,
+      "coordinate_error": 5.684341886080802e-14,
+      "force_grouping_error": 3.549938121238938e-14,
+      "joint_score_grouping_error": 6.821210263296962e-13
+    },
+    "affine": {
+      "score_error": 5.229594535194337e-12,
+      "coordinate_error": 5.684341886080802e-14,
+      "force_grouping_error": 3.477773624638303e-14,
+      "joint_score_grouping_error": 6.821210263296962e-13
+    }
+  }
+}
