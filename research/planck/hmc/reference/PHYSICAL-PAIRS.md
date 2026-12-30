@@ -142,3 +142,48 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CLIPY_NOJAX=1 \
 JAX_ENABLE_X64=true JAX_PLATFORMS=cpu python -m reference.resolution_stream \
   paired physical-resolution.json --tight tight --bands-data "$DATA"
 ```
+
+## Repeat with two different proposal forces
+
+[Comparison data](physical-pair-checks.json)
+
+The [four-kick schedule](../modax_pe/SCHEDULES.md) evaluates a fresh
+physical derivative at each midpoint. The [pilot response](../modax_pe/PILOT-RESPONSE.md)
+uses spectral columns from a fixed bank. Both recompute the physical
+FP64 spectrum at acceptance. For each run, recompute the original
+CLASS model on the same 16 chains sampled every eighth round from
+round 129 through 505. This uses 768 physical positions per run.
+The groups of positions differ across runs.
+
+| Proposal | Seed | STD of CLASS minus ABCMB log likelihood | SimAll changes | Kish fraction | CPU CLASS seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two live derivatives | 377819 | 0.31474 | 525 | 0.904 | 4,905 |
+| One live derivative, four kicks | 621487 | 0.29513 | 518 | 0.916 | 5,983 |
+| Fixed pilot response | 876253 | 0.30634 | 504 | 0.908 | 6,272 |
+
+The next entries are reweighted shifts toward CLASS, divided by the
+ABCMB marginal standard deviation, with the paired Monte Carlo standard
+error in the same units. They describe changing the theory at fixed
+points. Independent chains have additional sampling uncertainty.
+
+| Parameter | Two live derivatives | One live derivative, four kicks | Fixed pilot response |
+| --- | ---: | ---: | ---: |
+| Baryon density | −0.0246 ± 0.0126 | −0.0288 ± 0.0105 | −0.0272 ± 0.0106 |
+| Cold matter density | +0.0194 ± 0.0119 | +0.0279 ± 0.0097 | +0.0168 ± 0.0121 |
+| h | −0.0195 ± 0.0123 | −0.0283 ± 0.0099 | −0.0173 ± 0.0119 |
+| Optical depth | −0.0365 ± 0.0114 | −0.0027 ± 0.0092 | +0.0039 ± 0.0112 |
+| Log amplitude | −0.0058 ± 0.0115 | +0.0220 ± 0.0089 | +0.0211 ± 0.0115 |
+| Scalar tilt | +0.0366 ± 0.0115 | +0.0282 ± 0.0092 | +0.0333 ± 0.0105 |
+
+The largest absolute shift in this table is 0.0366 posterior standard
+deviations. The smaller apparent differences cannot be ranked as
+algorithm improvements. The tighter CLASS result above reaches a
+larger shift for h on the first sample. The new paired records use
+the original CLASS settings only. The maximum component discrepancy
+when rescoring the same saved skies is below 5.69e-12. The two new
+spectral decompositions close within 6.06e-12.
+
+* Four kicks, [Part 1 of 2](https://drive.google.com/file/d/1MCbHIJFgw9aKc570-swK4uVA7sHnCsCF/view) ·
+[Part 2 of 2](https://drive.google.com/file/d/1BZ4aYbPFDfIDgC86RqhT-U91RIsWdQGf/view)
+* Pilot response, [Part 1 of 2](https://drive.google.com/file/d/1merz6E8DncxYNYlEfpQk4aQbCW5pfMKO/view) ·
+[Part 2 of 2](https://drive.google.com/file/d/1g9DevAKZgP5gq67_r-2P9i_1CPcRl6q-/view)
