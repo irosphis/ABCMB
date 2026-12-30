@@ -83,3 +83,62 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CLIPY_NOJAX=1 \
 JAX_ENABLE_X64=true JAX_PLATFORMS=cpu python -m reference.resolution_stream \
   paired physical-bands.json --bands-data "$DATA"
 ```
+
+## Resolution of CLASS on all 768 positions
+
+[Measured changes and band decomposition](physical-resolution.json) ·
+[Tight CLASS output](https://drive.google.com/file/d/1HmDWztZr755UmxERyKemmjTx0mpqUdm-/view) ·
+[Precision controls](../forward/class_anchor.py)
+
+A second CLASS run at the same sampled optical depths used the TIGHT
+hierarchies, denser time, wavenumber and multipole grids, and smaller
+perturbation tolerance. Lensing, the three Planck components, all
+27 input values and the priors are unchanged. Three CPU workers took
+11,293 s of wall time and 33,838 summed worker seconds. Mean CPU
+reference time per input was 44.06 worker seconds.
+
+| Comparison | Centered RMS of log likelihood change | Largest absolute change | SimAll changes / 768 |
+| --- | ---: | ---: | ---: |
+| ABCMB to original CLASS | 0.31474 | 0.98899 | 525 |
+| Original to tight CLASS | 0.25305 | 1.02455 | 681 |
+| ABCMB to tight CLASS | 0.16376 | 0.68292 | 675 |
+
+Reweighting from the same ABCMB state bank gives the following shifts
+in units of the original ABCMB sample SD. The errors refer to
+paired Monte Carlo uncertainty. The middle column measures how much
+the reference itself moved. The three columns share the same draws.
+
+| Parameter | ABCMB to original CLASS | Original to tight CLASS | ABCMB to tight CLASS |
+| --- | ---: | ---: | ---: |
+| omega_b | −0.02459 ± 0.01261 | −0.00004 ± 0.00997 | −0.02463 ± 0.00566 |
+| omega_c | +0.01943 ± 0.01186 | +0.03404 ± 0.00995 | +0.05347 ± 0.00571 |
+| h | −0.01949 ± 0.01231 | −0.04632 ± 0.01029 | −0.06581 ± 0.00591 |
+| tau | −0.03652 ± 0.01138 | +0.03139 ± 0.00887 | −0.00513 ± 0.00583 |
+| ln(10^10 As) | −0.00577 ± 0.01148 | +0.02426 ± 0.00895 | +0.01848 ± 0.00629 |
+| n_s | +0.03656 ± 0.01153 | −0.08712 ± 0.00954 | −0.05056 ± 0.00609 |
+
+The largest residual at tight resolution is the shift in H0 of
+−0.0398 km/s/Mpc. TE contributes −0.03887 posterior SD and TT
+contributes −0.02817. TT at multipoles 600–999 accounts for −0.02972
+on its own. The tilt shift changes sign when CLASS is refined. The
+standard deviations of the three component differences are 0.16314
+for Plik, 0.00143 for Commander and 0.00658 for SimAll. The joint
+weight fraction is 0.974 by the Kish criterion. Log likelihood
+reconstruction closes within 6.53e-12. Frequent SimAll changes
+therefore coexist with a larger high-multipole contribution.
+
+These numerical differences are resolved in a paired comparison
+even when separate chains agree within their sampling errors.
+The TIGHT setting still has numerical error. This experiment cannot
+isolate a particular ABCMB approximation as the cause.
+
+Unpack the tight result next to the original paired records, or
+regenerate it with the first command in the CPU environment. The second
+command uses CPU JAX.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CLIPY_NOJAX=1 \
+  python "$HMC/reference/replay_resolution.py" paired "$DATA" tight tight --rounds 48 --workers 3
+JAX_ENABLE_X64=true JAX_PLATFORMS=cpu python -m reference.resolution_stream \
+  paired physical-resolution.json --tight tight --bands-data "$DATA"
+```
