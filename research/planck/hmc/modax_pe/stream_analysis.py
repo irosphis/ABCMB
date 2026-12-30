@@ -207,6 +207,10 @@ def analyze(base, out, controls):
     stem = out / "direct"
     write(stats, stem.with_suffix(".json"))
     np.savez(stem.with_suffix(".npz"), x=x, names=np.asarray(NAMES))
+    if fixed_response:
+        from .momentum_control import report as controlled_means
+
+        write(controlled_means(out, source=folder), out / "mean-control.json")
     export(
         out / ("ABCMB-split-HMC-27.csv" if split else "ABCMB-direct-HMC-27.csv"),
         x,
