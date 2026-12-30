@@ -1,5 +1,9 @@
 # ABCMB perturbations with modax and Enzyme
 
+[Run full Planck HMC](RUN.md) · [16-chain results](PHYSICAL-HMC.md) ·
+[Sharing a physical gradient](SCHEDULES.md) · [Target accuracy](../reference/PHYSICAL-PAIRS.md) ·
+[DISCO comparison](ARCHITECTURE.md)
+
 This is an opt-in scalar LCDM backend. The default ABCMB model and the
 cooperative CUDA implementation remain available. The comparison uses the
 same two Planck input rows, the same 200 physical wavenumbers, 103 evolved

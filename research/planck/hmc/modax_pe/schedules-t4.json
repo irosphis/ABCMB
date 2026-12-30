@@ -1,0 +1,351 @@
+{
+  "parameters": [
+    "omega_b",
+    "omega_c",
+    "h",
+    "tau",
+    "ln1e10As",
+    "ns"
+  ],
+  "common_sd": [
+    0.0001522140072111981,
+    0.0013773215350776653,
+    0.00612220721252462,
+    0.007786223837516557,
+    0.015970810231960116,
+    0.0044932358398563806
+  ],
+  "reference": "Cobaya-CLASS-HMC",
+  "bootstrap": {
+    "seed": 729347,
+    "replicates": 10000,
+    "probabilities": [
+      0.025,
+      0.975
+    ],
+    "unit": "whole retained chain",
+    "timing": "held fixed"
+  },
+  "common": {
+    "chains": 16,
+    "block": 8,
+    "components": [
+      "Plik",
+      "Commander",
+      "SimAll",
+      "prior"
+    ],
+    "endpoint": "modax Rodas5P FP64",
+    "target_options": {
+      "rate": 512,
+      "aligned": true,
+      "compact": true,
+      "drop_frozen": true,
+      "scan_phases": true,
+      "split_quotients": false,
+      "max_directions_per_thread": null,
+      "stage_loop": false,
+      "fused": true,
+      "lu": "fp64",
+      "tighten": 1.0,
+      "max_steps": 2048,
+      "move_boundaries": true,
+      "move_saves": true,
+      "wave_tiles": 1,
+      "save_windows": [],
+      "early_system": true,
+      "sensitivity_budget": 0,
+      "quiet_prefix": [],
+      "time_axis": "log",
+      "normalize_growth": false,
+      "colour_control": false,
+      "nested_control": false,
+      "full_saves_control": false,
+      "repeat_control": false,
+      "window_control": false,
+      "directed_control": false,
+      "storage_control": false,
+      "merge_saves": false
+    },
+    "endpoint_sky": "packed",
+    "force_options": {
+      "rate": 512,
+      "aligned": true,
+      "compact": true,
+      "drop_frozen": true,
+      "scan_phases": true,
+      "split_quotients": true,
+      "max_directions_per_thread": 1,
+      "stage_loop": false,
+      "fused": true,
+      "lu": "fp32",
+      "tighten": 1.0,
+      "max_steps": 2048,
+      "move_boundaries": true,
+      "move_saves": true,
+      "wave_tiles": 1,
+      "save_windows": [],
+      "early_system": true,
+      "sensitivity_budget": 0,
+      "quiet_prefix": [],
+      "time_axis": "log",
+      "normalize_growth": false,
+      "colour_control": false,
+      "nested_control": false,
+      "full_saves_control": false,
+      "repeat_control": false,
+      "window_control": false,
+      "directed_control": false,
+      "storage_control": false,
+      "merge_saves": true
+    },
+    "kick_scale": 16777216,
+    "foreground": 512,
+    "lowE_force": "one-bin secant",
+    "chain_groups": 4,
+    "value_groups": 2,
+    "interleave": true,
+    "amplitude": true,
+    "duration": 1.16,
+    "kick_ode_directions": 4
+  },
+  "metric_tolerance": 1e-05,
+  "schedules": {
+    "two": {
+      "metric_sha256": "673b656c9033c84562d16f20c4a3eb98e2ead7b96c336b6b72b9e2e4d810a03e",
+      "origin_sha256": "98e1ef683f06ab7119e26af7869a037ebb906d81c6efbce68b08cd4a40583544",
+      "metric_difference": {
+        "relative_operator": 0.0,
+        "max_origin_change": 0.0
+      },
+      "seed": 377819,
+      "rounds": 512,
+      "kept_per_chain": 384,
+      "duration": 1.16,
+      "outer": 2,
+      "inner": 1,
+      "hmc_coordinates": 27,
+      "group_pullback": true,
+      "per_round_s": 15.95700316987498,
+      "transitions_per_second": 1.002694542933111,
+      "seconds_through_sampling": 9259.917339086533,
+      "seconds_through_reverse": 9386.856204271317,
+      "peak_MiB": 9471.0,
+      "primary_accepted": 7354,
+      "decisions": 8192,
+      "foreground": {
+        "decisions": 8192,
+        "acceptances": 7198,
+        "empty": 33,
+        "moved_after_rejection": 745
+      },
+      "acceptance": 0.897705078125,
+      "reverse": {
+        "paths": 128,
+        "rejected": 8,
+        "max_position": 7.105427357601002e-15,
+        "max_orbit": 7.105427357601002e-15,
+        "max_momentum": 1.7763568394002505e-15,
+        "max_component": 7.365420970018022e-06,
+        "lowE_mismatches": 0,
+        "max_log_ratio": 7.1506406129628886e-06,
+        "seconds": 126.93303418159485
+      },
+      "motion": {
+        "by_parameter": [
+          0.9220290321253417,
+          0.8704105204255708,
+          0.8691237932588559,
+          1.279671207849093,
+          1.289379404753803,
+          0.8595983566802247
+        ],
+        "mean": 1.015035385848815,
+        "per_second": 1.0177704422746117,
+        "per_second_interval": [
+          0.9966583430073701,
+          1.0392978355487585
+        ]
+      },
+      "cosmology": {
+        "max_rhat": 1.0048109007601314,
+        "min_ess_bulk": 1807.8012764236012,
+        "min_ess_tail": 2751.9777849792176
+      },
+      "joint": {
+        "max_rhat": 1.0051369030314363,
+        "min_ess_bulk": 1807.8012764236012,
+        "min_ess_tail": 2562.554313387119
+      },
+      "meets_diagnostic_cut": true,
+      "min_cosmology_bulk_per_wall_s": 0.19522866244094747,
+      "min_joint_bulk_per_wall_s": 0.19522866244094747
+    },
+    "one": {
+      "metric_sha256": "1ac0f319d16c17ffec578a4342da7cd17d406b579528c21059af8b822ff20455",
+      "origin_sha256": "525c429895ce36a04e4970786090f762a787de74da2ec4d03dc26fa45e0ccb3c",
+      "metric_difference": {
+        "relative_operator": 3.61590469845787e-10,
+        "max_origin_change": 1.6797239155152965e-09
+      },
+      "seed": 776332,
+      "rounds": 512,
+      "kept_per_chain": 384,
+      "duration": 1.16,
+      "outer": 1,
+      "inner": 1,
+      "hmc_coordinates": 27,
+      "group_pullback": true,
+      "per_round_s": 10.301727085375092,
+      "transitions_per_second": 1.5531376309429217,
+      "seconds_through_sampling": 6437.9082753658295,
+      "seconds_through_reverse": 6520.718312263489,
+      "peak_MiB": 9471.0,
+      "primary_accepted": 4759,
+      "decisions": 8192,
+      "foreground": {
+        "decisions": 8192,
+        "acceptances": 7237,
+        "empty": 22,
+        "moved_after_rejection": 3016
+      },
+      "acceptance": 0.5809326171875,
+      "reverse": {
+        "paths": 128,
+        "rejected": 49,
+        "max_position": 2.6645352591003757e-15,
+        "max_orbit": 2.6645352591003757e-15,
+        "max_momentum": 1.887379141862766e-15,
+        "max_component": 1.3681940799870063e-05,
+        "lowE_mismatches": 0,
+        "max_log_ratio": 1.2281051112950081e-05,
+        "seconds": 82.79946947097778
+      },
+      "motion": {
+        "by_parameter": [
+          0.606756229968381,
+          0.5663203152111193,
+          0.564329983566199,
+          0.7586648901427475,
+          0.7791314424336756,
+          0.5670818304015288
+        ],
+        "mean": 0.6403807819539418,
+        "per_second": 0.9945994905853208,
+        "per_second_interval": [
+          0.9712753792620895,
+          1.0212867571249444
+        ]
+      },
+      "cosmology": {
+        "max_rhat": 1.0206125544900289,
+        "min_ess_bulk": 866.8002372610562,
+        "min_ess_tail": 1306.1731981339494
+      },
+      "joint": {
+        "max_rhat": 1.0206125544900289,
+        "min_ess_bulk": 866.8002372610562,
+        "min_ess_tail": 1306.1731981339494
+      },
+      "meets_diagnostic_cut": false,
+      "min_cosmology_bulk_per_wall_s": 0.13464004148331873,
+      "min_joint_bulk_per_wall_s": 0.13464004148331873
+    },
+    "nested": {
+      "metric_sha256": "b317298188278c449d6358fb13ac5646f5a1881be66abbbc932bae954a84c006",
+      "origin_sha256": "4dad0c2c5060336735c0e4a27231e6928ec4adff3caa0ee55b53b5b3b343e1e8",
+      "metric_difference": {
+        "relative_operator": 7.418353077638271e-07,
+        "max_origin_change": 3.672921648600891e-06
+      },
+      "seed": 621487,
+      "rounds": 512,
+      "kept_per_chain": 384,
+      "duration": 1.16,
+      "outer": 1,
+      "inner": 4,
+      "hmc_coordinates": 27,
+      "group_pullback": true,
+      "per_round_s": 10.293628867624989,
+      "transitions_per_second": 1.5543595174994511,
+      "seconds_through_sampling": 6358.1661558151245,
+      "seconds_through_reverse": 6440.985964298248,
+      "peak_MiB": 9471.0,
+      "primary_accepted": 7486,
+      "decisions": 8192,
+      "foreground": {
+        "decisions": 8192,
+        "acceptances": 7230,
+        "empty": 37,
+        "moved_after_rejection": 625
+      },
+      "acceptance": 0.913818359375,
+      "reverse": {
+        "paths": 128,
+        "rejected": 10,
+        "max_position": 5.329070518200751e-15,
+        "max_orbit": 5.329070518200751e-15,
+        "max_momentum": 1.7763568394002505e-15,
+        "max_component": 1.1897297554241959e-05,
+        "lowE_mismatches": 0,
+        "max_log_ratio": 1.0363453611716977e-05,
+        "seconds": 82.81398010253906
+      },
+      "motion": {
+        "by_parameter": [
+          0.9269326793899826,
+          0.9066649438856389,
+          0.8996196279490494,
+          1.2097229341090825,
+          1.2106189510514476,
+          0.9154833963802028
+        ],
+        "mean": 1.0115070887942341,
+        "per_second": 1.5722456704854804,
+        "per_second_interval": [
+          1.5260797481320696,
+          1.6148805390512109
+        ]
+      },
+      "cosmology": {
+        "max_rhat": 1.0066626075610865,
+        "min_ess_bulk": 1891.2606365787149,
+        "min_ess_tail": 2599.8681159819694
+      },
+      "joint": {
+        "max_rhat": 1.0066626075610865,
+        "min_ess_bulk": 1858.595960281341,
+        "min_ess_tail": 1447.7131308325997
+      },
+      "meets_diagnostic_cut": true,
+      "min_cosmology_bulk_per_wall_s": 0.29745379252931037,
+      "min_joint_bulk_per_wall_s": 0.2923163558066951
+    }
+  },
+  "relative_motion_per_second": {
+    "two": {
+      "relative_to": "two",
+      "estimate": 1.0,
+      "interval": [
+        1.0,
+        1.0
+      ]
+    },
+    "one": {
+      "relative_to": "two",
+      "estimate": 0.9772336170055144,
+      "interval": [
+        0.9467629843506464,
+        1.0104950325259294
+      ]
+    },
+    "nested": {
+      "relative_to": "two",
+      "estimate": 1.544793997919289,
+      "interval": [
+        1.4901905596236602,
+        1.5989696497194583
+      ]
+    }
+  }
+}
