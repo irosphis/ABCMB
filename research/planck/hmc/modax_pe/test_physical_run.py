@@ -11,6 +11,14 @@ import pytest
 from . import physical_run as runner
 
 
+def test_headless_child_leaves_notebook_backend_unchanged(tmp_path, monkeypatch):
+    inline = "module://matplotlib_inline.backend_inline"
+    monkeypatch.setenv("MPLBACKEND", inline)
+    env = runner.environment(tmp_path, False, 0)
+    assert env["MPLBACKEND"] == "Agg"
+    assert os.environ["MPLBACKEND"] == inline
+
+
 @pytest.mark.parametrize("schedule", tuple(runner.SEEDS))
 def test_schedules_have_one_force_and_one_endpoint_policy(schedule):
     f = runner.flags(schedule, 16)

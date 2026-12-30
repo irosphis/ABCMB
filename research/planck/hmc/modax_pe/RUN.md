@@ -253,3 +253,23 @@ spectral kernel in the `direct` preset. For a moving FP64 experiment
 with the [fifth-degree primary interpolation](../projection/MULTIPOLES.md),
 add `--primary-spline quintic`. The interpolation choice changes the
 numerical target. Keep its chains in a separate output directory.
+
+### Recovering a completed run after a plotting failure
+
+The driver sets `MPLBACKEND=Agg` for its isolated child processes. A
+notebook can export an inline backend that the pinned environment cannot
+import, even before the plotting code calls `matplotlib.use`.
+
+For an older run with a successful sampler exit, first verify the expected
+block count, all block and sky files, and the reverse pass. From the work
+directory, use the same Python environment and `PYTHONPATH` as the run.
+Replay only the analysis, appending the original reference argument if
+one was supplied.
+
+```bash
+MPLBACKEND=Agg JAX_ENABLE_X64=true JAX_PLATFORMS=cpu MODAX_TARGET=cpu \
+  python -m modax_pe.stream_analysis out analysis
+```
+
+Keep the original log and exit codes. An analysis replay cannot complete
+a missing sampler block.

@@ -155,6 +155,9 @@ def environment(work, install, device):
     env.pop("CLIPY_NOJAX", None)
     env.update(
         TZ="UTC",
+        # Matplotlib reads MPLBACKEND before a plotting module can call use().
+        # A notebook's inline backend need not exist in the pinned child env.
+        MPLBACKEND="Agg",
         CUDA_VISIBLE_DEVICES=str(device),
         JAX_ENABLE_X64="true",
         MODAX_TARGET="cuda",
