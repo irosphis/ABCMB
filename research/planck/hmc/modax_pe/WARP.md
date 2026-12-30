@@ -86,3 +86,88 @@ position receives a new full physical spectrum before the MH decision.
 The width experiment changes the population, pilot covariance and
 random draws relative to the [earlier 32 chains](MULTIPLE-TRY.md).
 Use the paired width experiment for causal timing statements.
+
+## Full Planck result on a Tesla T4
+
+[Matched calls and sampling record](warp-t4.json) ·
+[Evaluated source](https://github.com/irosphis/ABCMB/tree/c2ecce1440626dc7b79f5f103eeaa1880cc60be8) ·
+[Cosmological constraints](https://drive.google.com/file/d/1QSmtMbmXrfwF0jwIBSDUz6iqcK1FeX_v/view) ·
+[CLASS comparison](https://drive.google.com/file/d/1sXgh3Cq1R1UbOzeQ2SrgKcQl3nrwkoyu/view)
+
+The eight warm matched calls each evolved 32 physical rows. The mean
+fell from **1.91910 s** for two 16-row launches to **1.54990 s** for
+one 32-row launch. The median paired ratio was 1.2454. All 640 million
+compared FP64 history entries, all mode statuses and all interval
+counters matched exactly. The first calls, including executable setup,
+cost 11.21 s and 6.78 s. The comparison excludes the thermal solve,
+projection, Planck, and sampler.
+
+The step model accounts for 26,621,292 physical trials and predicts
+27,148,288 versus 26,832,512 padded slots. This 1.16% reduction alone
+cannot explain the 19.24% elapsed-time saving. Launch count, work in
+flight, memory traffic and control flow within steps also change.
+A physical history of one wide batch uses 610.35 MiB.
+
+### Throughput and efficiency
+
+| Moving FP64 configuration | 32 chains | 64 chains |
+| --- | ---: | ---: |
+| Rounds per chain | 384 | 256 |
+| Retained samples | 9,216 | 12,288 |
+| Warm seconds per population round | 5.7441 | 11.1231 |
+| Primary proposals/s | 5.571 | 5.754 |
+| Primary acceptance | 77.34% | 80.17% |
+| Foreground acceptance | 98.16% | 98.06% |
+| Maximum rank split R-hat | 1.00866 | 1.00968 |
+| Minimum bulk / tail ESS | 3,299 / 2,905 | 4,698 / 4,932 |
+| Start through last draw, seconds | 2,722.95 | 3,424.58 |
+| Minimum bulk ESS/s charging the pilot | 1.049 | 1.222 |
+| Minimum tail ESS/s charging the pilot | 0.924 | 1.283 |
+| Whole-board sampled peak, MiB | 5,083 | 9,185 |
+
+A round advances every chain once. Both schedules use a fixed
+pilot force, fresh physical spectra and conditional multiple-try
+foreground steps. Both are charged 421.17 s for the shared derivative
+bank. The larger run includes its pre-sampling width measurement.
+The 512 reverse paths and the scheduling comparison occupied an
+additional 525.87 s after sampling. Installation and CPU audits are
+separate. Different initial populations, pilot metrics, seeds,
+lengths and discard counts limit the comparison. The 3.3% gain in
+warm proposals per second came with a 4,102 MiB higher sampled peak.
+
+The wide ODE calls alone budget about 3.10 s of an 11.12 s round
+using their isolated means. Even a further factor of two in this
+stage would save only about 1.55 s under a simple additive model.
+The estimate motivates separating the angular work from the
+[history-sized Limber work](PRIMARY-REPLAY.md).
+
+### Decision checks
+
+Across two fixed-input comparisons of eight consecutive 64-chain
+rounds, overlapping preparation across rounds gave speed ratios
+1.0664 and 1.0854. All 1,024 primary and all 1,024 conditional
+acceptance decisions matched across schedulers. One SimAll component
+score changed. The schedulers therefore cannot be interchanged with
+a promise of identical trajectories. This is a different comparison
+from the identical ODE histories above.
+
+The 64-chain run accepted 13,135 of 16,384 primary proposals.
+Removing SimAll from the acceptance calculation with proposals and
+uniforms fixed would have changed 3,799 decisions. No reverse path
+changed its SimAll score. The maximum reverse absolute log ratio
+difference was 9.15e-6 or less. Independent CPU Cobaya rescoring
+checked 4,240 component vectors. Both wrappers use clipy.
+The posterior mean and standard deviation of H0 were
+67.316 and 0.614 km/s/Mpc on this cubic moving-grid target.
+See the [interpolation comparison](../projection/MULTIPOLES.md)
+for sensitivity to its discretization.
+
+Raw archive in the owner's Drive
+
+[Part 1 of 7](https://drive.google.com/file/d/1usH8pfLYanRWFHjGAO-BB-ttelF6AMvR/view) ·
+[Part 2 of 7](https://drive.google.com/file/d/1unQAj2CRkPSY1PGTlPfaayTCIDvT3b_A/view) ·
+[Part 3 of 7](https://drive.google.com/file/d/1AsvYdG95CMlcVPM70NAnx6o5pDkaCmCV/view) ·
+[Part 4 of 7](https://drive.google.com/file/d/1XuB1tSycIMaiWDA_fu9sU5H11tv6XqSE/view) ·
+[Part 5 of 7](https://drive.google.com/file/d/1hm-wXjfSTHI8rBa4ZWkgaBgW-0UOvZWu/view) ·
+[Part 6 of 7](https://drive.google.com/file/d/1cxkZZE05KS1XTgp52B0eghxXEAy9CSPZ/view) ·
+[Part 7 of 7](https://drive.google.com/file/d/1TqjliLhC4BOk_-GnRntcQ62oC3cy1H_e/view)
