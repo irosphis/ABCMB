@@ -155,3 +155,57 @@ algorithm](../projection/RECIPROCALS.md). The default is `packed`.
 The selection enters the continuation signature and cannot be changed
 partway through a run. For a driver test, add `--prepare-only` to verify
 the data and view the command before invoking CUDA.
+
+## Physical 32-chain schedules
+
+Use the same verified pilot for the 32 starts and the 16 response anchors.
+The following Bash array selects two independent endpoint groups on one
+GPU. The [rolling schedule](ROUND-PIPELINE.md) stages the next host
+background across round boundaries. Keep one work directory per command.
+
+~~~bash
+export XLA_PYTHON_CLIENT_PREALLOCATE=false
+export XLA_CLIENT_MEM_FRACTION=0.90
+common=(--positions "$POSITIONS" --data "$DATA" --pilot-bank pilot.npz
+        --bank-sha256 "$PIN" --chains 32 --blocks 48 --seed 728391
+        --linear-response --wide-endpoint --pipeline-rounds apply
+        --endpoint-sky ordered-combined)
+
+python -m modax_pe.physical_run response "$WORK/moving" "${common[@]}" --install
+python -m modax_pe.physical_run response "$WORK/pool" "${common[@]}" --install --multiple-try
+~~~
+
+The first two commands use a Metropolis correction with the original
+moving FP64 integral. The second changes only the [foreground transition](MULTIPLE-TRY.md).
+Both include all three Planck likelihoods and no reconstruction. For
+independent repeats, vary the seed. Runs with the shared seed are intended
+for paired comparisons.
+
+The following [precision trials](PRECISION-CHAINS.md) target different
+finite quadratures or arithmetic. Keep draws, checks and plots separate.
+The first run keeps FP64 tables, the second stores them in FP32 and the
+last two also change the precision of the perturbation equations.
+
+~~~bash
+python -m modax_pe.physical_run response "$WORK/rescaled" "${common[@]}" --install --common-grid
+python -m modax_pe.physical_run response "$WORK/compact" "${common[@]}" --install --common-grid --single-tables
+for precision in dss sss; do
+  python -m modax_pe.physical_run response "$WORK/$precision" "${common[@]}" --install \
+    --common-grid --single-tables --phase-precision "$precision"
+done
+~~~
+
+For fresh physical spectrum derivatives at **every** drift, run the
+eight-chain control with the [two-sky angular operator](../projection/ANGULAR-BATCH.md).
+
+~~~bash
+python -m modax_pe.physical_run direct "$WORK/direct" --install \
+  --positions "$POSITIONS" --data "$DATA" --endpoint-sky ordered-grouped \
+  --blocks 64 --seed 821379
+~~~
+
+The memory fraction controls the allocator's configured budget.
+Measure actual allocator peaks and sampled device usage for each build.
+The memory and timing measurements in the reports refer to the linked
+revisions. New builds can allocate differently even when the input arrays
+and posterior decisions agree.
