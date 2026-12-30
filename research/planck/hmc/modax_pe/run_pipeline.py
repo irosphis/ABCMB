@@ -16,6 +16,14 @@ from .measure import begin, digest, measured, save, snapshot
 from .stream import paired_background
 
 
+def selected_batches(path, names, count):
+    """Select matching round IDs, physical rows and all three recorded score components."""
+    ids, rows, recorded = batches(path, names, 1)
+    if not 6 <= count <= len(rows):
+        raise ValueError("Expected at least six matched batches")
+    return ids[: 2 * count], rows[:count], recorded[:count]
+
+
 def run(args):
     import modax
     from boltzmann import stages
@@ -39,15 +47,12 @@ def run(args):
     names, _, scale, score, _ = build_target(args.data, spec)
     force = make_force(score)
     guide = LowEForce.read(args.data, names)
-    ids, rows, recorded = batches(args.positions, names, 1)
-    if not 6 <= args.batches <= len(rows):
-        raise ValueError("Expected at least six matched batches")
-    x = rows[: args.batches]
+    ids, x, recorded = selected_batches(args.positions, names, args.batches)
     device = jax.devices()[0]
     log.update(
         names=names,
         scales=np.asarray(scale).tolist(),
-        rounds=ids[: 2 * len(x)].tolist(),
+        rounds=ids.tolist(),
         input_sha256=digest(x),
         batch=8,
         projection_width=args.width,

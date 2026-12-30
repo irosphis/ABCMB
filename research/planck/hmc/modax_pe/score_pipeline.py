@@ -74,6 +74,13 @@ def run(rows, separate, host, solve, arrays, device, *, out=None, label=None, re
     if len(rows) != len(separate) or len(rows) < 2:
         raise ValueError("Require a complete staged reference for every row")
 
+    if out is not None and (
+        label not in ("dual", "value")
+        or recorded is None
+        or np.shape(recorded) != (*np.shape(rows)[:2], 3)
+    ):
+        raise ValueError("Missing integrated sky metadata")
+
     def submit(x, packed):
         result, elapsed = measured(solve, jax.device_put(x, device), packed, arrays)
         if any(a.devices() != {device} for a in result.values()):
@@ -89,8 +96,6 @@ def run(rows, separate, host, solve, arrays, device, *, out=None, label=None, re
     end = time.time()
     comparisons = [check(x, a, b) for x, a, b in zip(rows, separate, results, strict=True)]
     if out is not None:
-        if label not in ("dual", "value") or len(recorded) != len(results):
-            raise ValueError("Missing integrated sky metadata")
         for i, (x, anchor, answer) in enumerate(zip(rows, recorded, results, strict=True)):
             save(out, f"integrated_{label}_{i:03d}", rows=x, recorded=anchor, **answer)
     return dict(

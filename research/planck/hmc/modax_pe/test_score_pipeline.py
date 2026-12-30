@@ -86,3 +86,36 @@ def test_one_call_per_physical_group(dual, tmp_path):
     bad = solve(y, (y[:, :2], -np.ones((8, 2))), fixed)
     with pytest.raises(ArithmeticError):
         fused.check(y, reference[0], bad)
+
+
+def test_six_requested_batches_from_the_full_observation_bank(tmp_path):
+    from .run_pipeline import selected_batches
+
+    x = np.arange(96 * 4 * 27, dtype=float).reshape(96, 4, 27)
+    d = x[:, :, :3] + 0.5
+    ids = np.arange(96)
+    p = tmp_path / "positions.npz"
+    np.savez(p, index=ids, x=x, parts=d)
+    selected, rows, recorded = selected_batches(p, list(range(27)), 6)
+    np.testing.assert_array_equal(selected, ids[:12])
+    np.testing.assert_array_equal(rows, x[:12].reshape(6, 8, 27))
+    np.testing.assert_array_equal(recorded, d[:12].reshape(6, 8, 3))
+    with pytest.raises(ValueError):
+        selected_batches(p, list(range(27)), 49)
+
+    def unused(*_args):
+        pytest.fail("Malformed comparison metadata reached the expensive physical calculation")
+
+    for invalid in (None, d.reshape(48, 8, 3), recorded[:, :, :2]):
+        with pytest.raises(ValueError, match="metadata"):
+            fused.run(
+                rows,
+                rows,
+                unused,
+                unused,
+                None,
+                None,
+                out=tmp_path,
+                label="value",
+                recorded=invalid,
+            )
