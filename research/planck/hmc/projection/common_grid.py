@@ -88,6 +88,7 @@ def build(
     order=6,
     radials=3,
     long_count=128,
+    context=None,
 ):
     """Freeze the quadrature once, using an explicit fiducial physical background."""
     if chi.shape != measure.shape or chi.ndim != 1 or not np.all(np.diff(np.asarray(chi)) < 0):
@@ -96,7 +97,8 @@ def build(
     blocks, cache = shared_sky.build(ss, chi, measure, settings, dtype=jnp.float64)
     auxiliary, low = long_waves.make(ss, cache.chi, settings, width=long_count)
     angular = moving_angles.build(ss, method, False, nodes=True)
-    context = (geometry, lens_map.build(ss, compact=method in ("combined", "sweep")))
+    if context is None:
+        context = (geometry, lens_map.build(ss, compact=method in ("combined", "sweep")))
     call = projector(ss, blocks, settings, low, angular, lens_width=lens_width)
     info = dict(
         schedule=asdict(settings),

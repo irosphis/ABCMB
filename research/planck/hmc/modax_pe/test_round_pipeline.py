@@ -8,7 +8,7 @@ import pytest
 from . import direct_hmc, round_pipeline
 from .chain_groups import Ahead, evaluate, production_work
 from .conditional_step import bind
-from .pilot_kicks import fixed_pullback, refreshed, symmetric
+from .pilot_kicks import fixed_pullback, refreshed, scored, symmetric
 from .roundtrip import instrument, reverse
 
 
@@ -33,8 +33,12 @@ def fixture(n, seed, count, linear, request, *, raw=False):
         y = x[:, 0] - 0.37 * jnp.cos(x[:, 1])
         return jnp.zeros((len(x), 4, 6)).at[:, 0, 2].set(y)
 
+    def projection(x):
+        c = sky(x)
+        return (c, 1 + 0.05 * x[:, 0]) if linear else c
+
     def value(x, table, *, queue):
-        return sky(request(x, *queue))
+        return projection(request(x, *queue))
 
     def fg(keys, x, c, parts):
         noise = jax.vmap(lambda k: jax.random.normal(k, (5,), dtype=x.dtype))(keys)
@@ -55,13 +59,15 @@ def fixture(n, seed, count, linear, request, *, raw=False):
     def endpoint(q, b, table):
         x = physical(q @ b.T)[0]
         if raw and table is not None:
-            c = evaluate(x, request, lambda rows, background: sky(background), 2, prefetch=True)
+            c = evaluate(
+                x, request, lambda rows, background: projection(background), 2, prefetch=True
+            )
         else:
-            c = sky(x)
-        return *kick(q, b, c, template), c
+            c = projection(x)
+        return scored(kick, q, b, c, template)
 
     z = jnp.zeros_like(shift)
-    terms, ld, _, g, c = endpoint(z, root, None)
+    terms, ld, _, g, c = endpoint(z, root, None)[:5]
     state = jax.random.PRNGKey(seed), z, terms.sum(-1) + ld, g, terms, c, jnp.asarray(33, jnp.int32)
     regular = direct_hmc.block(
         None,
@@ -121,6 +127,10 @@ def test_updates_and_reverse(count, n, linear):
                 == 0
             )
             assert b[1]["fg_valid"].all()
+            if linear:
+                np.testing.assert_allclose(
+                    b[1]["radial_scale"], 1 + 0.05 * b[1]["trial"][..., 0], atol=1.0e-13
+                )
             assert b[0][-1] == state[-1] + count and ahead.pending is None
             np.testing.assert_allclose(
                 np.stack(calls[-2 * count :]),

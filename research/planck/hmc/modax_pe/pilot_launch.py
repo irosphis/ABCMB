@@ -6,7 +6,7 @@ import numpy as np
 
 from .direct_hmc import block
 from .measure import digest, save, snapshot, timed
-from .pilot_kicks import fixed_pullback, pilot_response, refreshed, symmetric
+from .pilot_kicks import fixed_pullback, pilot_response, refreshed, scored, symmetric
 from .run_stream import advance
 
 
@@ -61,18 +61,22 @@ def launch(
 
     def endpoint(q, b, table):
         rows = physical(q @ b.T)[0]
-        c = value(rows[:, :6], table)
-        parts, ld, x, g = kick(q, b, c, template)
-        return parts, ld, x, g, c
+        return scored(kick, q, b, value(rows[:, :6], table), template)
 
     def target(q, b, table):
         x, ld = physical(q @ b.T)[:2]
-        c = value(x[:, :6], table)
-        return score(x, c), ld, x, c
+        sky = value(x[:, :6], table)
+        c = sky[0] if isinstance(sky, tuple) else sky
+        return score(x, c), ld, x, sky
 
     inputs = z, root, arrays
     call, report["target_build"] = compile_call(target, inputs)
-    (parts, ld, x, c), report["target_cost"] = timed(call, inputs, args.warm)
+    (parts, ld, x, sky), report["target_cost"] = timed(call, inputs, args.warm)
+    extra = {}
+    if isinstance(sky, tuple):
+        c, extra["radial_scale"] = sky
+    else:
+        c = sky
     del call
     force_inputs = z, root, c, template
     call, report["force_build"] = compile_call(kick, force_inputs)
@@ -95,6 +99,7 @@ def launch(
         c=c,
         ld=ld,
         template=template,
+        **extra,
     )
     state = jax.random.PRNGKey(args.seed), z, logp, g, parts, c, jnp.asarray(0, jnp.int32)
     snapshot(args.out, report)

@@ -21,6 +21,8 @@ def load_runs(path, report):
     keys = ("x", "accepted", "retained", "delta", "prob")
     if report.get("foreground"):
         keys += ("fg_accept", "fg_count", "fg_delta")
+    if report.get("common_grid"):
+        keys += ("radial_scale",)
     for i in range(report["blocks"]):
         with np.load(path / f"block_{i:04d}.npz", allow_pickle=False) as b:
             records.append(dict(endpoint=b["trial"][:, -1], **{k: b[k] for k in keys}))
@@ -109,6 +111,12 @@ def analyze(base, out, controls):
     duration = s["end"] - first_start
     split = s.get("integrator") == "split"
     source = "ABCMB-split" if split else "ABCMB-modax-direct"
+    coverage = None
+    if s.get("common_grid"):
+        from .common_value import audit as grid_audit
+
+        source += "-common-grid"
+        coverage = grid_audit(raw["radial_scale"], s["common_grid"], s["completed"], s["chains"])
     info = dict(
         source=source,
         ode_precision=s["ode_precision"],
@@ -176,6 +184,8 @@ def analyze(base, out, controls):
         min_joint_bulk_per_second_with_reverse=stats["joint"]["min_ess_bulk"] / with_reverse,
         session_peak_MiB=float(np.max(span[:, 1])),
         endpoint_sky=s.get("endpoint_sky", "native"),
+        common_grid=s.get("common_grid"),
+        radial_coverage=coverage,
         endpoint_projection=s["projection"],
         host_workers=s.get("host_workers", 1),
         atomic_rates=s.get("atomic_rates", False),

@@ -609,6 +609,11 @@ if __name__ == "__main__":
     )
     p.add_argument("--bank-sha256", help="Required content digest of the pilot bank")
     p.add_argument(
+        "--common-grid",
+        action="store_true",
+        help="Experimental FP64 high-wave quadrature with native long waves and per-row moving fallback",
+    )
+    p.add_argument(
         "--pipeline-rounds",
         choices=("apply", "measure"),
         nargs="?",
@@ -660,6 +665,12 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.common_grid and (
+        args.pilot_bank is None or not args.endpoint_sky.startswith("ordered-")
+    ):
+        p.error(
+            "The alternate quadrature requires a verified pilot bank and an ordered angular method"
+        )
     if args.pipeline_rounds and not (
         args.pilot_bank is not None and args.chain_groups == 4 and args.prefetch
     ):

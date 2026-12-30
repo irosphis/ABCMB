@@ -84,6 +84,13 @@ def test_restart_binds_content_instead_of_path(tmp_path):
     root.rename(other)
     args.pilot_bank = other
     assert contract(args, report) == first
+    grid = {"reference_sha256": "a" * 64, "setup_s": 10.0}
+    bound = contract(args, dict(report, common_grid=grid))
+    assert bound != first
+    grid["setup_s"] = 20.0
+    assert contract(args, dict(report, common_grid=grid)) == bound
+    grid["reference_sha256"] = "b" * 64
+    assert contract(args, dict(report, common_grid=grid)) != bound
     other.write_bytes(b"changed")
     with pytest.raises(ValueError, match="physical pilot bank"):
         contract(args, report)

@@ -209,6 +209,22 @@ def build(
             return h, status
 
     full, target_arrays, target_projection = endpoint_sky(solver, decode, args.endpoint_sky)
+    common = getattr(args, "common_grid", False)
+    if common:
+        from . import common_value
+
+        if not offline or compare_values is not None:
+            raise ValueError("Select a separate common-grid response run with a verified bank")
+        full, target_arrays, log["common_grid"] = common_value.build(
+            solver,
+            decode,
+            value_host,
+            prep,
+            len(value_example),
+            full,
+            target_arrays,
+            angle_method(args.endpoint_sky),
+        )
     if compare_values is not None:
         compare_values(
             args,
@@ -226,14 +242,19 @@ def build(
         def one(rows, prepared):
             physical, background = prep(prepared)
             h, stats = accept(*physical, pe.k_axis_perturbations)
-            return checked(h, stats, full, (physical[-1], background, arrays), solver.samples)[0]
+            context = (physical[-1], background, arrays)
+            if common:
+                c, ratio = full(h, *context)
+                valid = jnp.all((stats[..., 0] == 0) & (stats[..., 3] == solver.samples), axis=-1)
+                return jnp.where(valid[:, None, None], c, jnp.nan), ratio
+            return checked(h, stats, full, context, solver.samples)[0]
 
         if queue:
             return one(y, value_host(y[:, :6], *queue))
         return evaluate(y, value_host, one, value_groups, prefetch=args.prefetch)
 
     if offline:
-        # The production worker has no Enzyme pilot stage and no shared sky.
+        # No production tangent solver is needed when the derivative file is fixed.
         log.update(
             host_workers=args.host_workers,
             optics="frozen pilot",

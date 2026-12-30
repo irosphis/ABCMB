@@ -69,12 +69,20 @@ def propose(initial, origin, dt):
     return rotate_core(q, p, origin, dt)
 
 
+def scored(kick, q, root, projection, template):
+    """Keep the optional distance diagnostic outside the score and force."""
+    projected = projection if isinstance(projection, tuple) else (projection,)
+    return (*kick(q, root, projected[0], template), *projected)
+
+
 def finish(y, p, origin, dt, output):
     """Complete a candidate using its own freshly integrated sky."""
-    parts, ld, rows, g, c = output
+    parts, ld, rows, g, c, *extra = output
     v = residual_kick(y, p, g, origin, dt * 0.5)
     state = IntegratorState(y, v, parts.sum(-1) + ld, g)
     record = dict(position=y, force=g, parts=parts, ld=ld, trial=rows, c=c)
+    if extra:
+        (record["radial_scale"],) = extra
     return state, jax.tree.map(lambda a: a[None], record)
 
 

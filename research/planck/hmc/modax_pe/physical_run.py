@@ -264,6 +264,11 @@ def main():
         help="Skip homogeneous optical-depth directions on an anchored physical orbit",
     )
     p.add_argument(
+        "--common-grid",
+        action="store_true",
+        help="Experimental FP64 high-wave quadrature with native long waves and per-row moving fallback",
+    )
+    p.add_argument(
         "--pipeline-rounds",
         choices=("apply", "measure"),
         nargs="?",
@@ -334,6 +339,12 @@ def main():
     chains = args.chains if args.chains is not None else default_chains
     if chains != default_chains and not (chains == 32 and args.pilot_bank is not None):
         p.error("The only alternate population is 32 chains with a verified response bank")
+    if args.common_grid and (
+        args.pilot_bank is None or not args.endpoint_sky.startswith("ordered-")
+    ):
+        p.error(
+            "The alternate quadrature requires a verified pilot bank and an ordered angular method"
+        )
     if args.pipeline_rounds and (
         args.pilot_bank is None or chains != (32 if args.wide_endpoint else 16)
     ):
@@ -358,6 +369,8 @@ def main():
         command.extend(["--passive-tau", args.passive_tau])
     if args.linear_response:
         command.append("--linear-response")
+    if args.common_grid:
+        command.append("--common-grid")
     if args.pipeline_rounds:
         command.extend(["--pipeline-rounds", args.pipeline_rounds])
     if args.pilot_bank is not None:

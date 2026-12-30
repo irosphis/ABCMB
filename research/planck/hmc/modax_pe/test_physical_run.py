@@ -111,6 +111,13 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert wide[wide.index("--chain-groups") + 1] == "2"
     assert "--join-values" in wide and "--prefetch" not in wide
     assert "--linear-response" in wide
+    command.append("--common-grid")
+    with pytest.raises(SystemExit):
+        runner.main()
+    command[command.index("--endpoint-sky") + 1] = "ordered-combined"
+    runner.main()
+    assert "--common-grid" in json.loads((work / "invocation.json").read_text())["sampler"]
+    command.pop()
     command.extend(["--chains", "32"])
     for width in (16, 8):
         command.append("--pipeline-rounds")

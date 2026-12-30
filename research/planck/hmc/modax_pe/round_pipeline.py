@@ -9,7 +9,7 @@ from blackjax.mcmc.integrators import IntegratorState
 from dynamics import refresh
 
 from .direct_hmc import complete
-from .pilot_kicks import finish, fixed_pullback, propose, refreshed
+from .pilot_kicks import finish, fixed_pullback, propose, refreshed, scored
 
 
 class Pending(NamedTuple):
@@ -95,16 +95,16 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
             # keys for the producer and consumer, even under XLA fusion.
             more = index + 1 < 2 * count
             queue = following.rows, more, receipt, False, offset == 0
-            c = value(current.rows, table, queue=queue)
+            projection = value(current.rows, table, queue=queue)
             physical_shift = select(shift, offset)
 
             def physical(q):
                 return decode(q + physical_shift)
 
             kick = fixed_pullback(physical, score, lowe, center=center)
-            projected = kick(current.position, root, c, template)
+            projected = scored(kick, current.position, root, projection, template)
             end, history = finish(
-                current.position, current.momentum, select(origin, offset), dt, (*projected, c)
+                current.position, current.momentum, select(origin, offset), dt, projected
             )
             update = refreshed(partial(after, group_offset=offset), kick, template)
             r = index // 2
@@ -121,7 +121,7 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
                 current.diagnostic,
             )
             incoming = ready(new[1:], offset, r + 1)
-            return (following, incoming, c[0, 0, 2]), (history, trace)
+            return (following, incoming, history["c"][0, 0, 0, 2]), (history, trace)
 
         slots = first(0), first(width), jnp.zeros((), shift.dtype)
         (a, b, _), (history, trace) = jax.lax.scan(
