@@ -192,6 +192,7 @@ def analyze(base, out, controls):
         over_1000=int(np.sum(abs(raw["delta"]) > 1000)),
         original_lowE=True,
         conditional_foreground=checked.get("foreground"),
+        multiple_try=s.get("multiple_try", False),
     )
     from .move_stats import analyze as motion
 
@@ -238,6 +239,7 @@ def analyze(base, out, controls):
         inner_steps=s.get("inner_steps", 1),
         hmc_coordinates=9 if s.get("separate_foreground", False) else len(s["names"]),
         conditional_foreground=checked.get("foreground"),
+        multiple_try=s.get("multiple_try", False),
         foreground_candidates=s.get("foreground", 0),
         retained_columns=s.get("retained_columns", False),
         value_only_endpoints_per_proposal=int(split),

@@ -7,12 +7,37 @@ import numpy as np
 from foreground import FIXED, refresh_keys
 
 
+def pool_identity(old, new, n, pool, pick):
+    """Verify the forward weighted slot and use a separately simplified MH ratio."""
+    mass, left = pool.T
+    if (
+        not np.isfinite(pool).all()
+        or (left < 0).any()
+        or (mass < left).any()
+        or np.any((mass > 0) != (n > 1))
+    ):
+        raise ValueError("Inconsistent competing foreground weights")
+    w0 = 1 / np.sqrt(old[:, 9] * old[:, 11])
+    w1 = 1 / np.sqrt(new[:, 9] * new[:, 11])
+    u = pick * (mass + w1)
+    slack = 1e-12 * (mass + w1)
+    if np.any((n > 0) & ((u < left - slack) | (u > left + w1 + slack))):
+        raise ValueError("Foreground selection key outside the recorded interval")
+    return np.log(mass + w1) - np.log(mass + w0)
+
+
 def validator(seed, chains):
     @jax.jit
     def uniform(i):
         keys = refresh_keys(seed, i, chains)
         # Rebuild the independent accept key. Do not consume the physical chain RNG.
         return jax.vmap(lambda k: jax.random.uniform(jax.random.split(k)[1], (), jnp.float64))(keys)
+
+    @jax.jit
+    def pick(i):
+        return jax.vmap(
+            lambda key: jax.random.uniform(jax.random.fold_in(key, 0x4D545259), (), jnp.float64)
+        )(refresh_keys(seed, i, chains))
 
     counts = dict(decisions=0, acceptances=0, empty=0, moved_after_rejection=0)
 
@@ -38,8 +63,12 @@ def validator(seed, chains):
         # is the change of density from xi to xi * sqrt(A_cib * A_sz).
         new = np.asarray(y)
         exact = 0.5 * np.log((old[:, 9] * old[:, 11]) / (new[:, 9] * new[:, 11]))
-        check("conditional_identity", delta, exact, 5e-8)
         iteration = counts["decisions"] // chains
+        if "fg_pool" in log:
+            exact = pool_identity(
+                old, new, n, log["fg_pool"][i], np.asarray(pick(jnp.asarray(iteration, jnp.int32)))
+            )
+        check("conditional_identity", delta, exact, 5e-8)
         u = np.asarray(uniform(jnp.asarray(iteration, jnp.int32)))
         take = (n > 0) & (u < np.exp(np.minimum(0.0, delta)))
         np.testing.assert_array_equal(take, log["fg_accept"][i])
@@ -65,6 +94,8 @@ def check_sky(folder, block, data, skies, report):
     np.testing.assert_array_equal(skies["c"][-1], expected)
     np.testing.assert_array_equal(skies["parts"][-1], data["fg_raw"][0])
     np.testing.assert_array_equal(skies["trial"][-1], data["fg_y"][0])
+    if ("fg_pool" in data) != report.get("multiple_try", False):
+        raise ValueError("Missing or unexpected conditional pool data")
     if np.any(data["fg_count"] > report["foreground"]):
         raise ValueError("Too many valid candidates")
     record = report["series"][block]

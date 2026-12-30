@@ -111,6 +111,10 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert wide[wide.index("--chain-groups") + 1] == "2"
     assert "--join-values" in wide and "--prefetch" not in wide
     assert "--linear-response" in wide
+    command.append("--multiple-try")
+    runner.main()
+    assert "--multiple-try" in json.loads((work / "invocation.json").read_text())["sampler"]
+    command.pop()
     command.append("--single-tables")
     with pytest.raises(SystemExit):
         runner.main()

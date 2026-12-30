@@ -269,6 +269,11 @@ def main():
         help="Rescaled high-wave quadrature, native long waves and per-row moving fallback",
     )
     p.add_argument(
+        "--multiple-try",
+        action="store_true",
+        help="Use the whole independent Plik candidate pool and its reverse MH correction",
+    )
+    p.add_argument(
         "--phase-precision",
         choices=("dss", "sss"),
         help="Experimental ODE precision by regime (pre-fluid, fluid, streaming). Changes the numerical target.",
@@ -349,6 +354,8 @@ def main():
     chains = args.chains if args.chains is not None else default_chains
     if chains != default_chains and not (chains == 32 and args.pilot_bank is not None):
         p.error("The only alternate population is 32 chains with a verified response bank")
+    if args.multiple_try and args.schedule != "response":
+        p.error("Use the pilot-response schedule for multiple-try foregrounds")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid
@@ -389,6 +396,8 @@ def main():
         command.extend(["--passive-tau", args.passive_tau])
     if args.linear_response:
         command.append("--linear-response")
+    if args.multiple_try:
+        command.append("--multiple-try")
     if args.common_grid:
         command.append("--common-grid")
         if args.single_tables:

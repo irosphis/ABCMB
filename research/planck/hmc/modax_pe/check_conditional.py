@@ -15,7 +15,7 @@ from target import build_target
 from .conditional_step import build
 
 
-def run(data, source, output, candidates=512, steps=64, seed=377819):
+def run(data, source, output, candidates=512, steps=64, seed=377819, multiple_try=False):
     if not jax.config.x64_enabled or jax.default_backend() != "cpu":
         raise ValueError("Use a CPU process with double precision enabled")
     now = time.monotonic()
@@ -29,7 +29,19 @@ def run(data, source, output, candidates=512, steps=64, seed=377819):
     encode, decode = amplitude_coordinates(*coordinates(names, center, scale, spec), center, scale)
     np.testing.assert_allclose(x, decode(shift)[0], rtol=0, atol=1e-11)
     np.testing.assert_allclose(parts, score(x, c), rtol=0, atol=1e-8)
-    law, columns = build(data, names, center, spec, score, candidates, seed, shift, encode, decode)
+    law, columns = build(
+        data,
+        names,
+        center,
+        spec,
+        score,
+        candidates,
+        seed,
+        shift,
+        encode,
+        decode,
+        multiple_try=multiple_try,
+    )
 
     def move(state, index):
         take = (index + jnp.arange(len(x))) % 3 != 0
@@ -41,6 +53,11 @@ def run(data, source, output, candidates=512, steps=64, seed=377819):
         old = decode(state[1] @ root.T + shift)[0]
         new = fg["fg_y"]
         exact = 0.5 * jnp.log((old[:, 9] * old[:, 11]) / (new[:, 9] * new[:, 11]))
+        if multiple_try:
+            mass = fg["fg_pool"][:, 0]
+            exact = jnp.log(mass + 1 / jnp.sqrt(new[:, 9] * new[:, 11])) - jnp.log(
+                mass + 1 / jnp.sqrt(old[:, 9] * old[:, 11])
+            )
         retained = decode(end[1] @ root.T + shift)[0]
         check = score(retained, c)
         return end, dict(
@@ -79,6 +96,7 @@ def run(data, source, output, candidates=512, steps=64, seed=377819):
         atol=1e-12,
     )
     report = dict(
+        multiple_try=multiple_try,
         skies=len(x),
         choices=candidates,
         iterations=steps,
@@ -101,4 +119,5 @@ if __name__ == "__main__":
     p.add_argument("data", type=Path)
     p.add_argument("source", type=Path)
     p.add_argument("output", type=Path)
+    p.add_argument("--multiple-try", action="store_true")
     run(**vars(p.parse_args()))

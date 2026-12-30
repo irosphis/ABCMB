@@ -44,14 +44,32 @@ def checks(valid, root, z, candidate, x, y, roundtrip, parts, trial):
     return code, jnp.stack((relative, decoded, low), axis=1)
 
 
-def build(data, names, center, spec, score, count, seed, shift, encode, decode, *, refresh=None):
+def build(
+    data,
+    names,
+    center,
+    spec,
+    score,
+    count,
+    seed,
+    shift,
+    encode,
+    decode,
+    *,
+    refresh=None,
+    multiple_try=False,
+):
     """Build the fixed Plik design once, outside the sampler scan."""
     prepare, lo, hi, columns = conditional(data, names, center, spec)
-    propose = kernel(prepare, lo, hi, score, count)
-    return bind(propose, seed, shift, encode, decode, refresh=refresh), columns
+    from .multiple_try import select
+
+    propose = kernel(prepare, lo, hi, score, count, selector=select if multiple_try else None)
+    return bind(
+        propose, seed, shift, encode, decode, refresh=refresh, multiple_try=multiple_try
+    ), columns
 
 
-def bind(propose, seed, shift, encode, decode, *, refresh=None):
+def bind(propose, seed, shift, encode, decode, *, refresh=None, multiple_try=False):
     """Compose a conditional independence MH move after each physical transition."""
 
     def after(
@@ -82,7 +100,11 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
 
         def update():
             keys = active(refresh_keys(seed, iteration, len(shift)))
-            y, trial, take, delta, ratio, number, valid = propose(keys, x, cube, parts)
+            y, trial, take, delta, ratio, number, valid, *aux = propose(keys, x, cube, parts)
+            if len(aux) != int(multiple_try):
+                raise ValueError("Unexpected conditional selection metadata")
+            if multiple_try:
+                valid &= jnp.all(jnp.isfinite(aux[0]) & (aux[0] >= 0), axis=-1)
             # Since the upper-right block is exactly zero, solve only
             # for the new nuisance coordinates. Each chain has its own local_shift.
             rhs = encode(y, jnp)[:, FIXED:] - local_shift[:, FIXED:]
@@ -105,6 +127,7 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
                 residual,
                 candidate,
                 proposed_ld,
+                *aux,
             )
 
         def skip():
@@ -112,10 +135,11 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
             flag = jnp.zeros_like(accepted)
             zero = jnp.zeros_like(lp)
             count = zero.astype(jnp.int32)
-            return x, parts, flag, zero, zero, count, count, jnp.zeros_like(x[:, :3]), z, ld
+            aux = (jnp.zeros_like(x[:, :2]),) if multiple_try else ()
+            return x, parts, flag, zero, zero, count, count, jnp.zeros_like(x[:, :3]), z, ld, *aux
 
-        y, trial, take, delta, ratio, number, code, residual, candidate, new_ld = jax.lax.cond(
-            diagnostic, skip, update
+        y, trial, take, delta, ratio, number, code, residual, candidate, new_ld, *aux = (
+            jax.lax.cond(diagnostic, skip, update)
         )
         final_z = jnp.where(take[:, None], candidate, z)
         final_parts = jnp.where(take[:, None], trial, parts)
@@ -133,6 +157,8 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None):
             fg_check=code,
             fg_residual=residual,
         )
+        if multiple_try:
+            extra["fg_pool"] = aux[0]
         retained = cube, iteration + 1
         if columns is not None:
             from score import pullback

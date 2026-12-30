@@ -22,10 +22,12 @@ from .run_stream import advance
 from .split_hmc import KICK_SCALE, grid_force, split
 
 
-@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed"))
+@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed", "pool"))
 def test_full_orbit_with_retained_sky(tmp_path, mode):
     """Analytic conditional with the real bounds, nonlinear transforms and a discrete score."""
-    direct, separate, fixed = mode == "direct", mode in ("separate", "fixed"), mode == "fixed"
+    pool = mode == "pool"
+    fixed = mode == "fixed" or pool
+    direct, separate = mode == "direct", fixed or mode == "separate"
     names = FIXTURE["names"]
     center, scale = map(np.asarray, (FIXTURE["center"], FIXTURE["scale"]))
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
@@ -76,13 +78,16 @@ def test_full_orbit_with_retained_sky(tmp_path, mode):
     candidates = 16
     from score import make_force
 
+    from .multiple_try import select
+
     update = bind(
-        kernel(prepare, lo, hi, score, candidates),
+        kernel(prepare, lo, hi, score, candidates, selector=select if pool else None),
         seed,
         shift,
         encode,
         decode,
         refresh=make_force(score) if direct else None,
+        multiple_try=pool,
     )
     if direct:
         evaluate = column_force(joint, score, physical, retain_columns=True)
@@ -152,6 +157,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode):
         completed=0,
         series=[],
         foreground=candidates,
+        multiple_try=pool,
         spectra="first orbit per block plus one conditional foreground sky",
         metric_sha256=digest(root),
         origin_sha256=digest(origin),

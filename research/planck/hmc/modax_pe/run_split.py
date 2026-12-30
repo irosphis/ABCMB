@@ -365,10 +365,21 @@ def _run(args, ahead, finish=None):
         from .conditional_step import build as conditional
 
         after, columns = conditional(
-            args.data, names, center, spec, score, args.foreground, args.seed, shift, encode, decode
+            args.data,
+            names,
+            center,
+            spec,
+            score,
+            args.foreground,
+            args.seed,
+            shift,
+            encode,
+            decode,
+            multiple_try=args.multiple_try,
         )
         r.update(
             foreground=args.foreground,
+            multiple_try=args.multiple_try,
             template_columns=columns,
             spectra="first orbit per block plus one conditional foreground sky",
         )
@@ -628,6 +639,11 @@ if __name__ == "__main__":
         help="Rescaled high-wave quadrature, native long waves and per-row moving fallback",
     )
     p.add_argument(
+        "--multiple-try",
+        action="store_true",
+        help="Use the whole independent Plik candidate pool and its reverse MH correction",
+    )
+    p.add_argument(
         "--phase-precision",
         choices=("dss", "sss"),
         help="Experimental ODE precision by regime (pre-fluid, fluid, streaming). Changes the numerical target.",
@@ -689,6 +705,8 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.multiple_try and not (args.pilot_kicks and args.foreground > 0):
+        p.error("Use the pilot-response schedule for multiple-try foregrounds")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid

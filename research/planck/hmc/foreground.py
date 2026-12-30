@@ -128,16 +128,22 @@ def conditional(data, names, center, spec):
     return jax.jit(jax.vmap(prepare)), lo, hi, len(ids)
 
 
-def draw(key, mean, chol, lo, hi, count):
-    """Choose the first in-support draw, or stay put if the whole batch fails."""
+def candidates(key, mean, chol, lo, hi, count):
+    """The independent Gaussian attempts and their hard physical support."""
     noise = jax.random.normal(key, (mean.shape[0], count), dtype=mean.dtype)
     u = mean+jax.scipy.linalg.solve_triangular(chol.T, noise, lower=False).T
     x = physical(u)
     valid = jnp.all((x > lo) & (x < hi), axis=-1)
+    return x, valid
+
+
+def draw(key, mean, chol, lo, hi, count):
+    """Choose the first in-support draw, or stay put if the whole batch fails."""
+    x, valid = candidates(key, mean, chol, lo, hi, count)
     return x[jnp.argmax(valid)], jnp.sum(valid)
 
 
-def kernel(prepare, lo, hi, score, count):
+def kernel(prepare, lo, hi, score, count, *, selector=None):
     if count < 1:
         raise ValueError("Positive candidate count required")
 
@@ -145,16 +151,24 @@ def kernel(prepare, lo, hi, score, count):
     def step(keys, x, c, old):
         subkeys = jax.vmap(lambda k: jax.random.split(k, 2))(keys)
         mean, chol = prepare(x, c)
-        amplitudes, number = jax.vmap(draw, in_axes=(0, 0, 0, None, None, None))(
-            subkeys[:, 0], mean, chol, lo, hi, count)
+        if selector is None:
+            amplitudes, number = jax.vmap(draw, in_axes=(0, 0, 0, None, None, None))(
+                subkeys[:, 0], mean, chol, lo, hi, count)
+        else:
+            amplitudes, number, balance, audit = jax.vmap(
+                selector, in_axes=(0, 0, 0, 0, 0, None, None, None)
+            )(keys, subkeys[:, 0], x[:, FIXED:], mean, chol, lo, hi, count)
         y = x.at[:, FIXED:].set(jnp.where(number[:, None] > 0, amplitudes, x[:, FIXED:]))
         trial = score(y, c)
         log_ratio = log_q(x[:, FIXED:], mean, chol)-log_q(y[:, FIXED:], mean, chol)
+        if selector is not None:
+            log_ratio = log_ratio + balance
         delta = (trial-old).sum(axis=1)+log_ratio
         u = jax.vmap(lambda k: jax.random.uniform(k, (), dtype=x.dtype))(subkeys[:, 1])
         take = (number > 0) & (u < jnp.exp(jnp.minimum(0., delta)))
         valid = jnp.isfinite(chol).all(axis=(1, 2)) & jnp.isfinite(mean).all(axis=1)
-        return y, trial, take, delta, log_ratio, number, valid
+        result = y, trial, take, delta, log_ratio, number, valid
+        return result if selector is None else (*result, audit)
 
     return step
 
