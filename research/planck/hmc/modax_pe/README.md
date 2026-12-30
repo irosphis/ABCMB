@@ -1,6 +1,7 @@
 # ABCMB perturbations with modax and Enzyme
 
 [Run full Planck HMC](RUN.md) · [One warp per mode](WARP.md) · [32-chain moving run](ROUND-PIPELINE.md) ·
+[Sparse primary power and gradients](../projection/MULTIPOLES.md) ·
 [Precision, memory and posterior shifts](PRECISION-CHAINS.md) ·
 [16-chain results](PHYSICAL-HMC.md) ·
 [Same-board timing against DISCO-EB](INTEGRATED.md#same-board-result) ·

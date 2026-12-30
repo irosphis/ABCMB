@@ -19,9 +19,9 @@ import tempfile
 import urllib.request
 
 if __package__:
-    from .endpoint_plan import EndpointPlan
+    from .endpoint_plan import EndpointPlan, check_spline, spline_option
 else:
-    from endpoint_plan import EndpointPlan
+    from endpoint_plan import EndpointPlan, check_spline, spline_option
 
 HERE = Path(__file__).resolve().parent
 HMC = HERE.parent
@@ -341,7 +341,9 @@ def main():
     p.add_argument(
         "--prepare-only", action="store_true", help="Check inputs and write commands only"
     )
+    spline_option(p)
     args = p.parse_args()
+    check_spline(p, args)
     work = args.work.resolve()
     if (work / "out").exists() or (work / "analysis").exists():
         p.error("Use an unused run directory, including for a continuation")
@@ -414,6 +416,8 @@ def main():
         *flags(args.schedule, args.blocks, args.seed),
     ]
     command[command.index("--endpoint-sky") + 1] = args.endpoint_sky
+    if args.primary_spline:
+        command.extend(["--primary-spline", args.primary_spline])
     if args.sweep_limber:
         command.append("--sweep-limber")
     if args.adaptive_followers:

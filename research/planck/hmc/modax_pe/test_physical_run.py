@@ -180,6 +180,11 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert expanded[expanded.index("--chain-groups") + 1] == "4"
     assert expanded[expanded.index("--endpoint-sky") + 1] == "spin-grouped"
     assert expanded.count("--prefetch") == 1
+    command.extend(["--primary-spline", "quintic"])
+    runner.main()
+    changed = json.loads((work / "invocation.json").read_text())["sampler"]
+    assert changed[changed.index("--primary-spline") + 1] == "quintic"
+    del command[-2:]
     command.append("--wide-endpoint")
     with pytest.raises(SystemExit):
         runner.main()

@@ -67,3 +67,24 @@ class EndpointPlan:
             groups_per_launch=2,
             modes_per_warp=1,
         )
+
+
+def spline_option(parser):
+    parser.add_argument(
+        "--primary-spline",
+        choices=("quintic", "weighted"),
+        help="Change only the sparse unlensed power interpolation to quintic Cl or quintic Dl",
+    )
+
+
+def check_spline(parser, args):
+    if args.primary_spline and (
+        getattr(args, "common_grid", False)
+        or getattr(args, "ode_precision", "double") != "double"
+        or getattr(args, "compare_values", False)
+        or args.endpoint_sky
+        not in ("ordered-combined", "ordered-grouped", "spin-combined", "spin-grouped")
+    ):
+        parser.error(
+            "Use a full moving FP64 combined or grouped sky for the alternate primary spline"
+        )

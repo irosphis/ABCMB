@@ -306,6 +306,10 @@ def run(args):
         variant=args.endpoint_sky,
         response=args.angular_response,
     )
+    if args.primary_spline:
+        from .primary_spline import install
+
+        context = install(args, r, solver.model.SS, context)
     r["projection"] = projection.options()
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
@@ -426,7 +430,11 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=2)
     p.add_argument("--lowe-secant", action="store_true")
     p.add_argument("--seed", type=int, default=821379)
+    from .endpoint_plan import check_spline, spline_option
+
+    spline_option(p)
     args = p.parse_args()
+    check_spline(p, args)
     if args.foreground < 0 or (
         args.foreground and (not args.column_pullback or args.ode_precision != "double")
     ):

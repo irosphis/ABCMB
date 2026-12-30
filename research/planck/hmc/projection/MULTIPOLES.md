@@ -103,3 +103,40 @@ JAX_PLATFORMS=cuda,cpu JAX_ENABLE_X64=true \
 JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m modax_pe.common_report \
     out "$BASE/paired" "$TIGHT/tight" comparison.json --bands-data "$DATA"
 ~~~
+
+## Optical derivative result on the CPU
+
+[Measured pullbacks and secants](multipole-force-host.json)
+
+The recovered sparse spectra and six sets of tangent columns reproduce
+the input dense field within $1.92\times10^{-17}$ of each field's
+own peak absolute magnitude. The table gives the worse of the two
+position-wise relative Euclidean residuals in six scaled coordinates.
+The step size multiplies the six physical scales in the record.
+
+| Primary variable | 0.08 | 0.02 | 0.005 | Relative force change from cubic at the two positions |
+| --- | ---: | ---: | ---: | ---: |
+| Quintic Cl | 1.79e-5 | 1.77e-6 | 2.02e-7 | 2.87%, 6.76% |
+| Quintic Dl | 1.79e-5 | 1.75e-6 | 2.06e-7 | 2.92%, 6.87% |
+
+For quintic Cl, the full log likelihood changes by −0.197 and −0.335.
+For quintic Dl the corresponding changes are −0.200 and −0.341.
+Neither position changed its SimAll score. A separate Cobaya/clipy
+process verified all six skies to within 4.33e-12 per component.
+This is an interface check against the same likelihood library.
+The sizable change in the smooth force makes it important to test
+the posterior across many positions. An improvement cannot be inferred
+from these two values alone.
+
+## Optional physical sampling
+
+The [driver](../modax_pe/RUN.md) accepts `--primary-spline quintic`
+or `--primary-spline weighted` for a combined or grouped moving FP64
+sky. Omit this argument for the original cubic interpolation.
+In a direct trajectory the physical spectrum and all derivatives
+use the new operator. For a split sampler, only the acceptance
+evaluator changes. A frozen pilot remains fixed. The altered target
+is explicit in the plot caption and in the analysis, with a copy
+of the operator and its checksum bound to the checkpoint. Reject
+continuation under a changed operator. Keep the draws from different
+interpolations separate.

@@ -215,3 +215,10 @@ The [32-row ODE layout](WARP.md) accepts 64 live chains with
 The host and optical functions still operate on pairs. The optional
 `spin-combined` and `spin-grouped` layouts combine the support check
 with full angular lensing. The default launch and sky are unchanged.
+
+For an alternate pre-lensing numerical target use
+[`--primary-spline quintic` or `--primary-spline weighted`](../projection/MULTIPOLES.md)
+with `--endpoint-sky ordered-combined` (or the other grouped or spin
+combined variants). These select quintic interpolation of Cl and Dl,
+respectively. Preserve the default cubic baseline when comparing
+samplers. The sparse solve and the angular quadrature are unchanged.

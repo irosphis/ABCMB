@@ -240,6 +240,10 @@ def build(
             return h, status
 
     full, target_arrays, target_projection = endpoint_sky(solver, decode, args.endpoint_sky)
+    if getattr(args, "primary_spline", None):
+        from .primary_spline import install
+
+        target_arrays = install(args, log, ss, target_arrays)
     common = getattr(args, "common_grid", False)
     if common:
         from . import common_value

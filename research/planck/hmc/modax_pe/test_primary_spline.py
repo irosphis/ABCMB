@@ -1,0 +1,74 @@
+"""The changed angular spectrum must be attributable, resumable and visible at analysis."""
+
+import argparse
+from types import SimpleNamespace
+from typing import NamedTuple
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from .endpoint_plan import check_spline, spline_option
+from .primary_spline import install, check
+from .stream_analysis import sky_source
+
+
+class Optics(NamedTuple):
+    multipoles: jax.Array
+    marker: jax.Array
+
+
+@pytest.mark.parametrize("split", [True, False])
+@pytest.mark.parametrize("kind", ["quintic", "weighted"])
+def test_bind_verify_and_label(tmp_path, split, kind):
+    from projection.multipoles import basis, matrix
+    from abcmb.utils import bessel
+
+    with jax.enable_x64(True):
+        ss = SimpleNamespace(
+            lensing_ells_indices=bessel.table_indices(2, 3762), lensing_ells=jnp.arange(2, 3763)
+        )
+        n, ell = basis(ss)
+        base = matrix(n, ell, degree=3, dl=False)
+        optics = Optics(jnp.asarray(base), jnp.array(3.0))
+        args = SimpleNamespace(out=tmp_path, primary_spline=kind)
+        arrays = (jnp.asarray(2.0), (jnp.asarray(1.0), optics))
+        if split:
+            arrays += ((),)
+        log = {}
+        assert install(SimpleNamespace(), log, ss, arrays) is arrays and not log
+        assert check(tmp_path, log) is None
+        result = install(args, log, ss, arrays)
+        assert len(result) == len(arrays)
+        np.testing.assert_array_equal(
+            result[1][1].multipoles, matrix(n, ell, dl=kind == "weighted")
+        )
+        np.testing.assert_array_equal(optics.multipoles, base)
+        assert result[1][1].marker == 3.0
+        checked = check(tmp_path, log)
+        assert checked == kind
+        assert sky_source(split, None, spline=checked).endswith("-" + kind)
+        with pytest.raises(ValueError):
+            check(tmp_path, {})
+        with pytest.raises(ValueError):
+            sky_source(split, {"storage": "float64"}, spline=kind)
+        log["primary_spline"]["matrix_sha256"] = "0000"
+        with pytest.raises(ValueError, match="Changed"):
+            check(tmp_path, log)
+
+
+def test_incompatible_targets():
+    parser = argparse.ArgumentParser()
+    spline_option(parser)
+    options = parser.parse_args(["--primary-spline", "quintic"])
+    options.endpoint_sky = "spin-combined"
+    check_spline(parser, options)
+    for key, value in (
+        ("common_grid", True),
+        ("ode_precision", "single"),
+        ("endpoint_sky", "packed"),
+        ("compare_values", True),
+    ):
+        with pytest.raises(SystemExit):
+            check_spline(parser, SimpleNamespace(**{**vars(options), key: value}))

@@ -72,7 +72,7 @@ def validate_split(s):
         raise ValueError("Unexpected split endpoint")
 
 
-def sky_source(split, grid, phase=None):
+def sky_source(split, grid, phase=None, spline=None):
     """Use a distinct, renderable source name for each numerical target."""
     source = "ABCMB-split" if split else "ABCMB-modax-direct"
     if grid:
@@ -85,6 +85,10 @@ def sky_source(split, grid, phase=None):
         if not (grid and grid["storage"] == "float32" and phase in ("dss", "sss")):
             raise ValueError("Unexpected precision trial")
         source += "-" + phase
+    if spline:
+        if grid or phase or spline not in ("quintic", "weighted"):
+            raise ValueError("Unsupported primary spline target")
+        source += "-" + spline
     if source not in CAPTION:
         raise ValueError(f"No corner-plot caption for {source}")
     return source
@@ -186,7 +190,10 @@ def analyze(base, out, controls):
     split = s.get("integrator") == "split"
     if split:
         validate_split(s)
-    source = sky_source(split, s.get("common_grid"), s.get("phase_precision"))
+    from .primary_spline import check as validate_spline
+
+    spline = validate_spline(folder, s)
+    source = sky_source(split, s.get("common_grid"), s.get("phase_precision"), spline)
     coverage = None
     if s.get("common_grid"):
         from .common_value import audit as grid_audit
@@ -194,6 +201,7 @@ def analyze(base, out, controls):
         coverage = grid_audit(raw["radial_scale"], s["common_grid"], s["completed"], s["chains"])
     info = dict(
         source=source,
+        primary_spline=s.get("primary_spline"),
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
         column_pullback=s.get("column_pullback", False),
@@ -266,6 +274,7 @@ def analyze(base, out, controls):
         session_peak_MiB=float(np.max(span[:, 1])),
         endpoint_sky=s.get("endpoint_sky", "native"),
         common_grid=s.get("common_grid"),
+        primary_spline=s.get("primary_spline"),
         radial_coverage=coverage,
         endpoint_projection=s["projection"],
         host_workers=s.get("host_workers", 1),

@@ -691,7 +691,11 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=2)
     p.add_argument("--lowe-secant", action="store_true")
     p.add_argument("--seed", type=int, default=600191)
+    from .endpoint_plan import check_spline, spline_option
+
+    spline_option(p)
     args = p.parse_args()
+    check_spline(p, args)
     if (
         not np.isfinite(args.dt)
         or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0

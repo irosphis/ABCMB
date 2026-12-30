@@ -58,6 +58,8 @@ def contract(args, report):
         if bank_digest != args.bank_sha256 or bank_digest != report["pilot_bank"]["sha256"]:
             raise ValueError("Changed physical pilot bank since preparation")
         signature["pilot_bank_sha256"] = bank_digest
+    if report.get("primary_spline"):
+        signature["primary_spline"] = report["primary_spline"]
     if report.get("common_grid"):
         signature["common_grid_reference_sha256"] = report["common_grid"]["reference_sha256"]
     for k in (
