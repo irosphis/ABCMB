@@ -83,8 +83,8 @@ extern "C" void run(const double* d,const double* m,const double* p,const double
     return execute
 
 
-def checked_launch(tmp, cols, fold, calls):
-    execute = compiled(tmp, cols, fold)
+def checked_launch(tmp, cols, fold, calls, *, attenuation="exp"):
+    execute = compiled(tmp, cols, fold, attenuation=attenuation)
 
     def batch(table, mult, powers, angles):
         spec = grid.layout(table, mult, powers, angles, cols, fold)

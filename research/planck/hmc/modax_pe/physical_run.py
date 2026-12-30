@@ -19,9 +19,9 @@ import tempfile
 import urllib.request
 
 if __package__:
-    from .endpoint_plan import EndpointPlan, check_spline, spline_option
+    from .endpoint_plan import SPLINE_SKIES, EndpointPlan, check_spline, spline_option
 else:
-    from endpoint_plan import EndpointPlan, check_spline, spline_option
+    from endpoint_plan import SPLINE_SKIES, EndpointPlan, check_spline, spline_option
 
 HERE = Path(__file__).resolve().parent
 HMC = HERE.parent
@@ -328,10 +328,7 @@ def main():
             "ordered-separate",
             "ordered-fused",
             "ordered-sweep",
-            "ordered-combined",
-            "ordered-grouped",
-            "spin-combined",
-            "spin-grouped",
+            *SPLINE_SKIES,
         ),
         default="packed",
         help="Full FP64 moving projection for acceptance",

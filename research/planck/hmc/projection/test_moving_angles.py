@@ -51,7 +51,7 @@ def sample():
 
 
 @pytest.mark.parametrize(
-    "method", ["factored", "separate", "fused", "sweep", "combined", "grouped"]
+    "method", ["factored", "separate", "fused", "sweep", "combined", "grouped", "offset"]
 )
 def test_transfer_to_sky(method, tmp_path, monkeypatch):
     ss, context, args, dots = sample()
@@ -82,17 +82,18 @@ def test_transfer_to_sky(method, tmp_path, monkeypatch):
     from .test_limber_sweep import host_launch as sweep_launch
 
     calls = []
-    if method == "grouped":
+    if method in ("grouped", "offset"):
         from . import angular_batch
         from .test_angular_batch import checked_launch
 
-        def grouped(cols, *, fold):
+        def grouped(cols, *, fold, attenuation):
             assert fold == 2
-            return checked_launch(tmp_path, cols, fold, calls)
+            assert attenuation == ("offset" if method == "offset" else "exp")
+            return checked_launch(tmp_path, cols, fold, calls, attenuation=attenuation)
 
         monkeypatch.setattr(angular_batch, "launcher", grouped)
 
-    if method in ("sweep", "combined", "grouped"):
+    if method in ("sweep", "combined", "grouped", "offset"):
         n = ss.n_k_cmb
         edges, weights = spline_blocks.factor(np.asarray(ss.lnk_fine), np.eye(n), [(n, n)])
         compact = spline_blocks.Blocks(
@@ -105,7 +106,7 @@ def test_transfer_to_sky(method, tmp_path, monkeypatch):
             ss,
             method,
             dual,
-            launcher=None if method == "grouped" else implementation,
+            launcher=None if method in ("grouped", "offset") else implementation,
             sweep_launcher=lambda rows: sweep_launch(tmp_path, rows),
         )
 
@@ -119,7 +120,7 @@ def test_transfer_to_sky(method, tmp_path, monkeypatch):
         assert np.isfinite(x).all()
         assert np.count_nonzero(x[..., :2]) == 0
         np.testing.assert_allclose(x, y, atol=2e-8, rtol=1e-10)
-    if method == "grouped":
+    if method in ("grouped", "offset"):
         assert len(calls) == 2 and all(c[2][0] == 2 for c in calls)
     with pytest.raises(ValueError):
         single(context, args, dots)

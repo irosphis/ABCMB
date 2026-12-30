@@ -230,3 +230,14 @@ with `--endpoint-sky ordered-combined` (or the other grouped or spin
 combined variants). These select quintic interpolation of Cl and Dl,
 respectively. Preserve the default cubic baseline when comparing
 samplers. The sparse solve and the angular quadrature are unchanged.
+
+## Optional FP64 lensing recurrence
+
+To evaluate the full moving grid with the [short-span attenuation
+recurrence](../projection/ATTENUATION.md), pass
+`--endpoint-sky ordered-offset`. The `spin-offset` variant also skips
+exactly zero polarization terms. The same flag selects the joint
+spectral kernel in the `direct` preset. For a moving FP64 experiment
+with the [fifth-degree primary interpolation](../projection/MULTIPOLES.md),
+add `--primary-spline quintic`. The interpolation choice changes the
+numerical target. Keep its chains in a separate output directory.

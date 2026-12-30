@@ -131,7 +131,7 @@ from these two values alone.
 ## Optional physical sampling
 
 The [driver](../modax_pe/RUN.md) accepts `--primary-spline quintic`
-or `--primary-spline weighted` for a combined or grouped moving FP64
+or `--primary-spline weighted` for a combined, grouped or offset moving FP64
 sky. Omit this argument for the original cubic interpolation.
 In a direct trajectory the physical spectrum and all derivatives
 use the new operator. For a split sampler, only the acceptance

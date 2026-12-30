@@ -13,7 +13,7 @@ from . import (
     limber_sweep,
     radial,
 )
-from .options import ANGLE_MAPS, COMPACT_ANGLES
+from .options import ANGLE_MAPS, BATCHED_ANGLES, COMPACT_ANGLES
 
 
 def build(
@@ -33,11 +33,15 @@ def build(
     if method in COMPACT_ANGLES:
         sweep = sweep_launcher(5 if dual else 1)
     binding = None
-    if method in ("fused", "combined", "grouped"):
-        if method == "grouped" and launcher is None:
+    if method in ("fused", "combined", *BATCHED_ANGLES):
+        if method in BATCHED_ANGLES and launcher is None:
             from . import angular_batch
 
-            binding = angular_batch.launcher(7 if dual else 1, fold=2)
+            # Both correlation paths construct the contiguous ell=2,... table
+            # from the length of the potential, as required by the recurrence.
+            binding = angular_batch.launcher(
+                7 if dual else 1, fold=2, attenuation=BATCHED_ANGLES[method]
+            )
         else:
             factory = angular_ffi.launcher if launcher is None else launcher
             binding = factory(7 if dual else 1)

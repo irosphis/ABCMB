@@ -10,9 +10,12 @@ import numpy as np
 from projection.options import ANGLE_MAPS, COMPACT_ANGLES
 
 from .bridge import host_tree
+from .endpoint_plan import SPLINE_SKIES
 
 PAIRED_SKIES = ("paired", "packed", "inverse", "ordered", "crossing", "medium", "short", "spin")
-ANGLE_SKIES = tuple("ordered-" + tag for tag in ANGLE_MAPS) + ("spin-combined", "spin-grouped")
+ANGLE_SKIES = tuple("ordered-" + tag for tag in ANGLE_MAPS) + tuple(
+    key for key in SPLINE_SKIES if key.startswith("spin-")
+)
 FULL_SKIES = ("native", "linear", *PAIRED_SKIES, *ANGLE_SKIES)
 
 

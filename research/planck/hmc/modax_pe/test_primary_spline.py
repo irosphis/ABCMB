@@ -62,8 +62,9 @@ def test_incompatible_targets():
     parser = argparse.ArgumentParser()
     spline_option(parser)
     options = parser.parse_args(["--primary-spline", "quintic"])
-    options.endpoint_sky = "spin-combined"
-    check_spline(parser, options)
+    for method in ("spin-combined", "ordered-offset", "spin-offset"):
+        options.endpoint_sky = method
+        check_spline(parser, options)
     for key, value in (
         ("common_grid", True),
         ("ode_precision", "single"),

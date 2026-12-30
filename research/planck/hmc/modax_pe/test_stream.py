@@ -14,6 +14,9 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
     from projection import debye_pair, lens_map
     from projection.options import Projection
     from .stream import FULL_SKIES, PAIRED_SKIES, angle_method, full_inputs
+    from .endpoint_plan import SPLINE_SKIES
+
+    assert set(SPLINE_SKIES) <= set(FULL_SKIES)
 
     solver = SimpleNamespace(
         model=SimpleNamespace(SS=object()),
@@ -35,7 +38,7 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
         else:
             assert a == (
                 solver.angular,
-                (monopoles, angle_method(variant) in ("sweep", "combined", "grouped")),
+                (monopoles, angle_method(variant) in ("sweep", "combined", "grouped", "offset")),
             )
         radial, _, angle = variant.partition("-")
         assert angle_method(variant) == (angle or None)

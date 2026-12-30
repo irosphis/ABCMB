@@ -3,6 +3,14 @@
 from dataclasses import dataclass
 
 
+# Shared by the standard-library launcher and the two physical drivers.
+SPLINE_SKIES = tuple(
+    f"{radial}-{angular}"
+    for radial in ("ordered", "spin")
+    for angular in ("combined", "grouped", "offset")
+)
+
+
 @dataclass(frozen=True)
 class EndpointPlan:
     """The frozen response bypasses the old coupling of force and acceptance widths.
@@ -82,9 +90,8 @@ def check_spline(parser, args):
         getattr(args, "common_grid", False)
         or getattr(args, "ode_precision", "double") != "double"
         or getattr(args, "compare_values", False)
-        or args.endpoint_sky
-        not in ("ordered-combined", "ordered-grouped", "spin-combined", "spin-grouped")
+        or args.endpoint_sky not in SPLINE_SKIES
     ):
         parser.error(
-            "Use a full moving FP64 combined or grouped sky for the alternate primary spline"
+            "Use a full moving FP64 combined, grouped or offset sky for the alternate primary spline"
         )

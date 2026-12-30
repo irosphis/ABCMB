@@ -62,3 +62,39 @@ JAX_PLATFORMS=cuda,cpu JAX_ENABLE_X64=true XLA_PYTHON_CLIENT_PREALLOCATE=false \
 JAX_PLATFORMS=cpu JAX_ENABLE_X64=true \
     python -m projection.angle_scores out/angles "$DATA" scored
 ~~~
+
+## Paired T4 result
+
+[All timings and checks](attenuation-t4.json) · [Owner archive](https://drive.google.com/file/d/1SMgxnuaXq7IogEsgp0Bz1rOmKdtwvgBp/view) ·
+[Moving projection](moving_angles.py) · [Full-column tests](test_moving_angles.py)
+
+Each measurement used the same two physical skies and fixed Wigner
+table at revision `6479a0e`. The joint kernel returns both values and
+all six physical derivative columns. The times are medians over 36
+device-synchronized calls. The ratios use paired timings. Parentheses
+give the 10th and 90th percentiles of those ratios.
+
+| Evaluation | Direct exp, ms | Ratio recurrence, ms | Offset recurrence, ms | exp / offset |
+| --- | ---: | ---: | ---: | ---: |
+| Value | 29.651 | 25.967 | 26.347 | 1.128 (1.103 to 1.145) |
+| Joint | 61.839 | 58.315 | 58.526 | 1.055 (1.049 to 1.077) |
+
+The ratio recurrence had a small speed advantage. The offset method
+gave the smaller joint discrepancy. Its worst relative L2 error was
+1.36e-13 for the angular results and at most 5.00e-12 for the scaled
+score force, compared with 5.19e-13 and 9.12e-11 for the ratio method.
+For both methods the largest total log-density change was below
+8.49e-11. No SimAll value changed. CPU Cobaya rescored all 12 physical
+inputs with a largest component discrepancy below 1.82e-12.
+Temporary storage was identical across the methods, 235,392,544
+bytes for values and 351,105,608 bytes for the joint evaluation.
+Peak board use of 8,425 MiB includes the separate radial replay.
+
+Select the offset recurrence with `--endpoint-sky ordered-offset`
+or `--endpoint-sky spin-offset` in the [physical driver](../modax_pe/RUN.md).
+The grouped methods without that suffix continue to evaluate the exact
+exponential at each multipole. Both paths use the same Wigner blocks
+and the same computation of the compact Limber potential. The offset
+choice is compatible with the [quintic primary map](MULTIPOLES.md).
+Only the angular operator was timed here. Its saving of about 3.3 ms
+per pair is one component of a physical evaluation.

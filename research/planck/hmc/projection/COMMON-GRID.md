@@ -214,3 +214,16 @@ identical trajectories. The [same-process check](table_replay.py)
 reconstructs only the two tables, with the original fiducial distances,
 under a single JAX runtime. That test excludes the downstream matrix
 products, thermal histories, perturbation evolution and HMC.
+
+### Table identity in a single GPU process
+
+The [paired T4 measurement](attenuation-t4.json) ran both constructors
+at revision `6479a0e` in the same process. The FP64 build followed by a
+cast and the blockwise build with immediate casting had **zero bit
+differences** across 389,746,944 FP32 entries. The SHA-256 digest for
+both buffers was
+`4fb91181e667b89b06bf823bc8ef4f5ea3e326a5f7249f117b554495b337696b`.
+This excludes mismatched table values in the isolated replay. It leaves
+the origin of the earlier full-trajectory differences unresolved.
+Allocation order, compiled reductions and downstream calculations
+were outside this test.
