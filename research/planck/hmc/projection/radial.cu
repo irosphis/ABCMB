@@ -82,6 +82,9 @@ extern "C" __global__ void radial(
 #ifdef BAND_HIGH
     const int* __restrict__ ends,
 #endif
+#ifdef SPIN_WINDOW
+    const int* __restrict__ stops,
+#endif
     double* __restrict__ transfers,
     int batch, int nk, int nt, int nl, int size
 ) {
@@ -116,10 +119,23 @@ extern "C" __global__ void radial(
     // Descending distances visit the three regions in order. Resume
     // with the same time index at each crossing, retaining summation order.
     int t = 0;
+#ifdef SPIN_WINDOW
+    // The full table branch at the end must still see all source times.
+    // Bound only the first part of the oscillatory branch by spin support.
+    const int last = stops[ib*nk+ik];
+    constexpr int phases = 4;
+#else
+    constexpr int phases = 3;
+#endif
     #pragma unroll
-    for (int phase = 0; phase < 3; ++phase) {
-    const double bound = phase == 0 ? PAIR_LIMIT : (phase == 1 ? high : low);
-    for (; t < end; ++t) {
+    for (int phase = 0; phase < phases; ++phase) {
+    const double bound = phase == 0 ? PAIR_LIMIT : (phase == phases-1 ? low : high);
+#ifdef SPIN_WINDOW
+    const int limit = phase == 1 && last < end ? last : end;
+#else
+    const int limit = end;
+#endif
+    for (; t < limit; ++t) {
 #else
     for (int t = 0; t < end; ++t) {
 #endif
@@ -149,7 +165,7 @@ extern "C" __global__ void radial(
 #else
 #ifdef PAIR_PHASES
         if (x < bound) break;
-        const bool oscillatory = phase == 1;
+        const bool oscillatory = phase > 0 && phase < phases-1;
 #else
         if (x < low) break;
         const bool oscillatory = x >= high && x < PAIR_LIMIT;
@@ -172,6 +188,25 @@ extern "C" __global__ void radial(
         const Radial r = values(x,spec,table,size);
 #endif
         const double* q = fields+ib*4*slab+t*nk+ik;
+#ifdef SPIN_WINDOW
+        if (phase == 2) {
+            // Only the temperature monopole and dipole have sources.
+            // Their moving argument still contributes through the second
+            // Bessel derivative. Keep t2 even with a zero quadrupole.
+            tt[0] += q[0]*r.t0 + q[slab]*r.t1;
+            if (COLS > 1) {
+                const double j2 = (2.*r.t2-r.t0)/3.;
+                const double dot_t = q[0]*r.t1 + q[slab]*j2;
+                #pragma unroll
+                for (int j = 1; j < COLS; ++j) {
+                    const double dx = k*distances[j*batch*nt+at];
+                    const double* dq = q + j*batch*4*slab;
+                    tt[j] += dq[0]*r.t0 + dq[slab]*r.t1 + dx*dot_t;
+                }
+            }
+            continue;
+        }
+#endif
         const double a = q[0], b = q[slab], c = q[2*slab], e = q[3*slab];
         tt[0] += a*r.t0 + b*r.t1 + c*r.t2;
         ee[0] += e*r.e;

@@ -10,7 +10,7 @@ import pytest
 from .debye_pair import LIMIT
 from .local import initial_values
 from .panels import PANELS
-from .radial import radial_source
+from .radial import polarization_stops, radial_source
 
 
 def kernel(path, mode, columns):
@@ -31,7 +31,11 @@ using namespace std;
         + """
 extern "C" void apply(
     const double* q, const double* d, const double* k, const double* s,
-    const double* t, const LocalReal* nodes, double* out,
+    const double* t, const LocalReal* nodes,
+#ifdef SPIN_WINDOW
+    const int* stops,
+#endif
+    double* out,
     int batch, int nk, int nt, int nl, int size
 ) {
     blockDim = {128,1,1};
@@ -40,7 +44,11 @@ extern "C" void apply(
             for (int i=0; i<nk; ++i) {
                 blockIdx = {i/128,l,b};
                 threadIdx = {i%128,0,0};
-                radial(q,d,k,s,t,nodes,out,batch,nk,nt,nl,size);
+                radial(q,d,k,s,t,nodes,
+#ifdef SPIN_WINDOW
+                       stops,
+#endif
+                       out,batch,nk,nt,nl,size);
             }
 }
 """
@@ -68,6 +76,9 @@ extern "C" void apply(
     call.argtypes = [np.ctypeslib.ndpointer(np.float64, flags="C_CONTIGUOUS")] * 7 + [
         ctypes.c_int
     ] * 5
+    if mode == "spin64":
+        index = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
+        call.argtypes = [*call.argtypes[:6], index, *call.argtypes[6:]]
     if mode in PANELS and PANELS[mode].compact:
         types = list(call.argtypes)
         types[5] = np.ctypeslib.ndpointer(np.uint64, flags="C_CONTIGUOUS")
@@ -115,9 +126,46 @@ def test_inverse_columns(tmp_path, columns):
         outputs.append(out)
     packed, inverse, ordered, crossing, medium, short, blocks, r6, r4 = outputs
     np.testing.assert_array_equal(inverse, ordered)
+    # Irregular suffixes on the quadrupole and E fields, including a pair
+    # with no polarization, an internal hole and tangent-only late support.
+    spin = kernel(tmp_path, "spin64", columns)
+    control = kernel(tmp_path, "ordered64", columns)
+    distances = np.concatenate((distances, 1.0 / distances[:1]))
+    nodes = np.ascontiguousarray(initial_values(specs, "ordered64"))
+    for b in range(nb):
+        for i, end in enumerate([0, 1, nt // 3, nt // 2, nt]):
+            values[:, b, 2:, end:, i] = 0.0
+    values[:, :, 2:, 2:5, :] = 0.0
+    if columns > 1:
+        values[-1, 0, 2, nt // 2, 2] = 1.0
+        values[1, 1, 3, nt // 3, 0] = 0.01
+    stops = np.asarray(polarization_stops(values))
+    for b in range(nb):
+        for i in range(len(k)):
+            selected = np.flatnonzero((values[:, b, 2:, :, i] != 0).any(axis=(0, 1)))
+            assert stops[b, i] == (selected[-1] + 1 if selected.size else 0)
+    ref, measured = (np.full_like(ordered, np.nan) for _ in range(2))
+    inputs = values, distances, k, specs, table, nodes
+    dims = nb, len(k), nt, nl, table.shape[-1]
+    control(*inputs, ref, *dims)
+    spin(*inputs, stops, measured, *dims)
+    assert np.isfinite(measured).all()
+    np.testing.assert_array_equal(measured, ref)
     for variant in (inverse, crossing, medium, short, blocks):
         for ref, candidate in zip(packed, variant, strict=True):
             np.testing.assert_allclose(candidate, ref, rtol=3.0e-13, atol=2.0e-13)
     for variant, tolerance in ((r6, 5e-12), (r4, 5e-10)):
         for ref, candidate in zip(blocks, variant, strict=True):
             np.testing.assert_allclose(candidate, ref, rtol=tolerance, atol=tolerance)
+
+
+def test_polarization_stops_keep_nonfinite_late_sources():
+    values = np.zeros((5, 1, 4, 13, 6))
+    values[0, 0, 3, 0, 0] = 1.0
+    values[0, 0, 2, 3, 1] = float("nan")
+    values[2, 0, 3, 12, 2] = np.inf
+    values[4, 0, 2, 1, 3] = 1.0e-27
+    values[0, 0, :2, :, 4:] = 1.0
+    np.testing.assert_array_equal(polarization_stops(values), [[1, 4, 13, 2, 0, 0]])
+    with pytest.raises(ValueError):
+        polarization_stops(values[:, :, :2])

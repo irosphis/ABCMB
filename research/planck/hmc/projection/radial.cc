@@ -6,6 +6,9 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
 #ifdef BAND_HIGH
                ffi::Buffer<ffi::DataType::S32,1> ends,
 #endif
+#ifdef SPIN_WINDOW
+               ffi::Buffer<ffi::DataType::S32,2> spin,
+#endif
                ffi::ResultBuffer<fp,5> transfers) {
     constexpr int cols = @COLS@;
 #ifdef PAIR_INVERSE
@@ -40,6 +43,11 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
         return ffi::Error::InvalidArgument("Unexpected radial time limits");
     auto limits = ends.typed_data();
 #endif
+#ifdef SPIN_WINDOW
+    if (spin.dimensions()[0] != batch || spin.dimensions()[1] != nk)
+        return ffi::Error::InvalidArgument("Expected one polarization end per mode");
+    auto stops = spin.typed_data();
+#endif
     CUfunction fn;
     auto result = kernel(&fn);
     if (result.failure()) return result;
@@ -60,6 +68,9 @@ ffi::Error run(CUstream stream, ffi::Buffer<fp,5> fields, ffi::Buffer<fp,3> dist
 #ifdef BAND_HIGH
                     &limits,
 #endif
+#ifdef SPIN_WINDOW
+                    &stops,
+#endif
                     &f, &nb, &nw, &ns, &n, &m};
     constexpr int threads = 128;
     CUDA_CHECK(cuLaunchKernel(fn, (nw+threads-1)/threads, n, nb, threads, 1, 1,
@@ -77,5 +88,8 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(
 #endif
 #ifdef BAND_HIGH
         .Arg<ffi::Buffer<ffi::DataType::S32,1>>()
+#endif
+#ifdef SPIN_WINDOW
+        .Arg<ffi::Buffer<ffi::DataType::S32,2>>()
 #endif
         .Ret<ffi::Buffer<fp,5>>()));

@@ -82,9 +82,9 @@ power law $A_s=2.1\,10^{-9}$, $n_s=0.965$ at $0.05$ per Mpc.
 Use the [two numerical inputs](https://drive.google.com/file/d/1_1LdyzLTSAu9Cv6PGr50Yukbi9wMG8h7/view)
 with SHA-256 `64d221859cd618a0b2be1040460d899a46cf8b965bafc8a913396079361a5178`.
 The host replay needs a C++ compiler and pytest. The CUDA job uses
-the [moving projection environment](RECIPROCALS.md). The packed and ordered controls
-share exactly one coefficient buffer. The short layout gives a unit-width
-FP64 reference with degree 12. The comparison uses six groups of
+the [moving projection environment](RECIPROCALS.md). The packed, ordered and [spin](SPIN.md) controls
+share exactly one coefficient buffer. The [previous six-way measurement](RECIPROCALS.md)
+includes the short unit-width FP64 layout with degree 12. The current comparison uses six groups of
 eight real Planck positions, matching primal and tangent histories,
 all lensed spectra and original lowE. Each layout takes each launch
 rank once for both the value and joint calls.

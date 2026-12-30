@@ -35,6 +35,19 @@ def radial_data(ss, precision=None):
     return specs, values, samples
 
 
+def polarization_stops(fields):
+    """First time beyond all nonzero quadrupole and E sources for each wave.
+
+    Reduce the primal and every active direction together. A derivative
+    of a zero source can still be nonzero. Nonfinite entries are active.
+    """
+    if fields.ndim != 5 or fields.shape[2] != 4 or not all(fields.shape):
+        raise ValueError("Expected nonempty (column, batch, source, time, wave) fields")
+    time = jnp.arange(1, fields.shape[3]+1, dtype=jnp.int32)
+    used = jnp.any(fields[:, :, 2:] != 0., axis=(0, 2))
+    return jnp.max(jnp.where(used, time[None, :, None], 0), axis=1)
+
+
 def radial_source(columns, precision=None, support="full"):
     if columns not in (1, 2, 5):
         raise ValueError("Use one primal column with zero, one or four tangent columns")
@@ -54,8 +67,10 @@ def radial_source(columns, precision=None, support="full"):
             defines += "#define PAIR_INVERSE 1\n"
         if grid.mixed_branch:
             defines += "#define PAIR_CROSSING 1\n"
-        if precision == "ordered64":
+        if precision in ("ordered64", "spin64"):
             defines += "#define PAIR_PHASES 1\n"
+        if precision == "spin64":
+            defines += "#define SPIN_WINDOW 1\n"
         if precision != "paired64":
             defines += f"#define PAIR_TILE {grid.tile}\n"
         sample_type, ffi_type = "double", "F64"
@@ -121,6 +136,8 @@ def make_call(columns, precision=None, support="full"):
             if ends is None or ends.shape != (batch,) or ends.dtype != jnp.int32:
                 raise ValueError("Expected int32 time limits per cosmology")
             extra = (ends,)
+        if precision == "spin64":
+            extra = (*extra, polarization_stops(fields))
         reciprocal = precision in RECIPROCAL or precision in PANELS
         if reciprocal:
             inv_chi = jnp.reciprocal(jnp.where(chi[:1] > 0, chi[:1], 1.))

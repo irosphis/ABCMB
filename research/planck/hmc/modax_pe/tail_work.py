@@ -13,11 +13,21 @@ from .stream import ANGLE_MAPS
 LABELS = ("native", "linear", "paired")
 RECIPROCALS = ("packed", "inverse", "ordered")
 LAYOUTS = RECIPROCALS + ("crossing", "medium", "short")
-BLOCKS = ("packed", "ordered", "short", "blocks", "residual6", "residual4")
+OLD_BLOCKS = ("packed", "ordered", "short", "blocks", "residual6", "residual4")
+BLOCKS = ("packed", "ordered", "spin", "blocks", "residual6", "residual4")
 ANGULAR = ("response", *ANGLE_MAPS)
 OPTICAL = BLOCKS + ANGULAR
 ANGLE_ONLY = BLOCKS + ANGULAR[:4]
-COMPARISONS = (RECIPROCALS, LAYOUTS, BLOCKS, ANGLE_ONLY, OPTICAL)
+COMPARISONS = (
+    RECIPROCALS,
+    LAYOUTS,
+    BLOCKS,
+    ANGLE_ONLY,
+    OPTICAL,
+    OLD_BLOCKS,
+    OLD_BLOCKS + ANGULAR[:4],
+    OLD_BLOCKS + ANGULAR,
+)
 
 
 def method(name):
@@ -67,7 +77,9 @@ def build(
         contexts = {name: contexts[name] for name in BLOCKS[:2]}
         extra = data["panels"] = {}
         data.update(shared_coefficients_s=build_s)
-        for name in BLOCKS[2:]:
+        contexts["spin"] = contexts["ordered"]
+        data["spin_radial"] = "ordered"
+        for name in BLOCKS[3:]:
             tag = method(name)
 
             def prepare(tag=tag):

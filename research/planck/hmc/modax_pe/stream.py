@@ -9,7 +9,7 @@ import numpy as np
 
 from .bridge import host_tree
 
-PAIRED_SKIES = ("paired", "packed", "inverse", "ordered", "crossing", "medium", "short")
+PAIRED_SKIES = ("paired", "packed", "inverse", "ordered", "crossing", "medium", "short", "spin")
 ANGLE_MAPS = ("factored", "separate", "fused", "sweep", "combined")
 ANGLE_SKIES = tuple("ordered-" + tag for tag in ANGLE_MAPS)
 FULL_SKIES = ("native", "linear", *PAIRED_SKIES, *ANGLE_SKIES)

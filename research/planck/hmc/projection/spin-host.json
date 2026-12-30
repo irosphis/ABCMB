@@ -1,0 +1,50 @@
+{
+  "value": {
+    "transfer_shape": [
+      1,
+      2,
+      2,
+      130,
+      2496
+    ],
+    "cells": 204971327,
+    "omitted": 90662638,
+    "coherent": 89208462,
+    "last": [
+      153,
+      435,
+      499
+    ],
+    "waves": [
+      2422,
+      2104,
+      466
+    ],
+    "ordered64": "439397dfef3c14f540a6c1c6ad5f653ae2c78a373a6a4e20cc434ece01ca5b0c",
+    "spin64": "439397dfef3c14f540a6c1c6ad5f653ae2c78a373a6a4e20cc434ece01ca5b0c"
+  },
+  "joint": {
+    "transfer_shape": [
+      5,
+      2,
+      2,
+      130,
+      2496
+    ],
+    "cells": 204971327,
+    "omitted": 90662638,
+    "coherent": 89208462,
+    "last": [
+      153,
+      435,
+      499
+    ],
+    "waves": [
+      2422,
+      2104,
+      466
+    ],
+    "ordered64": "7ee4ff8151033668fd1b46545f0524f2128e1794573c34574bfee8cb60c810ba",
+    "spin64": "7ee4ff8151033668fd1b46545f0524f2128e1794573c34574bfee8cb60c810ba"
+  }
+}

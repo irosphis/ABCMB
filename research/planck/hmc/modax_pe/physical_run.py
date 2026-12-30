@@ -276,6 +276,7 @@ def main():
             "crossing",
             "medium",
             "short",
+            "spin",
             "ordered-factored",
             "ordered-separate",
             "ordered-fused",

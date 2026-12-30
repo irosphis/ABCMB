@@ -84,7 +84,8 @@ def test_split_table_sharing(monkeypatch):
     )
     assert tuple(inputs) == tail.BLOCKS
     assert inputs["packed"][0][-1] is inputs["ordered"][0][-1]
-    assert set(setup["panels"]) == set(tail.BLOCKS[2:])
+    assert inputs["spin"] is inputs["ordered"]
+    assert set(setup["panels"]) == set(tail.BLOCKS[3:])
     assert len({calls[False, k] for k in inputs}) == 6
     for name, context in inputs.items():
         mixed = name.startswith("residual")
