@@ -103,6 +103,12 @@ projection throughout. Each proposal table row counts one chain.
 | response | 16 | 0 | 0 | 1 | $\pi/2$ |
 | direct | 8 | 3 | 3 | 0 | 0.40 |
 
+With two endpoint groups and `--pipeline-rounds apply`, the optional
+[checkpoint preview](ROUND-PIPELINE.md#keep-the-producer-busy-across-checkpoint-writes)
+can start the next thermal pair group before writing a checkpoint.
+Use `--pipeline-blocks apply` for production or `--pipeline-blocks measure`
+for interleaved timings.
+
 For live split trajectories on a small host, add
 [`--bounded-build`](BUILD-LIFETIME.md) to retain compiled CPU pairs
 and release pilot and preflight caches before compiling the scan.

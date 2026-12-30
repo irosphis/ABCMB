@@ -196,3 +196,138 @@ def test_same_board_postcheck_is_outside_the_chain():
             assert pair["differences"]["absolute"]["logp"] < 1.0e-10
         compare((before, trace), runner(start, dt, *args))
         assert ahead.pending is None
+
+
+@pytest.mark.parametrize("count,n", [(1, 8), (3, 32)])
+def test_preview_crosses_checkpoint_without_consuming_a_random_draw(count, n):
+    from .run_direct import compile_call
+
+    width = n // 2
+    with Ahead() as ahead:
+        calls = []
+
+        def producer(x):
+            calls.append(np.asarray(x).copy())
+            return x
+
+        request = ahead.bind(producer, jax.ShapeDtypeStruct((width, 6), jnp.float64), endpoint=True)
+        _, kernel, start, root, disabled = fixture(n, 7131, count, True, request, raw=True)
+        dt = jnp.array(1.12)
+        args = (root, (), jnp.asarray(False), disabled)
+        runner, _ = compile_call(kernel, (start, dt, *args))
+
+        def run(state, send, mode=disabled):
+            return jax.block_until_ready(runner(state, dt, root, (), jnp.asarray(send), mode))
+
+        # One linked boundary, one terminal boundary. These should cost
+        # exactly four groups per pair of rounds, even with rejected moves.
+        one, trace = run(start, True)
+        assert ahead.pending is not None
+        two, second = run(one, False)
+        assert ahead.pending is None
+        assert len(calls) == 4 * count and ahead.totals()["queued"] == 4 * count - 1
+        np.testing.assert_allclose(
+            calls[2 * count], second["trial"][0, 0, :width, :6], rtol=0, atol=1e-14
+        )
+        # A new worker starts from only a checkpoint. Its CPU request is cold.
+        cold, path = run(start, False)
+        compare((cold, path), (one, trace))
+        compare(run(cold, False), (two, second))
+        assert len(calls) == 8 * count
+        assert ahead.totals()["queued"] == 8 * count - 3
+        run(one, False, reverse(second))
+        assert ahead.pending is None and len(calls) == 10 * count
+
+
+def test_preview_accounting_including_interruption():
+    from .chain_groups import block_request
+
+    order = [block_request("measure", i) for i in range(8)]
+    assert order == [False, True, True, False] * 2
+    assert not block_request("apply", 0) and block_request("apply", 97)
+    with pytest.raises(ValueError):
+        block_request("other", 2)
+    # Block two resumes with no available worker, losing its preview.
+    series = []
+    for i, link in enumerate(order):
+        new = i in (0, 2)
+        received = int(link and not new)
+        d = dict(calls=4, queued=3 + received, crossing=1 + received, ready=2, crossing_ready=1)
+        series.append(dict(host=[d], new_worker=new, send_next=i + 1 < len(order) and order[i + 1]))
+    report = dict(
+        chain_groups=4,
+        value_groups=2,
+        pilot_kicks=True,
+        pipeline_rounds=True,
+        pipeline_blocks="measure",
+        pilot_bank={"replayed": True},
+        prefetch=True,
+        steps=1,
+        block=2,
+        host_counters=[d],
+        series=series,
+    )
+    stats = production_work(report)
+    assert stats["inherited_blocks"] == 3 and stats["endpoint"]["calls"] == 32
+    series[2]["new_worker"] = False
+    with pytest.raises(ValueError, match="schedule"):
+        production_work(report)
+    series[2]["new_worker"] = True
+    series[6]["send_next"] = True
+    with pytest.raises(ValueError, match="boundary"):
+        production_work(report)
+
+
+def test_preview_timing_includes_checkpoint_and_drops_complete_warm_cycle():
+    from .chain_groups import block_request
+    from .preview_cost import costs
+
+    rows = []
+    end = 0
+    for i in range(8):
+        inherited = int(block_request("measure", i))
+        start = end + 0.2 + 0.1 * inherited
+        scan = 4 + 0.2 * i - 0.6 * inherited
+        end = start + scan
+        d = dict(
+            calls=4,
+            queued=3 + inherited,
+            crossing=1 + inherited,
+            ready=0,
+            crossing_ready=0,
+            visible_s=1 - inherited,
+            producer_s=3.0,
+            queued_wait_s=0.0,
+        )
+        rows.append(
+            dict(
+                host=[d],
+                start=start,
+                end=end,
+                first_s=scan,
+                new_worker=i == 0,
+                send_next=i < 7 and block_request("measure", i + 1),
+            )
+        )
+    report = dict(
+        chain_groups=4,
+        value_groups=2,
+        pilot_kicks=True,
+        pipeline_rounds=True,
+        pipeline_blocks="measure",
+        pilot_bank={"replayed": True},
+        prefetch=True,
+        steps=1,
+        block=2,
+        blocks=8,
+        host_counters=[d],
+        series=rows,
+    )
+    metrics = costs(report)
+    assert metrics["measured_blocks"] == 4
+    times = metrics["per_block"]
+    assert times["interval_s"]["mean_saved"] == pytest.approx(0.5)
+    assert times["scan_s"]["mean_saved"] == pytest.approx(0.6)
+    rows[-1]["new_worker"] = True
+    with pytest.raises(ValueError, match="uninterrupted"):
+        costs(report)

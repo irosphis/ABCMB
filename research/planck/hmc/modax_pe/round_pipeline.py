@@ -31,7 +31,8 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
     """Alternate two groups. Each group depends only on its own preceding decision.
 
     The advance function still receives a conventional complete-population
-    checkpoint. All look-ahead requests are drained before returning to it.
+    checkpoint. With an explicit continuation bit, one deterministic
+    preview may cross the checkpoint. It never enters the chain state.
     """
     n = len(shift)
     if n % 4 or n < 4 or origin.shape != shift.shape or count < 1:
@@ -41,7 +42,7 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
     def select(x, offset):
         return jax.lax.dynamic_slice_in_dim(x, offset, width)
 
-    def run(state, dt, root, table, *, launches=None):
+    def run(state, dt, root, table, continue_block=None, *, launches=None):
         if len(state) != 7 or state[1].shape != shift.shape:
             raise ValueError("Expected a retained sky and foreground iteration counter")
 
@@ -51,14 +52,22 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
             nxt, keys, fresh = refresh(key, *state[1:4])
             return nxt, (nxt, keys, fresh.momentum)
 
-        key, (keys, tests, momenta) = jax.lax.scan(draws, state[0], None, length=count)
+        # A new group depends only on its own previous decision. Preview
+        # its first innovation from the next block's start key. Checkpoint
+        # that key itself so a restart regenerates the same innovation.
+        preview = continue_block is not None
+        key, (keys, tests, momenta) = jax.lax.scan(
+            draws, state[0], None, length=count + int(preview)
+        )
+        if preview:
+            key = keys[count - 1]
 
         def ready(values, offset, r):
             z, lp, g, parts, c, iteration = values
-            # The terminal slots supply checkpoint fields only. No callback
-            # or solver invocation occurs for a subsequent, unrequested round.
+            # The terminal slots always supply the complete checkpoint.
+            # Only the optional CPU preview reads their proposed rows.
             i = jnp.minimum(r, count - 1)
-            start = IntegratorState(z, select(momenta[i], offset), lp, g)
+            start = IntegratorState(z, select(momenta[r if preview else i], offset), lp, g)
             diagnostic = jnp.asarray(False)
             if launches is not None:
                 flags, begins, terms = launches
@@ -94,6 +103,8 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
             # Holding the requested rows in the carry ensures byte-identical
             # keys for the producer and consumer, even under XLA fusion.
             more = index + 1 < 2 * count
+            if preview:
+                more = more | continue_block
             queue = following.rows, more, receipt, False, offset == 0
             projection = value(current.rows, table, queue=queue)
             physical_shift = select(shift, offset)

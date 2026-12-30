@@ -10,7 +10,7 @@ from jax.experimental import io_callback
 
 
 class Ahead:
-    """One queued exact background, drained within each solve or interleaved orbit.
+    """One queued exact background, consumed by the next requested group.
 
     A context belongs to one sequential sampler. An ordered callback
     starts the next group's host calculation before returning this one.
@@ -177,6 +177,14 @@ def evaluate(rows, host, device, groups, *, prefetch=False, columns=False):
     return jax.tree.map(flatten, stacked)
 
 
+def block_request(mode, index):
+    """Whether block index should receive a preview from its predecessor."""
+    if mode not in ("apply", "measure") or index < 0:
+        raise ValueError("Invalid block look-ahead schedule")
+    # Measurement order ABBA balances a linear time trend within each quartet.
+    return index > 0 and (mode == "apply" or index % 4 in (1, 2))
+
+
 def production_work(report):
     """Check calls across sealed blocks, excluding pilots, compilation and reverse diagnostics."""
     if "host_counters" not in report or "host" not in report["series"][0]:
@@ -192,7 +200,27 @@ def production_work(report):
     if rounds and (not report.get("pilot_bank") or value_groups != 2 or not report.get("prefetch")):
         raise ValueError("Cross-round scheduling requires two endpoint groups and a bank")
     result = {"endpoint": {}, "force": {}, "prefetched_blocks": 0}
-    for block in report["series"]:
+    mode = report.get("pipeline_blocks")
+    if mode and not rounds:
+        raise ValueError("A block preview requires a rolling two-group trajectory")
+    previous = False
+    for index, block in enumerate(report["series"]):
+        inherited = False
+        if mode:
+            if (
+                type(block.get("new_worker")) is not bool
+                or type(block.get("send_next")) is not bool
+            ):
+                raise ValueError("Missing block producer state")
+            if not index and not block["new_worker"]:
+                raise ValueError("First block must start with an empty producer")
+            inherited = previous and not block["new_worker"]
+            previous = block["send_next"]
+            if not block["new_worker"] and inherited != block_request(mode, index):
+                raise ValueError("Inconsistent block preview")
+            if previous and not block_request(mode, index + 1):
+                raise ValueError("Unexpected preview at block boundary")
+            result["inherited_blocks"] = result.get("inherited_blocks", 0) + int(inherited)
         # split_model binds the endpoint first. A resumed allocation may
         # independently enable or disable prefetch after its paired check.
         if report.get("pilot_bank") is not None:
@@ -212,7 +240,7 @@ def production_work(report):
         ):
             across = changes * count if crossing and enabled else 0
             if rounds and name == "endpoint":
-                across = count - 1
+                across = count - 1 + int(inherited)
             queued = calls * (width - 1) * count + across if enabled else 0
             if (
                 stats["calls"] != calls * width * count
@@ -224,6 +252,8 @@ def production_work(report):
                 raise ValueError(f"Incomplete host schedule for {name}")
             for k, v in stats.items():
                 result[name][k] = result[name].get(k, 0) + v
+    if previous:
+        raise ValueError("A completed run must drain its final preview")
     return result
 
 

@@ -289,6 +289,11 @@ def main():
         help="Use FP32 radial tables and products at common-grid endpoints only",
     )
     p.add_argument(
+        "--pipeline-blocks",
+        choices=("apply", "measure"),
+        help="Overlap the first thermal group with the previous block, or measure in ABBA order",
+    )
+    p.add_argument(
         "--pipeline-rounds",
         choices=("apply", "measure"),
         nargs="?",
@@ -345,6 +350,8 @@ def main():
         help="Release pilot and preflight compiler state before running live split chains",
     )
     args = p.parse_args()
+    if args.pipeline_blocks and args.pipeline_rounds != "apply":
+        p.error("Use --pipeline-rounds apply for previews across checkpoints")
     if args.bounded_build and args.schedule in ("direct", "response"):
         p.error("Use --bounded-build with a live split schedule")
     check_spline(p, args)
@@ -446,6 +453,8 @@ def main():
         command.extend(["--phase-precision", args.phase_precision])
     if args.pipeline_rounds:
         command.extend(["--pipeline-rounds", args.pipeline_rounds])
+    if args.pipeline_blocks:
+        command.extend(["--pipeline-blocks", args.pipeline_blocks])
     if args.pilot_bank is not None:
         # The split engine joins two force groups for each physical endpoint.
         groups = plan.groups

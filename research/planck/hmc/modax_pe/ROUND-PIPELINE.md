@@ -196,3 +196,54 @@ the following Drive archives.
 [Part 3 of 5](https://drive.google.com/file/d/1jHsGXBbS39X2nr_nnxaJWKWro_Cf6G2Q/view) ·
 [Part 4 of 5](https://drive.google.com/file/d/129zo4MywlSPd6JEV_sBITd8p-yOji2cb/view) ·
 [Part 5 of 5](https://drive.google.com/file/d/1aoDWdmfAANNMdkgz8I6K3cWXh0npJfwA/view)
+
+## Keep the producer busy across checkpoint writes
+
+[Worker](run_stream.py) · [Group ordering](round_pipeline.py) ·
+[Producer accounting](chain_groups.py) · [Matched timing](preview_cost.py)
+
+A block of eight rounds in the rolling schedule used to start with one
+synchronous CPU background. All 15 later groups could overlap earlier GPU
+work. A 384-round run still had 48 cold requests. The next scheduling
+boundary is between a sealed checkpoint and the first half population
+of its successor.
+
+Suppose group A has completed the last update of block $b$. While group
+B evaluates its last proposal, A already knows its own retained state,
+including any foreground move. Its next innovation is a deterministic
+function of the saved counter key. Writing $R$ for the momentum refresh,
+$P$ for the fixed-response drift and $D$ for physical decoding, the CPU
+can start the next background at
+
+$$
+x_{A,0}^{b+1}=D_A\!\left(P_A(z_{A,\mathrm{end}}^b,R(K_{b+1})_A)\right)_{1:6}.
+$$
+
+The producer gets the first six physical coordinates only. The device
+still evaluates the full Boltzmann endpoint and the original Planck
+target. The checkpoint records $K_{b+1}$, before the preview draw.
+The next scan regenerates this draw and the ordinary ordered callback
+checks the predicted rows byte for byte. A mismatch raises an error.
+A newly allocated worker discards any prediction lost with the previous
+process and starts cold. No pending background is part of a checkpoint.
+The final forward block and the subsequent reverse audit drain the queue.
+
+Add `--pipeline-blocks apply` to a two-group pilot run using
+`--pipeline-rounds apply`. The option is off by default.
+Use `--pipeline-blocks measure` to alternate cold and prefetched
+block inputs in ABBA order. Both use one compiled program with a
+dynamic final request bit. The timing script discards the first
+whole quartet, pairs observations within the remaining quartets and
+reports the end-to-end interval between successive synchronized scans.
+That interval includes the previous checkpoint write, which can contend
+with background production. The producer duration overlaps the GPU and
+must not be added to the interval.
+
+~~~bash
+python -m modax_pe.preview_cost CONTROL/out/stream MEASURE/out/stream preview.json
+~~~
+
+The comparison checks the saved prefix including rejected proposals,
+spectra, PRNG keys, retained states and foreground decisions. A matched
+prefix is a scheduling replay and must not be added to the posterior
+as an independent set of chains.

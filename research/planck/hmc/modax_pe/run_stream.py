@@ -144,6 +144,17 @@ def advance(
     root = context[0]
     dt = jnp.asarray(args.dt, dtype=state[1].dtype)
     scan, disabled = instrument(kernel, state, args.block)
+    block_mode = getattr(args, "pipeline_blocks", None)
+    if block_mode:
+        from .chain_groups import block_request
+
+        if not report.get("pipeline_rounds") or round_control is not None:
+            raise ValueError("Block previews require the rolling production kernel")
+        report["pipeline_blocks"] = block_mode
+        # Diagnostics and the final block must drain the queue. Pass
+        # the bit as data so both orders reuse this same executable.
+        linked = (*context, jnp.asarray(True), disabled)
+        context = (*context, jnp.asarray(False))
     context = (*context, disabled)
     runner, report["scan_build"] = compile_call(scan, (state, dt, *context))
     if report.get("build_releases"):
@@ -162,7 +173,11 @@ def advance(
         before = state
         counters = report.get("host_counters", [])
         previous = [dict(d) for d in counters]
-        (state, trace), record = timed(runner, (state, dt, *context))
+        send = bool(block_mode and i + 1 < args.blocks and block_request(block_mode, i + 1))
+        inputs = linked if send else context
+        (state, trace), record = timed(runner, (state, dt, *inputs))
+        if block_mode:
+            record.update(new_worker=i == first, send_next=send)
         if counters:
             record["host"] = [
                 {k: now[k] - start[k] for k in now}

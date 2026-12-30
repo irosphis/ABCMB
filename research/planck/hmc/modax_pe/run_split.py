@@ -655,6 +655,11 @@ if __name__ == "__main__":
         help="Use FP32 radial tables and products at common-grid endpoints only",
     )
     p.add_argument(
+        "--pipeline-blocks",
+        choices=("apply", "measure"),
+        help="Overlap the first thermal group with the previous block, or measure in ABBA order",
+    )
+    p.add_argument(
         "--pipeline-rounds",
         choices=("apply", "measure"),
         nargs="?",
@@ -696,6 +701,8 @@ if __name__ == "__main__":
         help="Retain compiled CPU pairs and release one-use JAX caches in a dedicated worker",
     )
     args = p.parse_args()
+    if args.pipeline_blocks and args.pipeline_rounds != "apply":
+        p.error("Use --pipeline-rounds apply for previews across checkpoints")
     if args.bounded_build and (args.pilot_kicks or args.pilot_bank is not None):
         p.error("The bounded build applies to live kicks only")
     check_spline(p, args)
