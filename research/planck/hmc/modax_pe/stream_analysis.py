@@ -20,6 +20,22 @@ def validate_split(s):
     """Reject incomplete or mislabeled endpoint trials before publishing any draws."""
     mode = s.get("phase_precision")
     options = s["target_options"]
+    if s.get("value_group_size") == 32 or "warp_layout" in s:
+        from .endpoint_plan import EndpointPlan
+
+        plan = EndpointPlan.from_groups(s["chains"], s["chain_groups"])
+        plan.validate(
+            rolling=s["pipeline_rounds"], prefetch=s["prefetch"], common=s.get("common_grid")
+        )
+        if not (
+            s.get("pilot_bank")
+            and s["pilot_kicks"]
+            and mode is None
+            and s["value_groups"] == plan.batches
+            and s["value_group_size"] == 32
+            and s.get("warp_layout") == plan.launch(200, s["double_build"]["images"])
+        ):
+            raise ValueError("Unexpected full-warp endpoint layout")
     if mode is not None:
         from .double_launch import TARGET
         from .phase_precision import policy

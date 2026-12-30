@@ -10,9 +10,9 @@ def pilot(path, encode, names, chains):
     """Exclude the common seed rows before estimating a logit-space covariance."""
     ids, rows, _ = positions(path, len(names), 4)
     x = rows.reshape(-1, len(names))
-    if x.shape != (384, 27) or chains not in (2, 4, 8, 16, 32):
+    if x.shape != (384, 27) or chains not in (2, 4, 8, 16, 32, 64):
         raise ValueError(
-            "The fixed posterior pilot requires 384 positions and 2, 4, 8, 16 or 32 chains"
+            "The fixed posterior pilot requires 384 positions and 2, 4, 8, 16, 32 or 64 chains"
         )
     if len(np.unique(x[:, :6], axis=0)) != len(x):
         raise ValueError("Use distinct positions from the independent paired fixture")

@@ -198,7 +198,9 @@ def build(
     else:
         from .evolution import Options
 
-        compare_width = args.join_values and compare_values is not None
+        one_mode = offline and len(value_example) == 32
+        measure_width = one_mode and args.pipeline_rounds == "measure"
+        compare_width = (args.join_values and compare_values is not None) or measure_width
         launch = None
         if double_compiler is not None:
             launch, log["double_build"] = double_compiler(
@@ -215,6 +217,23 @@ def build(
 
         if compare_width:
             narrow = solve(k, len(example), target_opts, value_ffi=launch)
+
+        if one_mode:
+            from .endpoint_plan import EndpointPlan
+
+            plan = EndpointPlan.from_groups(len(starting_rows), groups)
+            log["warp_layout"] = plan.launch(len(k), log["double_build"]["images"])
+            if measure_width:
+                from .warp_cost import compare
+
+                log["warp_comparison"] = compare(
+                    starting_rows,
+                    jax.jit(lambda rows: prep(value_host(rows))),
+                    direct,
+                    narrow,
+                    solver.samples,
+                )
+                print("Paired perturbation width replay complete", flush=True)
 
         def accept(table, start, cut, initial, saves, waves):
             h, status, _ = direct(table, start, cut, initial, saves)

@@ -8,7 +8,7 @@ import numpy as np
 from .measure import measured, save, snapshot
 
 
-def two_calls(narrow):
+def two_calls(narrow, *, counters=False):
     """Apply an equal-physics half-width reader twice without crossing the host."""
 
     def run(*args):
@@ -19,10 +19,11 @@ def two_calls(narrow):
                 raise ValueError("Require paired mode batches")
             return a.reshape(a.shape[0], 2, -1, *a.shape[2:]).swapaxes(0, 1)
 
-        h, stats = jax.lax.map(lambda p: narrow(*p)[:2], tuple(map(halves, physical)))
+        count = 3 if counters else 2
+        h, *diagnostics = jax.lax.map(lambda p: narrow(*p)[:count], tuple(map(halves, physical)))
         return (
             h.swapaxes(0, 1).reshape(h.shape[1], -1, *h.shape[3:]),
-            stats.reshape(-1, *stats.shape[2:]),
+            *(x.reshape(-1, *x.shape[2:]) for x in diagnostics),
         )
 
     return run

@@ -115,7 +115,8 @@ def test_no_second_thermal_producer():
         production_work(report)
 
 
-def test_wider_production_preserves_the_derivative_recipe(tmp_path):
+@pytest.mark.parametrize("size", (32, 64))
+def test_wider_production_preserves_the_derivative_recipe(tmp_path, size):
     from .pilot_metric import pilot
     from .pilot_bank import for_population
 
@@ -129,15 +130,15 @@ def test_wider_production_preserves_the_derivative_recipe(tmp_path):
     (tmp_path / "summary.json").write_text(json.dumps(report))
     path = tmp_path / "bank.npz"
     pin = pack(tmp_path, path)
-    rows, root, _, recipe = pilot(positions, np.asarray, names, 32)
-    np.testing.assert_allclose(root @ root.T, np.cov(x[8:].reshape(-1, 27), rowvar=False))
-    live = dict(report, chains=32, pilot=recipe)
+    rows, root, _, recipe = pilot(positions, np.asarray, names, size)
+    np.testing.assert_allclose(root @ root.T, np.cov(x[size // 4 :].reshape(-1, 27), rowvar=False))
+    live = dict(report, chains=size, pilot=recipe)
     arrays, meta = for_population(path, pin, live, rows, positions, np.asarray)
-    assert arrays["jac"].shape[1] == 16 and meta["production_chains"] == 32
-    assert meta["source_pilot"]["samples"] == 368 and live["pilot"]["samples"] == 352
+    assert arrays["jac"].shape[1] == 16 and meta["production_chains"] == size
+    assert meta["source_pilot"]["samples"] == 368 and live["pilot"]["samples"] == 384 - size
     # A new active start cannot be substituted in the second group either.
     changed = rows.copy()
-    changed[28] = changed[1]
+    changed[-1] = changed[1]
     with pytest.raises(AssertionError):
         for_population(path, pin, live, changed, positions, np.asarray)
     live["pilot"]["samples"] += 1

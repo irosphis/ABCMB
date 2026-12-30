@@ -12,7 +12,7 @@ from projection.options import ANGLE_MAPS, COMPACT_ANGLES
 from .bridge import host_tree
 
 PAIRED_SKIES = ("paired", "packed", "inverse", "ordered", "crossing", "medium", "short", "spin")
-ANGLE_SKIES = tuple("ordered-" + tag for tag in ANGLE_MAPS)
+ANGLE_SKIES = tuple("ordered-" + tag for tag in ANGLE_MAPS) + ("spin-combined", "spin-grouped")
 FULL_SKIES = ("native", "linear", *PAIRED_SKIES, *ANGLE_SKIES)
 
 

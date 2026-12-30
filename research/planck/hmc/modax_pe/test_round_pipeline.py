@@ -103,7 +103,9 @@ def compare(left, right):
             np.testing.assert_allclose(a, b, atol=1.0e-11, rtol=1.0e-11)
 
 
-@pytest.mark.parametrize("count,n,linear", [(1, 16, False), (5, 8, True), (8, 32, False)])
+@pytest.mark.parametrize(
+    "count,n,linear", [(1, 16, False), (5, 8, True), (8, 32, False), (8, 64, True)]
+)
 def test_updates_and_reverse(count, n, linear):
     with Ahead() as ahead:
         spec = jax.ShapeDtypeStruct((n // 2, 6), jnp.float64)

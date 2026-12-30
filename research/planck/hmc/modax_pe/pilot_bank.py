@@ -124,13 +124,13 @@ def for_population(file, sha256, report, rows, positions, encode):
 
     The frozen columns cover the first 16 distinct starts. For the wider
     population recompute the *source* recipe from the pinned positions.
-    The new covariance and the new mean exclude all 32 starting points.
+    The new covariance and the new mean exclude all live starting points.
     """
     from .pilot_metric import pilot
 
     size = report["chains"]
-    if size not in (16, 32) or rows.shape != (size, 27):
-        raise ValueError("Expected 16 or 32 independent physical starting points")
+    if size not in (16, 32, 64) or rows.shape != (size, 27):
+        raise ValueError("Expected 16, 32 or 64 independent physical starting points")
     if size == 16:
         return read(file, sha256, report, rows)
     source_rows, _, _, recipe = pilot(positions, encode, report["names"], 16)

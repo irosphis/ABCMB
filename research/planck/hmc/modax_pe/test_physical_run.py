@@ -162,6 +162,28 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
         assert ("--linear-response" in pop) == (width == 16)
         if width == 16:
             del command[-4:-2]
+    command[-1] = "64"
+    command.extend(
+        [
+            "--endpoint-rows",
+            "32",
+            "--pipeline-rounds",
+            "measure",
+            "--endpoint-sky",
+            "spin-grouped",
+            "--multiple-try",
+        ]
+    )
+    runner.main()
+    expanded = json.loads((work / "invocation.json").read_text())["sampler"]
+    assert expanded[expanded.index("--chains") + 1] == "64"
+    assert expanded[expanded.index("--chain-groups") + 1] == "4"
+    assert expanded[expanded.index("--endpoint-sky") + 1] == "spin-grouped"
+    assert expanded.count("--prefetch") == 1
+    command.append("--wide-endpoint")
+    with pytest.raises(SystemExit):
+        runner.main()
+    del command[-8:]
     command[-1] = "8"
     with pytest.raises(SystemExit):
         runner.main()

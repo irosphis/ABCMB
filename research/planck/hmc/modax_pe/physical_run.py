@@ -18,6 +18,11 @@ import tarfile
 import tempfile
 import urllib.request
 
+if __package__:
+    from .endpoint_plan import EndpointPlan
+else:
+    from endpoint_plan import EndpointPlan
+
 HERE = Path(__file__).resolve().parent
 HMC = HERE.parent
 REPO = HMC.parents[2]
@@ -242,9 +247,9 @@ def main():
     p.add_argument("--seed", type=int)
     p.add_argument(
         "--chains",
-        choices=(8, 16, 32),
+        choices=(8, 16, 32, 64),
         type=int,
-        help="Default 8 for direct, 16 for split. A verified derivative bank also supports 32",
+        help="Default 8 for direct, 16 for split. A verified derivative bank also supports 32 or 64",
     )
     p.add_argument("--pilot-bank", type=Path, help="Trusted response derivative file")
     p.add_argument("--bank-sha256", help="Expected digest of the derivative file")
@@ -295,10 +300,19 @@ def main():
         action="store_true",
         help="Add position-dependent terms to the fixed pilot pullback",
     )
-    p.add_argument(
+    width = p.add_mutually_exclusive_group()
+    width.add_argument(
         "--wide-endpoint",
-        action="store_true",
-        help="Evolve 16 endpoints per group. Prefetch the next group only if present",
+        dest="endpoint_rows",
+        action="store_const",
+        const=16,
+        help="Alias for --endpoint-rows 16",
+    )
+    width.add_argument(
+        "--endpoint-rows",
+        type=int,
+        choices=(8, 16, 32),
+        help="Number of cosmologies in one perturbation launch with a frozen bank (default 8)",
     )
     p.add_argument(
         "--endpoint-sky",
@@ -316,6 +330,8 @@ def main():
             "ordered-sweep",
             "ordered-combined",
             "ordered-grouped",
+            "spin-combined",
+            "spin-grouped",
         ),
         default="packed",
         help="Full FP64 moving projection for acceptance",
@@ -343,8 +359,8 @@ def main():
         p.error("Choose a live four-direction physical response with --sweep-limber")
     if args.linear_response and args.schedule != "response":
         p.error("Use the response schedule with --linear-response")
-    if args.wide_endpoint and args.pilot_bank is None:
-        p.error("A wide endpoint requires a frozen response bank")
+    if args.endpoint_rows and args.pilot_bank is None:
+        p.error("An explicit endpoint width requires a frozen response bank")
     if (args.pilot_bank is None) != (args.bank_sha256 is None):
         p.error("Provide both --pilot-bank and --bank-sha256")
     if args.pilot_bank is not None and (
@@ -353,8 +369,19 @@ def main():
         p.error("Use the response preset with a verified derivative file")
     default_chains = 8 if args.schedule == "direct" else 16
     chains = args.chains if args.chains is not None else default_chains
-    if chains != default_chains and not (chains == 32 and args.pilot_bank is not None):
-        p.error("The only alternate population is 32 chains with a verified response bank")
+    plan = None
+    if args.pilot_bank is not None:
+        try:
+            plan = EndpointPlan(chains, args.endpoint_rows or 8)
+            plan.validate(
+                rolling=bool(args.pipeline_rounds),
+                prefetch=plan.batches > 1,
+                common=args.common_grid,
+            )
+        except ValueError as exc:
+            p.error(str(exc))
+    elif chains != default_chains:
+        p.error("Changing the population requires a verified response bank")
     if args.multiple_try and args.schedule != "response":
         p.error("Use the pilot-response schedule for multiple-try foregrounds")
     if args.phase_precision and not (
@@ -362,7 +389,7 @@ def main():
         and args.common_grid
         and args.single_tables
         and args.endpoint_sky == "ordered-combined"
-        and args.wide_endpoint
+        and plan.rows == 16
     ):
         p.error("Phase trials need a pilot bank, 16-row endpoints and ordered-combined FP32 tables")
     if args.single_tables and not args.common_grid:
@@ -373,9 +400,7 @@ def main():
         p.error(
             "The alternate quadrature requires a verified pilot bank and an ordered angular method"
         )
-    if args.pipeline_rounds and (
-        args.pilot_bank is None or chains != (32 if args.wide_endpoint else 16)
-    ):
+    if args.pipeline_rounds and plan is None:
         p.error("Use two physical groups with a verified derivative bank for --pipeline-rounds")
     work.mkdir(parents=True, exist_ok=True)
     data = data_directory(work, args.data, args.archive)
@@ -413,7 +438,7 @@ def main():
         command.extend(["--pipeline-rounds", args.pipeline_rounds])
     if args.pilot_bank is not None:
         # The split engine joins two force groups for each physical endpoint.
-        groups = 2 * chains // (16 if args.wide_endpoint else 8)
+        groups = plan.groups
         command[command.index("--chains") + 1] = str(chains)
         command[command.index("--chain-groups") + 1] = str(groups)
         if groups == 2:

@@ -1,0 +1,69 @@
+"""Map an independent population into thermal pairs, ODE launches and optical pairs."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class EndpointPlan:
+    """The frozen response bypasses the old coupling of force and acceptance widths.
+
+    This module must also work in the standard-library-only installation driver.
+    The selected-save reader stores wave number first, then cosmology.
+    """
+
+    chains: int
+    rows: int
+
+    def __post_init__(self):
+        if self.chains not in (16, 32, 64) or self.rows not in (8, 16, 32):
+            raise ValueError("Use 16, 32 or 64 live chains and 8, 16 or 32 rows per launch")
+        if self.chains % self.rows or self.batches not in (1, 2, 4):
+            raise ValueError("Use one, two or four equal endpoint batches")
+
+    @property
+    def batches(self):
+        return self.chains // self.rows
+
+    @property
+    def groups(self):
+        # Preserve the original grouping in checkpoints and host counters.
+        return 2 * self.batches
+
+    @classmethod
+    def from_groups(cls, chains, groups):
+        if groups not in (2, 4, 8) or 2 * chains % groups:
+            raise ValueError("A physical endpoint joins two whole chain groups")
+        return cls(chains, 2 * chains // groups)
+
+    def validate(self, *, rolling, prefetch, common):
+        if prefetch != (self.batches > 1):
+            raise ValueError("Prefetch exactly when multiple endpoint batches are present")
+        if rolling and self.batches != 2:
+            raise ValueError("Rolling execution requires exactly two independent endpoint batches")
+        if self.rows == 32 and common:
+            raise ValueError("32-row evolution uses the moving FP64 projection in optical pairs")
+
+    def launch(self, waves, images):
+        """Check the actual external modax ABI before recording a mode per warp."""
+        count = self.rows * waves
+        if (
+            self.rows != 32
+            or waves < 1
+            or len(images) != 3
+            or not all(
+                i["block"] == 32 and i["grid"] * 32 == count and i["trajectories"] == count
+                for i in images
+            )
+        ):
+            raise ValueError("Incompatible FP64 interval grid for one warp per mode")
+        return dict(
+            chains=self.chains,
+            batches=self.batches,
+            modes=waves,
+            trajectories=count,
+            rows=self.rows,
+            rows_per_background=2,
+            rows_per_sky=2,
+            groups_per_launch=2,
+            modes_per_warp=1,
+        )

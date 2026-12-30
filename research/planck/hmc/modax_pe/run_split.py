@@ -219,7 +219,12 @@ def _run(args, ahead, finish=None):
     _, fixture, _ = positions(args.positions, len(names), 4)
     independent = encode(fixture.reshape(-1, len(names))[info["excluded"] :])
     mean = independent.mean(axis=0)
-    pilot_rows = independent[: 6 * args.chains].reshape(6, args.chains, -1) if ahead else None
+    # Only the live-gradient scheduler consumes six batches of held-out
+    # rows. A frozen response uses its own two scan orders and needs no
+    # extra cosmologies, even for a population of 64 and 320 pilot rows.
+    pilot_rows = None
+    if ahead is not None and not args.pilot_kicks:
+        pilot_rows = independent[: 6 * args.chains].reshape(6, args.chains, -1)
     shift = jnp.asarray(encode(start))
     rows = decode(shift)[0]
     np.testing.assert_allclose(start, rows, rtol=1e-12, atol=1e-12)
@@ -446,7 +451,7 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("data", type=Path)
     p.add_argument("positions", type=Path)
-    p.add_argument("--chains", type=int, choices=(2, 4, 8, 16, 32), default=8)
+    p.add_argument("--chains", type=int, choices=(2, 4, 8, 16, 32, 64), default=8)
     p.add_argument(
         "--chain-groups",
         type=int,
@@ -724,13 +729,11 @@ if __name__ == "__main__":
         p.error(
             "The alternate quadrature requires a verified pilot bank and an ordered angular method"
         )
-    if args.pipeline_rounds and not (
-        args.pilot_bank is not None and args.chain_groups == 4 and args.prefetch
-    ):
-        p.error("Cross-round prefetch requires two endpoint groups and a frozen pilot")
-    if args.chains == 32 and args.pilot_bank is None:
-        p.error("Use the 32-chain pipeline with a verified derivative bank")
-    if args.linear_response and not (args.pilot_kicks and args.chains in (16, 32)):
+    if args.pipeline_rounds and args.pilot_bank is None:
+        p.error("Cross-round prefetch requires a frozen pilot")
+    if args.chains >= 32 and args.pilot_bank is None:
+        p.error("Use the wider population with a verified derivative bank")
+    if args.linear_response and not (args.pilot_kicks and args.chains in (16, 32, 64)):
         p.error("Use a 16-point physical response pilot for --linear-response")
     if (args.pilot_bank is None) != (args.bank_sha256 is None):
         p.error("Provide both --pilot-bank and --bank-sha256")
@@ -738,11 +741,11 @@ if __name__ == "__main__":
         args.pilot_kicks
         and args.modax_endpoint
         and args.saha_panels
-        and args.chains in (16, 32)
+        and args.chains in (16, 32, 64)
         and args.join_values
         and args.projection == "shared"
     ):
-        p.error("Use a stored bank with 16 or 32 pilot-kick chains and the modax endpoint")
+        p.error("Use a stored bank with 16, 32 or 64 pilot-kick chains and the modax endpoint")
     if args.pilot_kicks and (
         not args.separate_foreground
         or args.steps != 1
@@ -775,27 +778,30 @@ if __name__ == "__main__":
     # A bank removes the force solve. Keep the independent endpoint
     # groups even so two virtual force groups share one physical solve.
     if args.pilot_bank is not None:
-        widths = (8, 16)
-        layout = (
-            args.chain_groups in (2, 4, 8)
-            and args.chains * 2 // args.chain_groups in widths
-            and args.prefetch == (args.chain_groups > 2)
-        )
+        from .endpoint_plan import EndpointPlan
+
+        try:
+            plan = EndpointPlan.from_groups(args.chains, args.chain_groups)
+            plan.validate(
+                rolling=bool(args.pipeline_rounds), prefetch=args.prefetch, common=args.common_grid
+            )
+        except ValueError as exc:
+            p.error(str(exc))
+        layout = True
     else:
         layout = args.chains == 16 and args.chain_groups == 4
     if args.join_values and (
         not layout or not (args.interleave or args.pilot_kicks) or args.groups
     ):
-        p.error(
-            "Join four groups of 16 live chains, or use 8 or 16 endpoints per bank group "
-            "with look-ahead exactly when multiple endpoint groups are present"
-        )
+        p.error("Join four groups of 16 live chains, or select a supported frozen-bank layout")
     if args.interleave and not args.prefetch:
         p.error("Interleaving needs the ordered chain-group producer (--prefetch)")
     if args.prefetch and args.chain_groups == 1:
         p.error("Prefetch needs at least two independent chain groups")
-    if args.chains % args.chain_groups or args.chains // args.chain_groups not in (2, 4, 8):
-        p.error("Use two, four or eight chains per group")
+    if args.pilot_bank is None and (
+        args.chains % args.chain_groups or args.chains // args.chain_groups not in (2, 4, 8)
+    ):
+        p.error("Use two, four or eight live force rows per group")
     if (args.chains // args.chain_groups) % args.width or (args.groups and args.wave_tiles != 1):
         p.error("Projection width must divide the batch. Grouping requires untiled evolution.")
     if (

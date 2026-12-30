@@ -209,3 +209,9 @@ Measure actual allocator peaks and sampled device usage for each build.
 The memory and timing measurements in the reports refer to the linked
 revisions. New builds can allocate differently even when the input arrays
 and posterior decisions agree.
+
+The [32-row ODE layout](WARP.md) accepts 64 live chains with
+`--endpoint-rows 32`, a verified response bank and a moving FP64 sky.
+The host and optical functions still operate on pairs. The optional
+`spin-combined` and `spin-grouped` layouts combine the support check
+with full angular lensing. The default launch and sky are unchanged.
