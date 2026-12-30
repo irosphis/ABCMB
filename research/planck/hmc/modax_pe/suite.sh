@@ -54,6 +54,17 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
+    common)
+        positions=$(realpath "${4:?Supply the retained physical positions}")
+        shift 4
+        python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves
+        export PYTHONPATH="$root/scratch/value-src:$PYTHONPATH"
+        export NUMBA_CACHE_DIR="$root/cache-value64"
+        export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
+        run common 5400 python -m modax_pe.common_endpoints "$positions" "$PLANCK_DATA" \
+            out/common "$@"
+        exit "$(cat common.exit)"
+        ;;
     endpoints)
         positions=$(realpath "${4:?Supply the retained physical positions}")
         # The child compiler builds the nominal FP64 acceptance kernel.
@@ -86,7 +97,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, endpoints, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, endpoints, common, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2

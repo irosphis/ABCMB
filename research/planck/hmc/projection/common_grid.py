@@ -1,0 +1,111 @@
+"""Reuse FP64 radial functions across a wide batch, then lens in narrow groups.
+
+This is a different discretization of the line of sight. A moving integral
+remains at long wavelengths. Neither the perturbation history nor the
+lensing potential uses the fixed reference distances.
+"""
+
+from dataclasses import asdict
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from . import channels, lens_map, long_waves, moving_angles, shared_sky, wave_sum
+
+
+def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params):
+    """Accumulate the physical wave integral in two overlapping coordinate systems."""
+    if (
+        fields.dtype != jnp.float64
+        or native.dtype != fields.dtype
+        or not settings.reduce_waves
+        or settings.wave_precision != "float64"
+    ):
+        raise ValueError("Require FP64 physical sources and a bounded wave reduction")
+    if (
+        native.ndim != 5
+        or native.shape[:3] != (1, len(scales), 2)
+        or native.shape[-2] > len(ss.lensing_ells_indices)
+    ):
+        raise ValueError("Require one native pair of T and E per cosmology")
+    count = native.shape[-1]
+    w = wave_sum.weights(ss, scales, None, params, None, count)
+    high = shared_sky.apply(ss, cache, blocks, settings, fields[None], scales, None, quadrature=w)
+    low = wave_sum.weights(ss, scales, None, params, None, count, tail=True)
+    return wave_sum.add_native(high, native, low)[0]
+
+
+def chunks(fn, width, inputs):
+    """Bound angular storage independently from the number of radial right hand sides."""
+    if not isinstance(width, int) or width < 1:
+        raise ValueError("Use a positive lensing width")
+    n = len(inputs[0])
+    if n < width or n % width:
+        raise ValueError("Lensing width must divide the physical batch")
+    if n == width:
+        return fn(inputs)
+
+    def take(x):
+        if len(x) != n:
+            raise ValueError("Mixed batch sizes in the physical history")
+        return x.reshape(n // width, width, *x.shape[1:])
+
+    y = jax.lax.map(fn, jax.tree.map(take, inputs))
+    return y.reshape(n, *y.shape[2:])
+
+
+def projector(ss, blocks, settings, low, angular, *, lens_width=2):
+    """Use a single transfer contraction across the batch and an independent angular map."""
+
+    def project(cache, z, dz, dp, pt, dpt, context, small):
+        if dz is not None or dp is not None or dpt is not None:
+            raise ValueError("This endpoint only consumes FP64 primal histories")
+
+        def source(t, b, p):
+            coarse, chi, _ = channels.coarse(ss, t, b, p)
+            return shared_sky.shift_time(coarse, chi, cache.chi, cache.measure, settings)
+
+        fields, scales = jax.vmap(source)(pt, *z)
+        native = low(small, z, None, pt, None)
+        nodes = reduce_nodes(ss, cache, blocks, settings, fields, scales, native, z[1])
+
+        def lens(q):
+            return angular(context, q, None)[0]
+
+        return chunks(lens, lens_width, (nodes, pt, *z)), None
+
+    return project
+
+
+def build(
+    ss,
+    geometry,
+    chi,
+    measure,
+    *,
+    method="combined",
+    lens_width=2,
+    order=6,
+    radials=3,
+    long_count=128,
+):
+    """Freeze the quadrature once, using an explicit fiducial physical background."""
+    if chi.shape != measure.shape or chi.ndim != 1 or not np.all(np.diff(np.asarray(chi)) < 0):
+        raise ValueError("Require decreasing reference distances and their quadrature weights")
+    settings = shared_sky.Schedule(radials=radials, bounded=True, reduce_waves=True, order=order)
+    blocks, cache = shared_sky.build(ss, chi, measure, settings, dtype=jnp.float64)
+    auxiliary, low = long_waves.make(ss, cache.chi, settings, width=long_count)
+    angular = moving_angles.build(ss, method, False, nodes=True)
+    context = (geometry, lens_map.build(ss, compact=method in ("combined", "sweep")))
+    call = projector(ss, blocks, settings, low, angular, lens_width=lens_width)
+    info = dict(
+        schedule=asdict(settings),
+        method=method,
+        lens_width=lens_width,
+        long_count=long_count,
+        tiles=blocks,
+        table_bytes=sum(a.nbytes for a in cache.tables),
+        storage=str(cache.tables[0].dtype),
+        coordinate_system="rescaled and moving",
+    )
+    return call, (cache, context, auxiliary), info

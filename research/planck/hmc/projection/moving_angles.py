@@ -8,7 +8,13 @@ from . import angular, angular_blocks, angular_columns, angular_ffi, lens_map, l
 
 
 def build(
-    ss, method, dual, *, launcher=angular_ffi.launcher, sweep_launcher=limber_sweep.make_call
+    ss,
+    method,
+    dual,
+    *,
+    launcher=angular_ffi.launcher,
+    sweep_launcher=limber_sweep.make_call,
+    nodes=False,
 ):
     """Keep physical tangents grouped across the interpolation/lensing boundary."""
     if method not in ("factored", "separate", "fused", "sweep", "combined"):
@@ -29,7 +35,11 @@ def build(
         lens = lens_map.LinearLens(ss, maps)
 
         def powers(transfer, history, bg, params):
-            raw = radial.node_spectra(ss, transfer, params)
+            # A tiled projection can integrate the primordial power before
+            # leaving each tile. In that case the first argument is TT, TE, EE.
+            raw = transfer if nodes else radial.node_spectra(ss, transfer, params)
+            if raw.shape != (3, maps.multipoles.shape[1]):
+                raise ValueError("Expected all three unlensed node spectra")
             smooth = jnp.matmul(raw, maps.multipoles.T, precision="highest")
             if sweep is not None:
                 return smooth

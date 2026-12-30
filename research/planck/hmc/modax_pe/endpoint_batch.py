@@ -117,7 +117,8 @@ def checked_result(result, recorded):
     return delta.tolist()
 
 
-def run(args, finish):
+def prepare_batch(args, *, refinement=True):
+    """Set up the same physical and thermal inputs for both numerical studies."""
     import modax
     from boltzmann import stages
     from endpoint import Endpoint
@@ -128,13 +129,15 @@ def run(args, finish):
     from .step_limit import describe
 
     modax.set_precision("double")
-    log = begin(args.out, "physical-batch", ["modax-solvers", "clipy-like"])
+    name = "physical-batch" if refinement else "common-grid"
+    log = begin(args.out, name, ["modax-solvers", "clipy-like"])
     x, recorded, ids, source = read(args.inputs)
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     names, _, _, score, _ = build_target(args.data, spec)
     kernel = describe()
-    if kernel["max_step"] != 0.0075 or kernel.get("saves") != "selection":
-        raise ValueError("Use the selected-output FP64 refinement overlay")
+    required_step = 0.0075 if refinement else 0.03
+    if kernel["max_step"] != required_step or kernel.get("saves") != "selection":
+        raise ValueError(f"Use selected FP64 outputs with a {required_step} ceiling")
     basic = Options(compact=True, early_system=True, drop_frozen=True, scan_phases=True)
     fine = replace(basic, tighten=0.04, max_steps=8192)
     log.update(
@@ -146,16 +149,17 @@ def run(args, finish):
         lens_reconstruction=False,
         batch=16,
         atomic_rates=True,
-        options=dict(nominal=asdict(basic), refined=asdict(fine)),
+        options=dict(nominal=asdict(basic)),
         refinement=kernel,
         completed=0,
     )
+    if refinement:
+        log["options"]["refined"] = asdict(fine)
     snapshot(args.out, log)
     model = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
     solver, log["model_s"] = measured(
         lambda y: Endpoint(y, 512, model, atomic_rates=True), jnp.asarray(x[0, :2, :6])
     )
-    device = solver.gpu
     pe = solver.model.PE
     k = np.asarray(pe.k_axis_perturbations)
     log["wave_sha256"] = digest(k)
@@ -166,9 +170,21 @@ def run(args, finish):
         native, x[0, :, :6], dual=False, split=True, workers=2
     )
     prep = pipeline.prepare_pairs(unpack, encode)
+    log["prepare_s"] = time.perf_counter() - before
+    return (log, x, recorded, solver, k, basic, decode, cpu, prep, score)
+
+
+def run(args, finish):
+    log, x, recorded, solver, k, basic, decode, cpu, prep, score = prepare_batch(args)
+    device = solver.gpu
+    fine = replace(basic, tighten=0.04, max_steps=8192)
+    before = time.perf_counter()
     project, geometry, optical = endpoint_sky(solver, decode, "packed")
     geometry = jax.block_until_ready(geometry)
-    log.update(projection=optical.options(), thermal_setup_s=time.perf_counter() - before)
+    log.update(
+        projection=optical.options(),
+        thermal_setup_s=log["prepare_s"] + time.perf_counter() - before,
+    )
     launch, log["double_build"] = finish(16 * len(k), comparison=True)
     wide, narrow = physical_kernel(k, 16, basic, launch)
     refined, _ = physical_kernel(k, 16, fine, None)
