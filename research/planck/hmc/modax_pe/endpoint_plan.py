@@ -78,6 +78,11 @@ class EndpointPlan:
 
 def spline_option(parser):
     parser.add_argument(
+        "--panel-opacity",
+        action="store_true",
+        help="Use Saha panels and four-node opacity cells with the original expansion clock",
+    )
+    parser.add_argument(
         "--primary-spline",
         choices=("quintic", "weighted"),
         help="Change only the sparse unlensed power interpolation to quintic Cl or quintic Dl",
@@ -93,6 +98,8 @@ def projection_pair(variant, common):
 
 
 def check_spline(parser, args):
+    if getattr(args, "panel_opacity", False) and not getattr(args, "common_grid", False):
+        parser.error("The experimental opacity producer is part of the shared-grid endpoint")
     try:
         projection_pair(args.endpoint_sky, getattr(args, "common_grid", False))
     except ValueError as err:

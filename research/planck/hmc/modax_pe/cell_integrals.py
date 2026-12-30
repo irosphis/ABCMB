@@ -1,8 +1,9 @@
 """Compute independent conformal-time and opacity increments on ABCMB's own grids.
 
 Neither RHS depends on the corresponding integral. The electron history is
-still obtained by solving the original HyRex equations. Use this discretization
-only for a proposal force until it has its own likelihood validation.
+still obtained by solving the original HyRex equations. The full cell clock is
+for proposals. The optional thermal_values endpoint retains the original
+expansion clock and specializes only the opacity accumulation.
 """
 
 from typing import NamedTuple

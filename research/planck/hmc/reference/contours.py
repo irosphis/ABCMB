@@ -44,6 +44,11 @@ CAPTION.update({
     for suffix, label in (("-quintic", ", quintic Cl"), ("-weighted", ", quintic Dl"))
 })
 
+CAPTION.update({
+    key + "-opacity": title + ", opacity cells"
+    for key, title in CAPTION.items() if key.startswith("ABCMB-split-common-grid")
+})
+
 
 def load(prefix):
     record = json.loads(prefix.with_suffix(".json").read_text())

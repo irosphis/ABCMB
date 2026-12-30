@@ -73,6 +73,20 @@ def validate_split(s):
         raise ValueError("Unexpected split endpoint")
 
 
+def thermal_contract(report):
+    """Reject a partial or unrecognized CPU target change before drawing a contour."""
+    thermal = report.get("endpoint_thermal")
+    grid = report.get("common_grid") or {}
+    if grid.get("endpoint_thermal") != thermal:
+        raise ValueError("Conflicting thermal histories for radial grid and physical target")
+    if thermal is not None:
+        from .thermal_values import OPACITY
+
+        if thermal != OPACITY or not report.get("external_ode") or not report.get("pilot_bank"):
+            raise ValueError("Unsupported thermal history at the physical endpoint")
+    return thermal
+
+
 def sky_source(split, grid, phase=None, spline=None):
     """Use a distinct, renderable source name for each numerical target."""
     source = "ABCMB-split" if split else "ABCMB-modax-direct"
@@ -90,6 +104,8 @@ def sky_source(split, grid, phase=None, spline=None):
         if spline not in ("quintic", "weighted"):
             raise ValueError("Unsupported primary spline target")
         source += "-" + spline
+    if grid and grid.get("endpoint_thermal"):
+        source += "-opacity"
     if source not in CAPTION:
         raise ValueError(f"No corner-plot caption for {source}")
     return source
@@ -193,6 +209,7 @@ def analyze(base, out, controls):
         validate_split(s)
     from .primary_spline import check as validate_spline
 
+    thermal = thermal_contract(s)
     spline = validate_spline(folder, s)
     source = sky_source(split, s.get("common_grid"), s.get("phase_precision"), spline)
     coverage = None
@@ -203,6 +220,7 @@ def analyze(base, out, controls):
     info = dict(
         source=source,
         primary_spline=s.get("primary_spline"),
+        endpoint_thermal=thermal,
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
         column_pullback=s.get("column_pullback", False),
@@ -276,6 +294,7 @@ def analyze(base, out, controls):
         endpoint_sky=s.get("endpoint_sky", "native"),
         common_grid=s.get("common_grid"),
         primary_spline=s.get("primary_spline"),
+        endpoint_thermal=thermal,
         radial_coverage=coverage,
         endpoint_projection=s["projection"],
         host_workers=s.get("host_workers", 1),

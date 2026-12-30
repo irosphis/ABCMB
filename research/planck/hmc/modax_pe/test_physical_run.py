@@ -152,6 +152,12 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
             assert paired[paired.index("--phase-precision") + 1] == trial
             assert paired[paired.index("--primary-spline") + 1] == "quintic"
             assert paired[paired.index("--endpoint-sky") + 1] == endpoint
+            if endpoint == "ordered-offset-batch":
+                command.append("--panel-opacity")
+                runner.main()
+                probe = json.loads((work / "invocation.json").read_text())["sampler"]
+                assert "--panel-opacity" in probe
+                command.pop()
             del command[-2:]
         command[command.index("--endpoint-sky") + 1] = "ordered-combined"
         assert not set(("--source-window", "--stage-storage", "--directed")).intersection(recipe)

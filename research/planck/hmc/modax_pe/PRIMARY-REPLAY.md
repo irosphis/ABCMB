@@ -255,3 +255,15 @@ python -m modax_pe.primary_record comparison.json cobaya.json \
     out/regimes/summary.json commit.txt accuracy-t4.json
 python -m modax_pe.primary_figure accuracy-t4.json ABCMB-conditional
 ~~~
+
+The owner's archive contains the eight spectrum sets, timings,
+independent scoring records and the frozen physical input rows.
+
+[Part 1 of 8](https://drive.google.com/file/d/1CYxlwODeY6lJjDZ0Csctz0G4xQ1GE8MO/view) ·
+[Part 2 of 8](https://drive.google.com/file/d/14VuNYT3j8DYCXhPVlDwhob4jpbLBuYx9/view) ·
+[Part 3 of 8](https://drive.google.com/file/d/1BZD7-HWQ2McFvD7ER7gekgeC99exJ57D/view) ·
+[Part 4 of 8](https://drive.google.com/file/d/1FQzrDxtZHsh9ayrq46jAJw3PGH2zpN6S/view) ·
+[Part 5 of 8](https://drive.google.com/file/d/13odoZ670H3HLB6PzzXQAcGoCXP4NW6Bg/view) ·
+[Part 6 of 8](https://drive.google.com/file/d/11U0Ff1fo7LchPBepSkMCb0uz9e90bUJ0/view) ·
+[Part 7 of 8](https://drive.google.com/file/d/1XQuyt0Sqis5xHjfhhsjXFTBZ-pKAkgTJ/view) ·
+[Part 8 of 8](https://drive.google.com/file/d/1pFhMy5m59zmEAO2QR226iKQKPALJZA_E/view)

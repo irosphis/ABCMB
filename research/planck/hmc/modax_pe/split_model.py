@@ -117,7 +117,7 @@ def build(
     offline = getattr(args, "pilot_bank", None) is not None
     if offline and not (args.saha_panels and args.pilot_kicks and args.modax_endpoint):
         raise ValueError(
-            "A stored response requires the native thermal path for physical acceptance"
+            "A stored response requires the separate thermal path for physical acceptance"
         )
     native = None
     if not offline:
@@ -137,7 +137,14 @@ def build(
             raise ValueError(
                 "The external reader requires a stored pilot and a compatible modax endpoint"
             )
-        endpoint_background = solver.host_values
+        if getattr(args, "panel_opacity", False):
+            from .thermal_values import producer, OPACITY
+
+            with jax.default_device(jax.devices("cpu")[0]):
+                endpoint_background = producer(solver.model, "opacity")
+            log["endpoint_thermal"] = dict(OPACITY)
+        else:
+            endpoint_background = solver.host_values
     else:
         endpoint_background = (
             stages(solver.model, map_recombination=True)[1][0] if args.saha_panels else native
@@ -264,6 +271,8 @@ def build(
             shared,
             single_tables=args.single_tables,
         )
+        if log.get("endpoint_thermal"):
+            log["common_grid"]["endpoint_thermal"] = log["endpoint_thermal"]
         log["common_grid"]["primary_spline"] = getattr(args, "primary_spline", None) or "cubic"
     if compare_values is not None:
         compare_values(

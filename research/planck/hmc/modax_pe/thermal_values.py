@@ -1,0 +1,44 @@
+"""Value-only CPU producers with the same fixed helium model and physical reionization input."""
+
+import equinox as eqx
+from abcmb.model_helpers import _recomb_mapped
+from abcmb.utils.batching import stack_batch
+from boltzmann import physical, stages
+
+from .cell_integrals import stages as cell_stages
+from .saha import activate
+
+
+OPACITY = dict(expansion="native", saha="panels", opacity="gauss", order=4, rsa="first-hit")
+
+
+def producer(model, name):
+    """Keep the scalar HyRex evolution. Separate the rate, opacity and background changes."""
+    if model.PE.jac_structure is not None or model.specs["bbn_type"].lower() != "":
+        raise ValueError("Require a fixed-helium external perturbation model")
+    if name not in ("native", "panels", "opacity", "cells"):
+        raise ValueError("Unknown thermal method")
+    if name != "native":
+        model = activate(model)
+    if name in ("native", "panels"):
+        return stages(model, map_recombination=True, external_ode=True)[1][0]
+
+    first, last = cell_stages(model, OPACITY["order"])
+    if name == "opacity":
+        # RSA reads the expansion clock and local Thomson time. Leave both
+        # upstream of the new opacity accumulation with their original grid.
+        first = model._get_BG_pre_recomb_vmapped
+
+    @eqx.filter_jit
+    def values(rows, diff):
+        if diff or rows.ndim != 2 or rows.shape[-1] != 6:
+            raise ValueError("Expected value-only physical inputs")
+        params = stack_batch(
+            [model.add_derived_parameters(physical(row)) for row in rows], shard=False
+        )[0]
+        pre = first(params)
+        rec = _recomb_mapped(model.RecModel, pre.recomb_inputs, params)
+        bg = last(params, pre, rec)
+        return (bg, params), None, None
+
+    return values

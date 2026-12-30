@@ -1,6 +1,7 @@
 # ABCMB perturbations with modax and Enzyme
 
 [Run full Planck HMC](RUN.md) · [One warp per mode](WARP.md) · [32-chain moving run](ROUND-PIPELINE.md) ·
+[Thermal scheduling at acceptance](THERMAL-VALUES.md) ·
 [32-chain quintic vs cubic](PRIMARY-CHAINS.md) · [Batch angular transforms](PRIMARY-REPLAY.md) ·
 [Sparse primary power and gradients](../projection/MULTIPOLES.md) ·
 [Precision, memory and posterior shifts](PRECISION-CHAINS.md) ·

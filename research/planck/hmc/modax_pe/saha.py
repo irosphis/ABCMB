@@ -92,7 +92,7 @@ class RecombinationPanels(Recombination):
 
 
 def activate(model):
-    """Construct an independent force model without modifying the acceptance instance."""
+    """Construct an independent model without modifying the original rate instance."""
     if type(model.RecModel) is not Recombination:
         raise ValueError("Require the pinned ABCMB rate model")
     return eqx.tree_at(lambda m: m.RecModel, model, RecombinationPanels(model.RecModel))

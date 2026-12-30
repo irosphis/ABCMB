@@ -425,6 +425,8 @@ def main():
         command.append("--multiple-try")
     if args.common_grid:
         command.append("--common-grid")
+        if args.panel_opacity:
+            command.append("--panel-opacity")
         if args.single_tables:
             command.append("--single-tables")
     if args.phase_precision:
