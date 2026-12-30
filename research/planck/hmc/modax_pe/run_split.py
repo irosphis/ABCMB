@@ -611,7 +611,12 @@ if __name__ == "__main__":
     p.add_argument(
         "--common-grid",
         action="store_true",
-        help="Experimental FP64 high-wave quadrature with native long waves and per-row moving fallback",
+        help="Rescaled high-wave quadrature, native long waves and per-row moving fallback",
+    )
+    p.add_argument(
+        "--single-tables",
+        action="store_true",
+        help="Use FP32 radial tables and products at common-grid endpoints only",
     )
     p.add_argument(
         "--pipeline-rounds",
@@ -665,6 +670,8 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.single_tables and not args.common_grid:
+        p.error("--single-tables requires --common-grid")
     if args.common_grid and (
         args.pilot_bank is None or not args.endpoint_sky.startswith("ordered-")
     ):

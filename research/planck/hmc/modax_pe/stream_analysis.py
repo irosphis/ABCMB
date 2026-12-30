@@ -116,6 +116,8 @@ def analyze(base, out, controls):
         from .common_value import audit as grid_audit
 
         source += "-common-grid"
+        if s["common_grid"]["storage"] == "float32":
+            source += "-table32"
         coverage = grid_audit(raw["radial_scale"], s["common_grid"], s["completed"], s["chains"])
     info = dict(
         source=source,

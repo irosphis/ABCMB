@@ -1,4 +1,4 @@
-# An alternate FP64 radial quadrature for response HMC
+# An alternate radial quadrature for response HMC
 
 [Common grid derivation](../projection/COMMON-GRID.md) · [Dispatch](common_value.py) ·
 [Input checks](test_common_value.py) · [Rolling scan](ROUND-PIPELINE.md)
@@ -44,8 +44,8 @@ Use the [32-chain layout](POPULATION.md) and a verified bank. Choose an
 `ordered-` angular implementation so the common and moving terms have
 the same potential and angular calculation. Run in a new directory.
 Set the XLA budget according to the board. The table and both projection
-implementations must fit together. The FP32 storage study is excluded
-from this HMC path.
+implementations must fit together. The default radial table and its
+products use FP64.
 
 ~~~bash
 export XLA_CLIENT_MEM_FRACTION=0.90
@@ -61,3 +61,29 @@ random numbers make these runs dependent. Estimate the discretization
 shift using the saved paired 768-state likelihood differences from
 `modax_pe.common_report`. An independent CLASS chain provides a
 separate reference for the cosmological model.
+
+## Optional reduction of radial storage
+
+Add **--single-tables** to the common-grid command to run a separate
+mixed-precision target. This requires the common grid and a verified
+response bank. The default and the moving endpoint are unchanged.
+
+The program computes the master tables in FP64, narrows each wave tile
+once using the same conversion as the [768-position replay](../projection/COMMON-GRID.md),
+and retains the compact tables for the entire trajectory. The projection
+casts the two radial contraction inputs to the stored dtype and requests
+the highest matmul precision. It promotes the results before the physical
+wave integration. The interpolation maps, native long-wave correction,
+Wigner geometry, lensing, ODE integration, priors and likelihood remain
+in FP64 on the acceptance path. An out-of-support proposal uses the
+ordinary moving FP64 projection for its row in either format.
+
+The conversion alone halves the resident radial table bytes. Both
+formats coexist during conversion so peak memory also depends on
+allocator reuse, compilation and other workspaces. The run records
+both byte counts, reference hash, actual dtype and every proposal's
+distance ratio. Analysis adds the suffix **-table32** and rejects an
+inconsistent byte count. The command and restart signature distinguish
+the two precisions. Do not treat changes in the discretized score as a
+change in the HMC proposal alone. Use a separate output directory and
+the same seed, metric, grouping and response choices in all three runs.

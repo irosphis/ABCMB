@@ -224,6 +224,7 @@ def build(
             full,
             target_arrays,
             angle_method(args.endpoint_sky),
+            single_tables=args.single_tables,
         )
     if compare_values is not None:
         compare_values(

@@ -75,3 +75,74 @@ adaptive counters and launch order. It gives the error in TT, EE, BB and
 TE, changes in SimAll, paired posterior shifts and the residual against
 the higher-resolution CLASS calculation. The TE relative scale is
 $\sqrt{C_\ell^{TT}C_\ell^{EE}}$, including near a TE zero.
+
+## T4 result on 768 matched Planck positions
+
+[Comparison and errors](common-t4.json) · [Measured revision](https://github.com/irosphis/ABCMB/tree/0797653a4ff5787051ca651124c3c3d11b2f3e8a) ·
+[HMC support and fallback rule](../modax_pe/COMMON-VALUE.md)
+
+Each batch contains sixteen cosmologies. The ODE and the physical
+backgrounds are identical for all three projections. We ran the
+[combined angular map](PANELS.md) in pairs. The figures are seconds
+per sixteen positions, averaged over the last 42 groups. They include
+the linear lensed spectra, Plik TTTEEE, Commander TT, the original
+SimAll table and priors. They exclude the CPU producer, sampling and
+archive writes. The median CPU production time over the same groups
+was 0.788 s, overlapped with the previous device batch.
+
+| Integration and radial arithmetic | Sky and score | With evolution | Paired sky speed range |
+| --- | ---: | ---: | ---: |
+| Moving FP64 | 1.91031 | 2.89155 | 1 |
+| Shared FP64 | 1.04411 | 2.02536 | 1.80–1.87 |
+| Shared FP32 tables and products | 0.58074 | 1.56199 | 3.25–3.35 |
+
+The two changes have different effects. A common grid reduces repeated
+radial work across the sixteen independent models. Narrowing only its
+tables and products saves another 0.463 s. Evolution still costs 0.981 s,
+or 63% of the last row. Across all 48 groups the three projections shared 79,862,595
+ODE attempts, including 2,799,446 rejected attempts. The speed ratio for
+evolution plus sky is 1.43 for FP64 and 1.85 with FP32 tables.
+
+The master table occupies 3,117,975,552 bytes. Its FP32 copy occupies
+1,558,987,776 bytes. The three-arm process retained both copies. It
+peaked at 14,189 MiB of sampled board memory. Building the common grid
+took 50.25 s, plus 8.90 s for the fiducial input and 0.48 s for casting.
+The initial evolution call cost 262.25 s. The first moving, common,
+and reduced-table projections took 30.06, 36.47 and 25.03 s respectively.
+The entire measurement process took 838.17 s.
+
+### Separating quadrature and arithmetic errors
+
+In the table below a shift is a reweighted change of posterior mean
+in units of one posterior standard deviation, using the same frozen
+states. Uncertainties describe these paired changes. The last column
+picks the largest absolute change among the six cosmological means,
+with its sign retained. This test covers the sampled region.
+
+| Change | Centered log likelihood RMS | Max absolute | SimAll score changes | Largest shift |
+| --- | ---: | ---: | ---: | --- |
+| Moving to common FP64 | 0.004038 | 0.03667 | 3 | $\omega_c$ −0.001472 ± 0.000296 |
+| Common FP64 to FP32 products | 0.0000572 | 0.000168 | 0 | $\omega_b$ +0.0000179 ± 0.0000020 |
+| Moving to common FP32 | 0.004040 | 0.03670 | 3 | $\omega_c$ −0.001477 ± 0.000296 |
+| Moving to tight CLASS | 0.16376 | 0.68292 | 675 | $h$ −0.06581 ± 0.00591 |
+
+The grid choice dominates the arithmetic change. The two common
+evaluators returned the same SimAll values on all 768 positions.
+Both differ from the moving evaluator on three positions. These jumps
+come from the input spectra crossing cells in the original table.
+The largest absolute changes in $D_\ell$ from moving FP64 to common
+FP32 were 0.290, 0.00108, 0.00000242 and 0.00988 square microkelvin for
+TT, EE, BB and TE. The maximum TE change relative to the geometric
+mean of TT and EE was $1.13\times10^{-4}$. A CPU Cobaya/clipy process
+rescored all 2,304 skies with a maximum component error of
+$5.01\times10^{-12}$.
+
+These results justify running the alternatives as explicitly labeled
+discretizations. A Metropolis step that uses the common score targets
+that discretization. Its draws must stay separate from the moving
+control. The larger resolved discrepancy against tight CLASS remains.
+
+Saved input positions, spectra, checks and commands are in two archive parts.
+
+[Part 1 of 2](https://drive.google.com/file/d/17WDfHv1sxoDvwZg8iarmr3-eNsRajX6H/view) ·
+[Part 2 of 2](https://drive.google.com/file/d/1WuAu6izQsg3yQDmPsICR6G53dubaDWBP/view)

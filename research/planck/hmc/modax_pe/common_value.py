@@ -1,4 +1,4 @@
-"""Opt-in FP64 endpoint using a fixed radial integration grid within its finite support."""
+"""Opt-in endpoint using a fixed radial integration grid within its finite support."""
 
 import time
 import jax
@@ -28,7 +28,29 @@ def choose(ratio, margin, cached, original):
     return jnp.where(valid[:, None, None], sky, jnp.nan)
 
 
-def build(solver, decode, host, prep, rows, moving, arrays, method):
+def table_storage(cache, info, single_tables):
+    """Use the measured storage conversion without narrowing the interpolation grid."""
+    from .common_endpoints import cheaper_storage
+
+    size = sum(t.nbytes for t in cache.tables)
+    if (
+        info["storage"] != "float64"
+        or size != info["table_bytes"]
+        or not size
+        or any(t.dtype != jnp.float64 for t in cache.tables)
+    ):
+        raise ValueError("Expected the FP64 master table and its byte count")
+    if single_tables:
+        cache, _, _ = cheaper_storage((cache, None, None))
+    info.update(
+        storage=str(cache.tables[0].dtype),
+        table_bytes=sum(t.nbytes for t in cache.tables),
+        master_table_bytes=size,
+    )
+    return cache
+
+
+def build(solver, decode, host, prep, rows, moving, arrays, method, *, single_tables=False):
     from projection import common_grid
     from .common_endpoints import FIDUCIAL
 
@@ -49,6 +71,7 @@ def build(solver, decode, host, prep, rows, moving, arrays, method):
         radials=3,
         context=arrays[1],
     )
+    cache = table_storage(cache, info, single_tables)
     shared = pipeline.projection(decode, raw, rows)
     margin = info["schedule"]["margin"]
     inputs = jax.block_until_ready((arrays, cache, low))
@@ -81,11 +104,17 @@ def audit(ratio, info, rounds, chains):
     """Cover accepted and rejected trial locations in the numerical-domain audit."""
     if ratio.shape != (rounds, 1, chains) or np.any(~np.isfinite(ratio)) or np.any(ratio <= 0):
         raise ValueError("Missing or invalid trial distance ratios")
-    if info["storage"] != "float64" or info["schedule"]["radials"] != 3:
-        raise ValueError("Expected the three-family FP64 reference")
+    storage = info["storage"]
+    if storage not in ("float32", "float64") or info["schedule"]["radials"] != 3:
+        raise ValueError("Expected three radial families with recorded table precision")
+    if storage == "float32" and (
+        not info.get("table_bytes") or 2 * info["table_bytes"] != info.get("master_table_bytes")
+    ):
+        raise ValueError("Missing or inconsistent FP32 radial table size")
     margin = info["schedule"]["margin"]
     outside = np.abs(ratio - 1) > margin
     return dict(
+        table_dtype=storage,
         proposals=ratio.size,
         minimum=float(ratio.min()),
         maximum=float(ratio.max()),
