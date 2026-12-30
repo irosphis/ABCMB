@@ -80,3 +80,34 @@ In a production trial add `--primary-spline quintic` to the
 `--endpoint-sky ordered-combined` or `--endpoint-sky ordered-offset`.
 The angular route, precision and spline each have their own recorded
 configuration. All such trials require separate posterior summaries.
+
+## Optional DISCO value comparison
+
+Use [the additional two pins](disco-cu13.txt) in the same environment.
+Append `--save-midpoint` to the regimes command, then run the following
+command on the same allocation before the CPU report.
+
+```bash
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" disco-values out/regimes
+```
+
+The first process retains the physical reionization midpoint of each
+row after the HyRex solve. A second process loads the unmodified modax
+library, DISCO-EB and DISCO-CMB. It substitutes that midpoint only in
+the input to the [DISCO model](../forward/disco_reference.py). The
+actual Planck likelihood and prior still receive the original 27 columns.
+Rescore `out/disco/value_*.npz` in addition to the six ABCMB prefixes.
+The report checks the row order, midpoints, priors, GPU model and the
+two non-overlapping telemetry intervals. Saving midpoints makes the
+DISCO companion mandatory in the report.
+
+The timed boundary is the sum of the synchronized evolution and
+projection-with-score stages. It omits the ABCMB CPU solver and the
+cost of producing the supplied midpoint. DISCO has its own radiation
+approximation, recombination model, time, wave and projection grids.
+Its evolution includes constructing its own model and sources. ABCMB
+returns a history and builds sources during projection. The sum is
+more comparable than either stage alone. This is a matched conditional
+forward test. A speed ratio here does not estimate posterior throughput.
+The importance-weight overlap and residuals against tight CLASS describe
+the particular configurations tested and the retained region only.

@@ -125,6 +125,11 @@ def run(args, finish):
         if not np.isfinite(ratio).all() or np.max(np.abs(ratio - 1)) > info["schedule"]["margin"]:
             raise ValueError("This physical row needs the moving-grid fallback")
         record = dict(order=schedule(i), transfer_s=transfer, scale=ratio.tolist())
+        if args.save_midpoint:
+            from .disco_planck import value_point
+
+            z = np.asarray(bg[0][0].z_reion).reshape(-1)
+            record["z_reion"] = value_point(x[i], z)[:, 3].tolist()
         for regime, methods in record["order"]:
             (h, status, work), ode = measured(engines[regime], *physical)
             if h.dtype != jnp.float64 or status.devices() != {device}:

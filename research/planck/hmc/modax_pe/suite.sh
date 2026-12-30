@@ -89,6 +89,16 @@ case "${3:-full}" in
             out/endpoints "$root/scratch/value-src"
         exit "$(cat endpoints.exit)"
         ;;
+    disco-values)
+        # Use the original installed modax, in a different process on the same device.
+        payload=$(realpath "${4:?Supply the ABCMB primary replay directory}")
+        export PYTHONPATH="$hmc/forward:$PYTHONPATH"
+        export JAX_COMPILATION_CACHE_DIR="$root/jit-disco"
+        export NUMBA_CACHE_DIR="$root/cache-disco"
+        export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
+        run disco 3000 python -m modax_pe.disco_values "$payload" "$PLANCK_DATA" out/disco
+        exit "$(cat disco.exit)"
+        ;;
     disco)
         # Run in a separate process with the unmodified installed library.
         payload=$(realpath "${4:?Supply a matched DISCO input record}")
@@ -108,7 +118,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, endpoints, common, regimes, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2

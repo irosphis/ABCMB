@@ -91,6 +91,14 @@ def report(out, control, tight, bands_data=None):
             costs[name] = dict(
                 cost, policy=regime, total_s=cost["ode_s"] + cost["projection_with_score_s"]
             )
+    trace = telemetry(out / "gpu_samples.csv")
+    conditional = None
+    if "z_reion" in log["calls"]["0"]:
+        from . import disco_values
+
+        c, parts, costs["disco"], conditional = disco_values.load(out, log, flat, recorded, trace)
+        sky["disco"] = c.reshape(*x.shape[:2], 4, 2509)
+        terms["disco"] = parts.reshape(*x.shape[:2], 3) - d[..., :3]
     sky["tight"], values, worker = class_run(
         tight, "tight", TIGHT, base, ids, parent, x, ref[..., 3]
     )
@@ -118,7 +126,6 @@ def report(out, control, tight, bands_data=None):
             terms,
             {k: stats[k] for k in ("quintic_to_tight", "corrected_to_tight", "early64_to_tight")},
         )
-    trace = telemetry(out / "gpu_samples.csv")
     live = trace[(trace[:, 0] >= log["start"]) & (trace[:, 0] <= log["end"])]
     return dict(
         stream_sha256=log["stream_sha256"],
@@ -133,6 +140,7 @@ def report(out, control, tight, bands_data=None):
         table=log["common"],
         class_control=worker,
         costs=costs,
+        conditional_disco=conditional,
         comparisons=stats,
         spectra=errors,
     )

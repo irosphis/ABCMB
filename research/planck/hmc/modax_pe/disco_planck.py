@@ -51,15 +51,22 @@ def check_limber(grid):
         raise ValueError("A Limber gather would be outside the wave grid")
 
 
+def value_point(rows, z):
+    """DISCO receives the reionization midpoint from the ABCMB thermal solve."""
+    n = len(rows)
+    if rows.shape != (n, 27) or z.shape != (n,) or not np.all((z > 0) & (z < 50)):
+        raise ValueError("Missing or invalid physical reionization midpoint")
+    point = np.array(rows[:, :6], copy=True)
+    point[:, 3] = z
+    return point
+
+
 def physical(rows, z, dz):
     """Map six physical directions to DISCO inputs. The supplied midpoint is shared across codes."""
     n = len(rows)
-    if rows.shape != (n, 27) or z.shape != (n,) or dz.shape != (n, 4):
-        raise ValueError("Missing the ABCMB redshift and its four physical derivatives")
-    if not np.all((z > 0) & (z < 50)) or not np.all(np.isfinite(dz)) or np.any(dz[:, 3] <= 0):
+    point = value_point(rows, z)
+    if dz.shape != (n, 4) or not np.isfinite(dz).all() or np.any(dz[:, 3] <= 0):
         raise ValueError("Unexpected optical-depth inverse")
-    point = np.array(rows[:, :6], copy=True)
-    point[:, 3] = z
     directions = np.broadcast_to(np.eye(6)[:, None, :], (6, n, 6)).copy()
     directions[:4, :, 3] = dz.T
     return point, directions
@@ -125,12 +132,9 @@ def read(archive, i):
         return rows, point, dirs, f["recorded"]
 
 
-def run(args):
+def initialize(out, name):
     import modax
-    from disco_reference import Grid, cosmology
-    from lowe_force import LowEForce
-    from score import make_force, pullback
-    from target import build_target
+    import disco_reference  # noqa: F401  # load the CMB modules before checking gathers
 
     from .step_limit import describe
 
@@ -138,8 +142,47 @@ def run(args):
         raise ValueError("The reference requires unmodified modax")
     modax.set_precision("single")
     packages = ("disco-eb", "disco-cmb", "modax-solvers", "numba-enzyme-cuda", "clipy-like")
-    log = begin(args.out, "disco", packages)
+    log = begin(out, name, packages)
     log["gathers"] = reference_gathers()
+    log.update(kernel=describe(), precision=modax.precision)
+    return log
+
+
+def reference_grid(out, log, abc, names):
+    from disco_reference import Grid, cosmology
+
+    fid = cosmology(np.array([0.02237, 0.12, 0.674, 7.67, np.log(21.0), 0.9649]))
+    grid, setup = measured(lambda: Grid.from_fiducial(fid, extrapolate_above=1.2))
+    check_limber(grid)
+    log.update(
+        names=names,
+        batch=abc["batch"],
+        input_sha256=abc["input_sha256"],
+        rounds=abc["rounds"],
+        setup_s=setup,
+        modes=len(grid.k_values),
+        times=len(grid.a_save),
+        transfer_modes=len(grid.k_fine),
+        ell_nodes=len(grid.ells),
+        lmax=int(grid.ells[-1]),
+        ode="LCDM_MNU with RSA=1 and CMB weights",
+        components=abc["components"],
+        lens_reconstruction=False,
+        operator_MiB=sum(a.nbytes for a in jax.tree.leaves(grid)) / 2**20,
+    )
+    print("DISCO grid", log["modes"], log["times"], log["operator_MiB"], setup, flush=True)
+    snapshot(out, log)
+    save(out, "grid", k=grid.k_values, a=grid.a_save)
+
+    return grid
+
+
+def run(args):
+    from lowe_force import LowEForce
+    from score import make_force, pullback
+    from target import build_target
+
+    log = initialize(args.out, "disco")
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     names, _, scale, score, _ = build_target(args.data, spec)
     force = make_force(score)
@@ -156,33 +199,12 @@ def run(args):
     data = [read(args.abc, i) for i in range(n)]
     if digest(np.stack([x[0] for x in data])) != abc["input_sha256"]:
         raise ValueError("Changed posterior rows")
-    fid = cosmology(np.array([0.02237, 0.12, 0.674, 7.67, np.log(21.0), 0.9649]))
-    grid, setup = measured(lambda: Grid.from_fiducial(fid, extrapolate_above=1.2))
-    check_limber(grid)
     log.update(
-        kernel=describe(),
-        precision=modax.precision,
-        names=names,
         scales=np.asarray(scale).tolist(),
-        batch=8,
-        input_sha256=abc["input_sha256"],
-        rounds=abc["rounds"],
-        setup_s=setup,
-        modes=len(grid.k_values),
-        times=len(grid.a_save),
-        transfer_modes=len(grid.k_fine),
-        ell_nodes=len(grid.ells),
-        lmax=int(grid.ells[-1]),
-        ode="LCDM_MNU with RSA=1 and CMB weights",
         supplied="ABCMB midpoint and four physical columns",
         split_derivatives=args.split,
-        components=abc["components"],
-        lens_reconstruction=False,
-        operator_MiB=sum(a.nbytes for a in jax.tree.leaves(grid)) / 2**20,
     )
-    print("DISCO grid", log["modes"], log["times"], log["operator_MiB"], setup, flush=True)
-    snapshot(args.out, log)
-    save(args.out, "grid", k=grid.k_values, a=grid.a_save)
+    grid = reference_grid(args.out, log, abc, names)
 
     @jax.jit
     def sources(point, dirs):

@@ -131,7 +131,10 @@ if __name__ == "__main__":
     for label in ("inputs", "data", "out", "nominal_overlay"):
         parser.add_argument(label, type=Path)
     parser.add_argument("--primary-replay", action="store_true")
+    parser.add_argument("--save-midpoint", action="store_true")
     opts = parser.parse_args()
+    if opts.save_midpoint and not opts.primary_replay:
+        parser.error("The value-only DISCO comparison requires --primary-replay")
     if opts.primary_replay:
         from .primary_replay import run as experiment
     else:
