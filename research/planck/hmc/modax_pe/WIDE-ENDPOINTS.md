@@ -66,3 +66,61 @@ and overlaps the two. In both cases, the moving sky uses pairs.
 Changing the grouping changes the restart signature. The wider mode
 requires a fresh run. It does not alter the number of chains, the pilot
 response, the transition law or the number of physical solves.
+
+## Tesla T4 measurement
+
+[End-to-end numeric report](endpoints-t4.json) · [GPU revision](https://github.com/irosphis/ABCMB/tree/4a2300e4b1a75e62f818462dd98827e589d960a2) ·
+[Part 1 of 2](https://drive.google.com/file/d/1fpbiGTWuHuVvTsuWha4PqXEmPI4fH0EJ/view) ·
+[Part 2 of 2](https://drive.google.com/file/d/1086iWAgQxxk76BvecoDjr90PWRebxING/view)
+
+The six alternating comparisons of 16 physical positions each gave
+mean evolution times of **1.35948 s for two groups of eight** and
+**0.92715 s for one group of sixteen**. The larger launch saved
+31.8% of the elapsed ODE time. Paired speed ratios were 1.458–1.476.
+All adaptive counters and all saved histories matched exactly between
+the two launch widths.
+
+The production decision also depends on when CPU work can start. The
+median 16-row host preparation took 0.789 s over the last 42 groups.
+A new Markov state must be available to prepare its thermal inputs.
+The old response sampler exposed 0.294 s of host time per 16-chain
+transition with the second half prefetched. The 0.432 s saving
+for the ODE alone cannot establish a corresponding gain per transition.
+
+| One wide call for 16 rows | Nominal | Refined |
+| --- | ---: | ---: |
+| Mean ODE time over last 42 calls, s | 0.94151 | 3.21856 |
+| Mean lensed projection and score, s | 2.72128 | 2.71995 |
+| Trial steps over all 768 positions | 79,862,595 | 268,582,613 |
+| Rejected steps | 2,799,446 | 5,450,173 |
+
+The first nominal projection took 30.90 s. Its first evolution had
+already run during the width comparison. The first refined evolution
+including compilation took 260.44 s. End-to-end worker time was
+1,101.63 s, including both accuracies and the paired width experiment.
+The sampled peak on the board was 5,061 MiB. The separate CPU
+Cobaya/clipy process checked all 1,536 sets of spectra and parameters.
+The largest score component discrepancy was 5.92e-12 or less.
+
+### Which change moves the inferred parameters?
+
+The [retained positions](../reference/PHYSICAL-PAIRS.md) have their
+original chain weights. Each line below reweights those same rows to
+both listed models. The last column gives the shift toward the second
+model in units of the original posterior standard deviation. The
+uncertainty is the paired Monte Carlo standard error.
+
+| Change | Centered RMS of log likelihood | Max absolute difference | SimAll changes | Shift in h |
+| --- | ---: | ---: | ---: | ---: |
+| Retained to nominal wide | 0.000000602 | 0.00000905 | 0 | −0.00000002 ± 0.00000002 |
+| Nominal to refined | 0.008754 | 0.03163 | 0 | +0.000773 ± 0.000328 |
+| Refined to tight CLASS | 0.16033 | 0.68712 | 675 | −0.06658 ± 0.00578 |
+| Retained to tight CLASS | 0.16376 | 0.68292 | 675 | −0.06581 ± 0.00591 |
+
+Tightening the ABCMB perturbation integrator moved the six means by
+at most 0.00209 posterior standard deviations (baryon density). This
+change costs 3.42 times as much for the ODE and leaves a clearly
+resolved discrepancy against tight CLASS. The main residual is outside
+the improvement obtained by this step and tolerance refinement. The
+experiment holds the remaining ABCMB settings fixed and cannot
+separate their numerical errors from physical model differences.
