@@ -158,6 +158,7 @@ def analyze(base, out, controls):
         physical_gradients_per_proposal=0 if s.get("tau_kick") or fixed_response else s["steps"],
         pilot_kicks=fixed_response,
         pilot_response_sha256=s.get("pilot_response_sha256"),
+        linear_response=s.get("linear_response"),
         pilot_points=s.get("response_points"),
         partial_gradients_per_proposal=s["steps"] if s.get("tau_kick") else 0,
         kick_ode_directions=s.get("kick_ode_directions", 4),

@@ -248,21 +248,29 @@ def audit(folder, samples):
         with np.load(folder / "initial.npz", allow_pickle=False) as f:
             response = f["template"]
             if (
-                response.shape != (6, 4, 2509)
+                response.shape
+                != ((7, 6, 4, 2509) if report.get("linear_response") else (6, 4, 2509))
                 or not np.isfinite(response).all()
                 or sha256(np.ascontiguousarray(response).tobytes()).hexdigest()
                 != report["pilot_response_sha256"]
             ):
                 raise ValueError("Invalid fixed pilot spectral response")
         names_on_disk = sorted(folder.glob("columns_*.npz"))
-        columns = []
+        columns, pilot_rows = [], []
         for path in names_on_disk:
             with np.load(path, allow_pickle=False) as f:
                 columns.append(f["jac"])
+                if report.get("linear_response"):
+                    pilot_rows.append(f["rows"])
         reference = np.concatenate(columns, axis=1)
         if reference.shape[1] != report["response_points"]:
             raise ValueError("Incomplete derivative pilot")
-        np.testing.assert_allclose(reference.mean(1), response, rtol=5.0e-13, atol=1.0e-11)
+        if report.get("linear_response"):
+            from .response_basis import verify
+
+            verify(np.concatenate(pilot_rows), reference, response, report["linear_response"])
+        else:
+            np.testing.assert_allclose(reference.mean(1), response, rtol=5.0e-13, atol=1.0e-11)
 
     def blocks():
         for i in range(report["blocks"]):

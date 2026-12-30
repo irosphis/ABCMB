@@ -43,7 +43,7 @@ def summarize(reference, candidate):
     return result
 
 
-def evaluate(folder, data, *, discard):
+def evaluate(folder, data, *, discard, linear=False):
     if jax.default_backend() != "cpu" or not jax.config.x64_enabled:
         raise ValueError("Run in a separate CPU process with x64 enabled")
     log = json.loads((folder / "summary.json").read_text())
@@ -73,19 +73,37 @@ def evaluate(folder, data, *, discard):
     def physical(q):
         return decode(q + shift)
 
-    columns = []
+    columns, pilots = [], []
     for path in sorted(folder.glob("columns_*.npz")):
         with np.load(path, allow_pickle=False) as f:
             columns.append(f["jac"])
+            pilots.append(f["rows"])
     jac = np.concatenate(columns, axis=1)
     if jac.shape != (6, log["chains"], 4, 2509):
         raise ValueError("Incomplete pilot sky derivatives")
-    response = pilot_response(jnp.asarray(jac))
-    if pilot:
-        with np.load(folder / "initial.npz", allow_pickle=False) as f:
-            np.testing.assert_allclose(response, f["template"], rtol=5.0e-13, atol=1.0e-11)
-            response = jnp.asarray(f["template"])
-    kick = jax.jit(fixed_pullback(physical, score, guide))
+    basis = log.get("linear_response")
+    if pilot and linear and not basis:
+        raise ValueError("Replay the actual endpoint proposal without changing its force")
+    center = None
+    if linear or basis:
+        from .response_basis import expand, verify
+
+        sampled = np.concatenate(pilots)
+        if pilot:
+            with np.load(folder / "initial.npz", allow_pickle=False) as f:
+                response = f["template"]
+            verify(sampled, jac, response, basis)
+        else:
+            response, basis = expand(sampled, jac)
+        center = basis["center"]
+    else:
+        response = pilot_response(jnp.asarray(jac))
+        if pilot:
+            with np.load(folder / "initial.npz", allow_pickle=False) as f:
+                np.testing.assert_allclose(response, f["template"], rtol=5.0e-13, atol=1.0e-11)
+                response = jnp.asarray(f["template"])
+    response = jnp.asarray(response)
+    kick = jax.jit(fixed_pullback(physical, score, guide, center=center))
     values = []
     max_score = 0.0
     max_foreground = 0.0
@@ -124,6 +142,7 @@ def evaluate(folder, data, *, discard):
         pilot_points=len(shift),
         measured_positions=len(ref),
         pilot_kicks=pilot,
+        linear_response=basis,
         stream_sha256=log["stream_sha256"],
         max_score_error=max_score,
         foreground_checks=checks,
@@ -138,7 +157,12 @@ if __name__ == "__main__":
     p.add_argument("data", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--discard", type=int, default=0)
+    p.add_argument(
+        "--linear-response",
+        action="store_true",
+        help="Probe an affine response on archived midpoint orbits",
+    )
     args = p.parse_args()
-    result = evaluate(args.folder, args.data, discard=args.discard)
+    result = evaluate(args.folder, args.data, discard=args.discard, linear=args.linear_response)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     print(result["residuals"]["active"])

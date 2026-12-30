@@ -11,7 +11,9 @@ import numpy as np
 from . import direct_hmc, kick_groups
 
 
-def run(*, separate=False, pilot=False):
+def run(*, separate=False, pilot=False, linear=False):
+    if linear and not pilot:
+        raise ValueError("A varying response needs pilot kicks")
     if pilot and not separate:
         raise ValueError("The pilot-response check needs a conditional foreground")
     chains, slow_steps, fast_steps = 16, 1, 1 if separate else 4
@@ -64,7 +66,12 @@ def run(*, separate=False, pilot=False):
         # Bias the physical response and add a fictitious direction. The
         # endpoint uses the exact sky, including the discontinuous score.
         response = jnp.zeros((6, 1, 3)).at[0, 0, 2].set(0.84).at[1, 0, 2].set(-0.36)
-        kick = fixed_pullback(decode, score)
+        if linear:
+            # Cross-coupling with the current physical position. The
+            # resulting proposal field need not be a gradient.
+            response = jnp.zeros((7, *response.shape)).at[0].set(response)
+            response = response.at[1, 1, 0, 2].set(0.23).at[2, 0, 0, 2].set(-0.14)
+        kick = fixed_pullback(decode, score, center=jnp.zeros(6) if linear else None)
 
         def evaluate(q, metric, _bias, target):
             c = value(q @ metric.T, target)
@@ -143,6 +150,7 @@ def run(*, separate=False, pilot=False):
         height=height,
         force_bias=0.16 if not pilot else 0.0,
         pilot_response=[0.84, -0.36] if pilot else None,
+        response_slopes=[[0.0, 0.23], [-0.14, 0.0]] if linear else None,
         accepted=int(accept.sum()),
         transitions=int(accept.size),
         platform=jax.default_backend(),
@@ -155,7 +163,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--separate-foreground", action="store_true")
     parser.add_argument("--pilot-kicks", action="store_true")
+    parser.add_argument("--linear-response", action="store_true")
     args = parser.parse_args()
     output = args.output
-    result = run(separate=args.separate_foreground, pilot=args.pilot_kicks)
+    result = run(
+        separate=args.separate_foreground, pilot=args.pilot_kicks, linear=args.linear_response
+    )
     output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

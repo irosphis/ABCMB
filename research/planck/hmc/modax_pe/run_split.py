@@ -587,6 +587,11 @@ if __name__ == "__main__":
     )
     p.add_argument("--bank-sha256", help="Required content digest of the pilot bank")
     p.add_argument(
+        "--linear-response",
+        action="store_true",
+        help="Vary the proposal response over six physical coordinates using the frozen pilot",
+    )
+    p.add_argument(
         "--pilot-kicks",
         action="store_true",
         help="Kick at the two ends with fixed pilot derivatives and one fresh FP64 solve",
@@ -626,6 +631,8 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.linear_response and not (args.pilot_kicks and args.chains == 16):
+        p.error("Use a 16-point physical response pilot for --linear-response")
     if (args.pilot_bank is None) != (args.bank_sha256 is None):
         p.error("Provide both --pilot-bank and --bank-sha256")
     if args.pilot_bank is not None and not (

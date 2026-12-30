@@ -1,0 +1,63 @@
+{
+  "start_round": 129,
+  "interval": 8,
+  "seed": 377819,
+  "pilot_points": 16,
+  "measured_positions": 1536,
+  "pilot_kicks": false,
+  "linear_response": {
+    "center": [
+      0.022307643989909063,
+      0.12035745733894349,
+      0.6719447648162498,
+      0.056719932850098236,
+      3.0495761482766137,
+      0.9627975953660057
+    ],
+    "spread": [
+      0.00010721136814239657,
+      0.0010687734141212658,
+      0.0048951758792495775,
+      0.008174719526989054,
+      0.016348481265214748,
+      0.004489054783413956
+    ],
+    "condition": 14.591264273382835,
+    "basis_terms": 7,
+    "points": 16
+  },
+  "stream_sha256": "bd4ba8708bd31d1f27580569baa3951ddbf9ba9e3c85ed3edc5a8a8e5bd7f9c4",
+  "max_score_error": 6.366462912410498e-12,
+  "foreground_checks": 0,
+  "max_foreground_force_error": null,
+  "residuals": {
+    "dynamical": {
+      "reference_rms": 0.5558741733105158,
+      "candidate_rms": 0.5510259106741382,
+      "error_rms": 0.06639304124588873,
+      "cosine": 0.9928427768167476,
+      "max_abs": 0.39436441106397835
+    },
+    "primordial": {
+      "reference_rms": 0.40998331378222347,
+      "candidate_rms": 0.41052864093121383,
+      "error_rms": 0.004792317828058036,
+      "cosine": 0.9999326571715008,
+      "max_abs": 0.04099662393653847
+    },
+    "calibration": {
+      "reference_rms": 0.515921373169826,
+      "candidate_rms": 0.5159213731698253,
+      "error_rms": 7.403350416971125e-14,
+      "cosine": 1.0000000000000002,
+      "max_abs": 3.197442310920451e-13
+    },
+    "active": {
+      "reference_rms": 0.8621237019285234,
+      "candidate_rms": 0.8592660720362064,
+      "error_rms": 0.0665657737583167,
+      "cosine": 0.9970147987867068,
+      "max_abs": 0.39436441106397835
+    }
+  }
+}

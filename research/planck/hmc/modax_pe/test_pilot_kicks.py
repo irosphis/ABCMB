@@ -10,7 +10,8 @@ from .chain_groups import production_work
 from .pilot_kicks import fixed_pullback, pilot_response, symmetric
 
 
-def test_endpoint_volume_and_fresh_reverse():
+@pytest.mark.parametrize("linear", [False, True])
+def test_endpoint_volume_and_fresh_reverse(linear):
     origin = jnp.linspace(-0.2, 0.1, 11)[None]
     root = jnp.eye(11).at[9, 0].set(0.23)
 
@@ -29,10 +30,13 @@ def test_endpoint_volume_and_fresh_reverse():
             axis=-1,
         )
 
-    kick = fixed_pullback(physical, score)
+    kick = fixed_pullback(physical, score, center=jnp.zeros(6) if linear else None)
     # The model depends on x0 and x1. The response also kicks x3.
     columns = jnp.ones((6, 2, 1, 1)).at[3].set(-2.3)
     response = pilot_response(columns)
+    if linear:
+        response = jnp.zeros((7, *response.shape)).at[0].set(response)
+        response = response.at[3, 0, 0, 0].set(0.63).at[1, 3, 0, 0].set(-0.75)
 
     def endpoint(q, b):
         c = (jnp.sin(q[:, 0]) - 0.35 * q[:, 1])[:, None, None]

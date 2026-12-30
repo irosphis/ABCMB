@@ -21,16 +21,34 @@ def pilot_response(jac):
     return jax.lax.stop_gradient(jnp.mean(jac, axis=1))
 
 
-def fixed_pullback(decode, score, lowe=None):
+def fixed_pullback(decode, score, lowe=None, *, center=None):
     """Keep the score, transform, Jacobian and foreground terms position dependent."""
     evaluate = make_force(score, lowe)
 
+    if center is not None:
+        center = jnp.asarray(center)
+        if center.shape != (6,):
+            raise ValueError("Expected a common six-dimensional reference point")
+
     def kick(z, root, sky, template):
-        if sky.ndim != 3 or sky.shape[0] != z.shape[0] or template.shape != (6, *sky.shape[1:]):
-            raise ValueError("Supply a fixed response per physical cosmology coordinate")
+        expected = (6,) if center is None else (7, 6)
+        if (
+            sky.ndim != 3
+            or sky.shape[0] != z.shape[0]
+            or template.shape != (*expected, *sky.shape[1:])
+        ):
+            raise ValueError("Supply a fixed response basis per physical cosmology coordinate")
         rows, ld, backward = physical_pullback(z, root, decode)
         parts, gx, gc = evaluate(rows, sky)
-        spectral = jnp.einsum("dij,bij->bd", template, gc, precision="highest")
+        if center is None:
+            spectral = jnp.einsum("dij,bij->bd", template, gc, precision="highest")
+        else:
+            # First reduce against the actual sky score, then combine the
+            # small 7 x 6 array per row. Never form a batch of Jacobians.
+            terms = jnp.einsum("adij,bij->bad", template, gc, precision="highest")
+            spectral = terms[:, 0] + jnp.einsum(
+                "ba,bad->bd", rows[:, :6] - center, terms[:, 1:], precision="highest"
+            )
         force = backward(gx.at[:, :6].add(spectral))
         return parts, ld, rows, force
 

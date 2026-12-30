@@ -30,7 +30,16 @@ def launch(
         raise ValueError("Pilot kicks require a single nine-coordinate rotation with foreground MH")
     root = jnp.asarray(root)
     z = jnp.zeros_like(shift)
-    template = pilot_response(jac)
+    center = None
+    if args.linear_response:
+        from .response_basis import expand
+
+        basis, info = expand(decode(shift)[0], jac)
+        template = jax.device_put(basis, device)
+        report["linear_response"] = info
+        center = info["center"]
+    else:
+        template = pilot_response(jac)
     if not bool(jnp.isfinite(template).all()):
         raise ArithmeticError("Invalid pilot response")
     report.update(
@@ -38,13 +47,17 @@ def launch(
         pilot_ode_directions=4,
         kick_ode_directions=0,
         response_points=jac.shape[1],
-        proposal_precision="FP64 sky with a fixed mixed-precision pilot response",
+        proposal_precision=(
+            "FP64 sky with position-dependent mixed-pilot response"
+            if args.linear_response
+            else "FP64 sky with a fixed mixed-precision pilot response"
+        ),
     )
 
     def physical(q):
         return decode(q + shift)
 
-    kick = fixed_pullback(physical, score, lowe)
+    kick = fixed_pullback(physical, score, lowe, center=center)
 
     def endpoint(q, b, table):
         rows = physical(q @ b.T)[0]
