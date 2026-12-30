@@ -72,7 +72,9 @@ def accuracy(value, ref):
     }
 
 
-def run(path, output, count, device_kernel, *, host_launcher=None):
+def run(path, output, count, device_kernel, *, host_launcher=None, batch_skies=False):
+    if batch_skies and (not device_kernel or host_launcher is not None or count % 6):
+        raise ValueError("Use complete six-round CUDA timing cycles for grouped skies")
     if not jax.config.x64_enabled or count < 0 or count % 2:
         raise ValueError("Require x64 and an even number of rounds")
     if hashlib.sha256(path.read_bytes()).hexdigest() != HEADER:
@@ -121,6 +123,19 @@ def run(path, output, count, device_kernel, *, host_launcher=None):
         kernels["columns"] = angular_ffi.launcher(data.shape[0])
         report["binding_s"] = perf_counter() - stamp
         methods.extend(("fused", "columns"))
+    if batch_skies:
+        from . import angular_batch
+
+        methods = ["control", "neighbors", "pair"]
+        report["control"] = "per-sky CUDA with explicit columns"
+        grid = {"control": (kernels["fused"], kernels["columns"])}
+        stamp = perf_counter()
+        for fold, name in enumerate(methods[1:], 1):
+            grid[name] = (
+                angular_ffi.differentiated(angular_batch.launcher(1, fold=fold)),
+                angular_batch.launcher(data.shape[0], fold=fold),
+            )
+        report["grouped_binding_s"] = perf_counter() - stamp
     for joint, mode in ((False, "value"), (True, "joint")):
         args = geom, jax.block_until_ready(jnp.asarray(data if joint else data[:1]))
         results = report[mode] = {}
@@ -130,7 +145,11 @@ def run(path, output, count, device_kernel, *, host_launcher=None):
             # The two CUDA paths share the value kernel. Repeating it
             # gives a second timing control at a different clock position.
             name = "fused" if method == "columns" and not joint else method
-            fn = projection(name, joint, int(nout), kernels.get(name))
+            if batch_skies:
+                name = "columns" if joint else "fused"
+                fn = projection(name, joint, int(nout), grid[method][int(joint)])
+            else:
+                fn = projection(name, joint, int(nout), kernels.get(name))
             t0 = perf_counter()
             call = calls[method] = fn.lower(*args).compile()
             t1 = perf_counter()
@@ -193,5 +212,6 @@ if __name__ == "__main__":
     p.add_argument("output", type=Path)
     p.add_argument("--count", type=int, default=8)
     p.add_argument("--cuda", action="store_true")
+    p.add_argument("--batch-skies", action="store_true")
     a = p.parse_args()
-    run(a.inputs, a.output, a.count, a.cuda)
+    run(a.inputs, a.output, a.count, a.cuda, batch_skies=a.batch_skies)
