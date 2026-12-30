@@ -238,3 +238,71 @@ fixed-position numerical comparisons.
 ```bash
 python -m reference.limits analysis/direct controls/class analysis/class-limits.json
 ```
+
+## Completed FP64 Verlet run on a Tesla T4
+
+[Cosmological marginals](https://drive.google.com/file/d/1GYpchYkdjLZu5wQa0tZJ3ksDOr7sQzfF/view) · [CLASS overlay](https://drive.google.com/file/d/14NDSMa-3FMKolqXnIEv9BEpyvWLUvnoS/view) ·
+[Grouped Wigner kernel](../projection/ANGULAR-BATCH.md) · [Live split alternative](CORE.md)
+
+The [sampled revision](https://github.com/irosphis/ABCMB/tree/466973b72104df194234a91dde04a2829101f512)
+used the `direct` preset below with the grouped angular contraction.
+The integrator took three steps of 0.4 on all 27 coordinates. The
+initial force is cached and each drift requires a new physical solve.
+Eight independent chains and 512 rounds therefore required 12,288
+fresh position and gradient calculations in the forward trajectories.
+The foreground step uses the retained sky and six cached columns.
+The raw SimAll contribution enters the Hamiltonian test. The proposal
+uses its secant, which is distinct from the derivative at a table bin.
+
+```bash
+python -m modax_pe.physical_run direct "$WORK" --positions "$POSITIONS" \
+    --data "$DATA" --blocks 64 --endpoint-sky ordered-grouped
+```
+
+The chains accepted 3,769 of 4,096 HMC proposals and 3,568 conditional
+foreground moves. Dropping lowE would have changed 902 HMC decisions.
+The final 64 reversed trajectories had a maximum position discrepancy
+of 1.62e-6, a maximum log-ratio discrepancy of 2.01e-5 and zero SimAll
+mismatches. CPU Cobaya/clipy verified 2,088 saved likelihood inputs with
+a maximum component difference of 5.69e-12.
+
+Discarding 128 rounds per chain left 3,072 draws. Across the 27
+coordinates the maximum rank split R-hat was 1.00676. Thermal SZ
+limited bulk ESS to 966 and tail ESS to 514. For the six cosmological
+parameters alone, maximum R-hat was 1.00375 and minimum ESS was 1,032
+in the bulk and 1,642 in the tails. The last column uses independent
+Monte Carlo errors combined in quadrature.
+
+| Parameter | Mean | SD | MCSE of mean | Mean minus CLASS in pooled MCSE |
+| --- | ---: | ---: | ---: | ---: |
+| Baryon density | 0.0223483 | 0.0001531 | 0.0000046 | 0.63 |
+| Cold matter density | 0.120088 | 0.001402 | 0.000044 | −0.36 |
+| H0 in km/s/Mpc | 67.310 | 0.623 | 0.019 | 0.38 |
+| Optical depth | 0.05398 | 0.00783 | 0.00020 | −1.69 |
+| Log primordial amplitude | 3.04320 | 0.01603 | 0.00040 | −2.30 |
+| Scalar tilt | 0.96406 | 0.00438 | 0.00013 | −0.11 |
+
+The amplitude difference warrants comparison with the [paired
+resolution study](../reference/PHYSICAL-PAIRS.md). The marginal
+differences are correlated, particularly amplitude and optical depth.
+
+The initial eight-row joint call took 590.46 s. The physical force
+then took 8.47 s per warm group. Scan compilation took 134.69 s. The
+first block was complete at 1,421 s including startup. Each additional
+round took about 25.64 s, consistent with three fresh force calls. All
+subsequent diagnostic prefixes passed from round 448 at 12,707 s. The
+full sampler clock was 14,349.66 s. Sampled board peak was 10,149 MiB
+and peak allocator usage was 5,223 MiB. Minimum bulk and tail ESS per
+wall second were 0.0673 and 0.0358. The nine-coordinate live split
+run delivered 6.25 times the minimum bulk ESS per wall second. That
+comparison includes the changed population, trajectory, and arithmetic
+of the proposal. It measures whole runs and cannot isolate an effect
+of precision alone.
+
+Owner archives with individual blocks, derivatives and commands
+
+[Part 1 of 5](https://drive.google.com/file/d/1v6tZp6vVUwhxseyB2_YODR6iNLYU27Yt/view) ·
+[Part 2 of 5](https://drive.google.com/file/d/1VbF5ry6_B1AbHB9QjUI4IyhJMPoOfyU3/view) ·
+[Part 3 of 5](https://drive.google.com/file/d/1pH82m8VaRD8GdfdyDX4MmV0x0fEvDa3q/view) ·
+[Part 4 of 5](https://drive.google.com/file/d/1EP0WfIuvs5dBPPuge9NfCpmdbWDxAp7H/view) ·
+[Part 5 of 5](https://drive.google.com/file/d/1vSrHrMkDRZK1wOD4xG3pHdp1IjjJtQA9/view)
