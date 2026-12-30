@@ -54,7 +54,7 @@ The two inputs use the full moving clocks and original FP64 quotients.
 python -m modax_pe.step_limit selected --selected-saves
 export PYTHONPATH="$PWD/selected:$PYTHONPATH"
 export MODAX_TARGET=cpu JAX_PLATFORMS=cpu JAX_ENABLE_X64=true
-export XLA_`--merge-saves`S=--xla_cpu_enable_fast_math=false
+export XLA_FLAGS=--xla_cpu_enable_fast_math=false
 python -m modax_pe.trial_history dual.npz separate --axis log --original-quotients --unrolled
 python -m modax_pe.trial_history dual.npz merged --axis log --original-quotients --unrolled --merge-saves
 ~~~

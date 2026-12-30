@@ -265,6 +265,7 @@ def segment(
     directed_control=False,
     storage_control=False,
     split_quotients=False,
+    separate_tau=False,
     value_ffi=None,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
@@ -331,8 +332,9 @@ def segment(
             raise ValueError("Expected one anchor and three independent tangent copies")
         # A full warp should not wait for the long trajectory of every
         # fourth lane. Place the accurate cohort before all fast copies.
-        ids = np.arange(count, dtype=np.int32).reshape(-1, 4)
-        order = np.concatenate((ids[:, 0], ids[:, 1:].reshape(-1)))
+        from .passive import order as cohort_order
+
+        order = cohort_order(count, separate_tau)
         reverse = np.argsort(order).astype(np.int32)
         joint, t, params, rows = (a[order] for a in (joint, t, params, rows))
         weights = weights[order]

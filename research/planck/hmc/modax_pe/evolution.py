@@ -47,11 +47,14 @@ class Options:
     directed_control: bool = False
     storage_control: bool = False
     merge_saves: bool = False
+    passive_tau: bool = False
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
         if type(self.merge_saves) is not bool or (self.merge_saves and not self.aligned):
             raise ValueError("Merged saves require the four aligned regimes")
+        if self.passive_tau and not self.window_control:
+            raise ValueError("Passive tau requires anchored sensitivity copies")
         if self.window_control and (
             self.max_directions_per_thread != 1
             or not self.compact
@@ -251,6 +254,7 @@ def _reader(k_host, batch, opts, *, value_ffi=None):
                 full_saves_control=opts.full_saves_control,
                 repeat_control=opts.repeat_control,
                 window_control=opts.window_control,
+                passive_tau=opts.passive_tau,
                 directed_control=opts.directed_control,
                 storage_control=opts.storage_control and reduced == "early",
                 split_quotients=opts.split_quotients,

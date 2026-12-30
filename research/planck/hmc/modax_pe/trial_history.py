@@ -65,12 +65,18 @@ def report(inputs, result, settings):
         if settings.time_axis != "log":
             first = radiation_time.coordinate(first, settings.time_axis)
     if settings.window_control:
-        if work.shape[-1] != 6:
+        if work.shape[-1] != 6 + int(settings.passive_tau):
             raise ValueError("Missing independent follower counts")
         costs = work_counts.floor(edges, work[..., :3], config["max_step"])
         costs["follower"] = work_counts.floor(
-            edges, work[..., 3:], config["max_step"], first_save=inputs["saves"][0, :, 0]
+            edges, work[..., 3:6], config["max_step"], first_save=inputs["saves"][0, :, 0]
         )
+        baseline = work[..., 2] + 3 * work[..., 5]
+        skipped = work[..., 6] if settings.passive_tau else np.zeros_like(baseline)
+        if np.any((skipped < 0) | (skipped > work[..., 5])):
+            raise ValueError("Impossible avoided work")
+        costs["attempts_all_copies"] = int((baseline - skipped).sum())
+        costs["skipped_by_phase"] = skipped.sum(axis=(0, 1)).tolist()
     else:
         costs = work_counts.floor(edges, work, config["max_step"], first_save=first)
     return dict(
@@ -91,6 +97,7 @@ def run(
     anchored=False,
     unrolled=False,
     merge_saves=False,
+    passive_tau=False,
 ):
     if not jax.config.x64_enabled or jax.default_backend() != "cpu":
         raise ValueError("Run this host control on a CPU with x64 enabled")
@@ -106,6 +113,8 @@ def run(
         if describe().get("ceiling_scope") not in ("source_window", "probe"):
             raise ValueError("An anchor needs the adaptive prefix overlay")
         options = replace(options, window_control=True)
+    if passive_tau:
+        options = replace(options, passive_tau=True)
     values = tuple(packed[k] for k in FIELDS)
     t0 = time.perf_counter()
     exe = jax.jit(evolution.solve(packed["k"], 2, options)).lower(*values).compile()
@@ -133,4 +142,5 @@ if __name__ == "__main__":
     cli.add_argument("--unrolled", action="store_true")
     cli.add_argument("--anchored", action="store_true")
     cli.add_argument("--merge-saves", action="store_true")
+    cli.add_argument("--passive-tau", action="store_true")
     run(**vars(cli.parse_args()))

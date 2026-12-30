@@ -12,7 +12,7 @@ def sizes(directions, limit):
     return copies, -(-directions // copies)
 
 
-def grouped(solver, tab, initial, t, p, weights, *, constants, limit, **kwargs):
+def grouped(solver, tab, initial, t, p, weights, *, constants, limit, passive_tau=False, **kwargs):
     """Assign adjacent threads to copies of a trajectory, including its table.
 
     The perturbed source is a previously computed HyRex history. Re-evaluating
@@ -27,6 +27,8 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, **kwargs):
     anchor = kwargs.get("window_control", False)
     if anchor and (cols != 5 or copies != 4 or width != 1):
         raise ValueError("An anchored solve needs four independent directions")
+    if passive_tau and (not anchor or constants is None or kwargs.get("audit_skips")):
+        raise ValueError("Passive tau requires a compact anchor and independent copy counters")
     if copies == 1:
         return solver(tab, initial, t, p, weights, constants=constants, **kwargs)
 
@@ -55,6 +57,12 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, **kwargs):
         leader = (jnp.arange(batch * copies) % copies == 0)[:, None, None]
         marker = jnp.where(leader, times[..., :1], times[..., 1:2])
         times = jnp.concatenate((times[..., :1], marker, times[..., 1:]), axis=-1)
+    if passive_tau:
+        from . import passive
+
+        idle = passive.eligible(tab, initial, constants, t)
+        times = passive.shorten(times, idle)
+        kwargs["separate_tau"] = True
     end, saved, steps = solver(
         table,
         split(initial),
@@ -72,12 +80,18 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, **kwargs):
     if anchor:
         # Compare within the identical controller cohort. Re-anchor
         # tangent trajectories on the accurate primal at every event.
-        ok = jnp.all(steps[:, 1:] == steps[:, 1:2], axis=(1, 3))
-        ok &= jnp.all(primals[:, 1:] == primals[:, 1:2], axis=(1, 3))
-        ok &= jnp.all(histories[:, 1:] == histories[:, 1:2], axis=(1, 3, 4))
+        if passive_tau:
+            ok = passive.check(primals, histories, steps, end[4], saved[4], idle)
+        else:
+            ok = jnp.all(steps[:, 1:] == steps[:, 1:2], axis=(1, 3))
+            ok &= jnp.all(primals[:, 1:] == primals[:, 1:2], axis=(1, 3))
+            ok &= jnp.all(histories[:, 1:] == histories[:, 1:2], axis=(1, 3, 4))
         ok &= jnp.all(jnp.isfinite(primals), axis=(1, 3))
         ok &= jnp.all(jnp.isfinite(histories), axis=(1, 3, 4))
         counts = jnp.concatenate((steps[:, 0], steps[:, 1]), axis=-1)
+        if passive_tau:
+            avoided = jnp.where(idle, steps[:, 1, :, 2], 0)
+            counts = jnp.concatenate((counts, avoided[..., None]), axis=-1)
         return jnp.where(ok[None, ..., None], end, jnp.nan), saved, counts
     # Any divergence between copies invalidates that mode. A different
     # primal would make the reassembled Jacobian inconsistent.

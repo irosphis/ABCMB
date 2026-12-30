@@ -238,6 +238,7 @@ def build(
         time_axis=args.force_time,
         merge_saves=args.merge_saves,
         quiet_prefix=(120, 120, 55, 0) if args.quiet_tau else (),
+        passive_tau=bool(args.passive_tau),
         sensitivity_budget=args.sensitivity_budget,
         split_quotients=True,
         wave_tiles=args.wave_tiles,
@@ -249,15 +250,21 @@ def build(
         if args.groups:
             caps = pipeline.host_plan(physical, k, args.groups, opts.rate)
             opts = replace(opts, save_windows=caps)
-    if args.compare_saves:
+    if args.compare_saves or args.passive_tau == "measure":
         from .save_cost import compare
         from .measure import snapshot
 
-        log["save_comparison"] = compare(
-            starting_rows, groups, jax.jit(lambda y: prep(force_host(y))[0]), k, opts
+        label = "save_comparison" if args.compare_saves else "passive_comparison"
+        log[label] = compare(
+            starting_rows,
+            groups,
+            jax.jit(lambda y: prep(force_host(y))[0]),
+            k,
+            opts,
+            passive=bool(args.passive_tau),
         )
         snapshot(args.out, log)
-        print("Moving-output paired ratios", log["save_comparison"]["paired_speedup"], flush=True)
+        print(label, "paired ratios", log[label]["paired_speedup"], flush=True)
 
     if args.emit_sources:
         from . import source_tiles

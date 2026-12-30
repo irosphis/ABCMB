@@ -217,6 +217,8 @@ def analyze(base, out, controls):
             kick_scale=s.get("kick_scale"),
             merged_saves=s.get("force_options", {}).get("merge_saves", False),
             save_comparison=s.get("save_comparison"),
+            passive_tau=s.get("force_options", {}).get("passive_tau", False),
+            passive_comparison=s.get("passive_comparison"),
             proposal_precision=s["proposal_precision"],
             endpoint=s["endpoint"],
             group_pullback=s.get("group_pullback", False),

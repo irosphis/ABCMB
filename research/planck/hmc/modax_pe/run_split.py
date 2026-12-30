@@ -555,6 +555,11 @@ if __name__ == "__main__":
         help="Gauss nodes per interval for conformal time and optical depth in the force only",
     )
     p.add_argument(
+        "--passive-tau",
+        choices=("apply", "measure"),
+        help="Omit inactive optical-depth copies with anchored steps. Measure also checks pilot histories",
+    )
+    p.add_argument(
         "--quiet-tau",
         action="store_true",
         help="Skip certified zero perturbation tangents on independent, untiled rows",
@@ -714,6 +719,18 @@ if __name__ == "__main__":
         p.error("Two radial families require the shared projection")
     if args.emit_sources and args.projection == "moving":
         p.error("Tile source emission needs the linear or shared projection")
+    if args.passive_tau and (
+        not (args.early_system and args.late_tau and args.join_values)
+        or args.tau_kick
+        or args.pilot_kicks
+        or args.quiet_tau
+        or args.wave_tiles != 1
+        or args.sensitivity_budget
+        or args.groups
+        or args.emit_sources
+        or args.compare_saves
+    ):
+        p.error("Use passive tau with an untiled four-direction anchored split proposal")
     if args.quiet_tau and (args.sensitivity_budget or args.wave_tiles != 1 or args.groups):
         p.error("Quiet optical depth needs independent directions and the full untiled output grid")
     run(args)
