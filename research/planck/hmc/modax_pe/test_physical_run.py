@@ -70,6 +70,15 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert spec["sampler"][2] == str(tmp_path)
     assert "53" in spec["sampler"]
     assert not (work / "out").exists()
+    sys.argv.append("--multiple-try")
+    for mode in runner.SEEDS:
+        sys.argv[1] = mode
+        runner.main()
+        sampler = json.loads((work / "invocation.json").read_text())["sampler"]
+        assert sampler.count("--multiple-try") == sampler.count("--foreground") == 1
+        assert ("--column-pullback" in sampler) == (mode == "direct")
+    sys.argv[1] = "core"
+    sys.argv.pop()
     sys.argv.extend(["--adaptive-followers", "--sweep-limber"])
     runner.main()
     proposal = json.loads((work / "invocation.json").read_text())["sampler"]

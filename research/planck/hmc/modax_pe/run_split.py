@@ -367,27 +367,9 @@ def _run(args, ahead, finish=None):
     if args.tau_kick and not np.all(root[:3, 3:] == 0):
         raise ValueError("An active coordinate affects an omitted physical parameter")
     if args.foreground:
-        from .conditional_step import build as conditional
+        from .conditional_step import for_stream
 
-        after, columns = conditional(
-            args.data,
-            names,
-            center,
-            spec,
-            score,
-            args.foreground,
-            args.seed,
-            shift,
-            encode,
-            decode,
-            multiple_try=args.multiple_try,
-        )
-        r.update(
-            foreground=args.foreground,
-            multiple_try=args.multiple_try,
-            template_columns=columns,
-            spectra="first orbit per block plus one conditional foreground sky",
-        )
+        after = for_stream(args, r, names, center, spec, score, shift, encode, decode)
     origin = np.linalg.solve(root, (mean - np.asarray(shift)).T).T
     np.testing.assert_allclose(
         shift + origin @ root.T, np.broadcast_to(mean, shift.shape), rtol=0, atol=1e-11
@@ -714,8 +696,8 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
-    if args.multiple_try and not (args.pilot_kicks and args.foreground > 0):
-        p.error("Use the pilot-response schedule for multiple-try foregrounds")
+    if args.multiple_try and args.foreground <= 0:
+        p.error("Use positive --foreground with --multiple-try")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid

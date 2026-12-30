@@ -69,6 +69,34 @@ def build(
     ), columns
 
 
+def for_stream(args, report, names, center, spec, score, shift, encode, decode, *, refresh=None):
+    """Bind one retained-sky update for either split HMC or full Verlet."""
+    if args.foreground <= 0:
+        raise ValueError("Require positive --foreground for a conditional step")
+    update, columns = build(
+        args.data,
+        names,
+        center,
+        spec,
+        score,
+        args.foreground,
+        args.seed,
+        shift,
+        encode,
+        decode,
+        refresh=refresh,
+        multiple_try=args.multiple_try,
+    )
+    report.update(
+        foreground=args.foreground,
+        multiple_try=args.multiple_try,
+        template_columns=columns,
+        retained_columns=refresh is not None,
+        spectra="first orbit per block plus one conditional foreground sky",
+    )
+    return update
+
+
 def bind(propose, seed, shift, encode, decode, *, refresh=None, multiple_try=False):
     """Compose a conditional independence MH move after each physical transition."""
 

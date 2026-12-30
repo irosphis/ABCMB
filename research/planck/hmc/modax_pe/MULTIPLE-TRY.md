@@ -103,6 +103,38 @@ derivative bank and step count. Compare both cosmological and joint
 ESS, especially the SZ amplitude and its tail. Never concatenate
 chains across methods that reuse the random stream.
 
+## Independent choice of the force and the foreground update
+
+The [stream binder](conditional_step.py) takes a retained lensed sky
+and the sampler's current position. Both the full Verlet driver and the
+split driver use the same candidate law. A positive `--foreground` count
+is required. Add `--multiple-try` to any physical preset to select the
+weighted pool. Omitting it retains the first-valid rule. Candidate
+selection has no dependence on the history of cosmological gradients.
+For example, to use one freshly calculated force with the pool,
+
+```bash
+python -m modax_pe.physical_run core "$WORK" --positions "$POSITIONS" \
+    --data "$DATA" --blocks 64 --passive-tau apply --multiple-try
+```
+
+The cache depends on the integrator.
+
+* Split HMC computes a new force on the following orbit. Keep the
+  accepted lensed sky, or the previous sky if the physical step failed.
+* Verlet needs the force at the retained point for its next half-step.
+  Choose the six derivative columns with the **physical** decision.
+  Recontract them with the foregrounds selected by the **conditional**
+  decision. This needs no new ODE integration.
+* Frozen response HMC re-evaluates its deterministic response in the
+  retained coordinates. The same endpoint correction still applies.
+
+The [trajectory test](test_conditional_step.py) exercises both
+foreground rules with four integrators on an analytic target. It checks
+rejection, a discontinuous likelihood, checkpoint recovery and the
+recomputed Verlet score. The measurements below use frozen response
+HMC. They cannot predict a wall-time gain on a live-force trajectory.
+
 ## Full moving-grid experiment on one Tesla T4
 
 [Numeric results](multiple-try-t4.json) ·

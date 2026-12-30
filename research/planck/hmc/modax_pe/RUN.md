@@ -131,6 +131,14 @@ plots when the largest joint rank R-hat exceeds 1.01, either minimum
 ESS is below 400 or the reverse SimAll values disagree. Check the
 numerical reference separately.
 
+## Foreground transition
+
+All presets draw 512 Gaussian candidates conditional on the retained
+sky. Add [`--multiple-try`](MULTIPLE-TRY.md) to select from the admissible
+pool by weight and apply the reverse proposal correction. This choice
+is independent of the force preset. Restart with the original policy
+and the same source tree to preserve the transition and RNG contract.
+
 ## Reusing the fixed response
 
 The `response` preset accepts an optional [derivative bank](PILOT-BANK.md)

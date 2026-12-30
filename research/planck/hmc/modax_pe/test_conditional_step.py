@@ -10,10 +10,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 from dynamics import amplitude_coordinates, coordinates
-from foreground import FIXED, kernel, linear, priors
+from foreground import FIXED, linear, priors
 from reference.samples import FIXTURE
 
-from .conditional_step import bind, checks
+from . import conditional_step
+from .conditional_step import checks
 from .direct_hmc import block, column_force
 from .measure import digest, save
 from .replay_direct import audit
@@ -22,11 +23,11 @@ from .run_stream import advance
 from .split_hmc import KICK_SCALE, grid_force, split
 
 
-@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed", "pool"))
-def test_full_orbit_with_retained_sky(tmp_path, mode):
+@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed"))
+@pytest.mark.parametrize("pool", [False, True], ids=("first", "pool"))
+def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
     """Analytic conditional with the real bounds, nonlinear transforms and a discrete score."""
-    pool = mode == "pool"
-    fixed = mode == "fixed" or pool
+    fixed = mode == "fixed"
     direct, separate = mode == "direct", fixed or mode == "separate"
     names = FIXTURE["names"]
     center, scale = map(np.asarray, (FIXTURE["center"], FIXTURE["scale"]))
@@ -78,17 +79,23 @@ def test_full_orbit_with_retained_sky(tmp_path, mode):
     candidates = 16
     from score import make_force
 
-    from .multiple_try import select
-
-    update = bind(
-        kernel(prepare, lo, hi, score, candidates, selector=select if pool else None),
-        seed,
+    policy = SimpleNamespace(data=tmp_path, foreground=candidates, seed=seed, multiple_try=pool)
+    report = {}
+    monkeypatch.setattr(conditional_step, "conditional", lambda *_: (prepare, lo, hi, 18))
+    update = conditional_step.for_stream(
+        policy,
+        report,
+        names,
+        center,
+        spec,
+        score,
         shift,
         encode,
         decode,
         refresh=make_force(score) if direct else None,
-        multiple_try=pool,
     )
+    assert report["retained_columns"] is direct
+    assert report["multiple_try"] is pool
     if direct:
         evaluate = column_force(joint, score, physical, retain_columns=True)
         sampler = block(evaluate, steps=2, count=5, after=update)
@@ -147,7 +154,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode):
         center=center.tolist(),
         scales=scale.tolist(),
         integrator="verlet" if direct else "split",
-        retained_columns=direct,
+        **report,
         separate_foreground=separate,
         kick_scale=None if direct or fixed else KICK_SCALE,
         pilot_kicks=fixed,
@@ -156,9 +163,6 @@ def test_full_orbit_with_retained_sky(tmp_path, mode):
         chains=n,
         completed=0,
         series=[],
-        foreground=candidates,
-        multiple_try=pool,
-        spectra="first orbit per block plus one conditional foreground sky",
         metric_sha256=digest(root),
         origin_sha256=digest(origin),
         block=5,
@@ -231,6 +235,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode):
 
     with np.load(again / "block_0001.npz") as f:
         damaged = dict(f)
+    assert ("fg_pool" in damaged) is pool
     damaged["fg_accept"][0, 0] ^= True
     np.savez(again / "block_0001.npz", **damaged)
     with pytest.raises(ValueError, match="Conditional diagnostics"):

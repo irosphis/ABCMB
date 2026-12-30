@@ -337,27 +337,20 @@ def run(args):
     after = None
     if args.foreground:
         from foreground import triangular_root
-        from .conditional_step import build as conditional
+        from .conditional_step import for_stream
 
         root = np.asarray(triangular_root(root))
-        after, columns = conditional(
-            args.data,
+        after = for_stream(
+            args,
+            r,
             names,
             center,
             target,
             score,
-            args.foreground,
-            args.seed,
             shift,
             encode,
             decode,
             refresh=make_force(score, lowe),
-        )
-        r.update(
-            foreground=args.foreground,
-            template_columns=columns,
-            retained_columns=True,
-            spectra="first orbit per block plus one conditional foreground sky",
         )
     save(out, "metric", root=root, x=rows, scale=scale, shift=shift, pilot_root=base, eigen=eigen)
     r["metric_sha256"] = digest(root)
@@ -402,6 +395,11 @@ if __name__ == "__main__":
         help="Apply the moving-output derivative after combining the aligned intervals",
     )
     p.add_argument(
+        "--multiple-try",
+        action="store_true",
+        help="Use the whole independent Plik candidate pool and its reverse MH correction",
+    )
+    p.add_argument(
         "--foreground",
         type=int,
         default=0,
@@ -435,6 +433,8 @@ if __name__ == "__main__":
     spline_option(p)
     args = p.parse_args()
     check_spline(p, args)
+    if args.multiple_try and args.foreground <= 0:
+        p.error("Use positive --foreground with --multiple-try")
     if args.foreground < 0 or (
         args.foreground and (not args.column_pullback or args.ode_precision != "double")
     ):

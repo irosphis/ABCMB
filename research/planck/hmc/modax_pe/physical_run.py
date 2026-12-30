@@ -384,8 +384,6 @@ def main():
             p.error(str(exc))
     elif chains != default_chains:
         p.error("Changing the population requires a verified response bank")
-    if args.multiple_try and args.schedule != "response":
-        p.error("Use the pilot-response schedule for multiple-try foregrounds")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid
