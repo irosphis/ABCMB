@@ -11,8 +11,9 @@ from .common_endpoints import cheaper_storage
 from .common_report import clocks, spectra
 
 
-def test_paired_clock():
-    orders = list(permutations(("moving", "common", "storage32")))
+@pytest.mark.parametrize("middle,last", [("common", "storage32"), ("quintic", "weighted")])
+def test_paired_clock(middle, last):
+    orders = list(permutations(("moving", middle, last)))
     log = {"calls": {}}
     for i, order in enumerate(orders * 2):
         s = dict(ode_s=2.0, trials=300, rejected=50)
@@ -21,13 +22,13 @@ def test_paired_clock():
             row[name] = dict(s, project_score_s=100.0 if i < 6 else t)
         log["calls"][str(i)] = row
     result = clocks(log)
-    assert result["common"]["sky_ratio"] == 2
-    assert result["common"]["evolution_plus_sky_ratio"] == 1.5
-    assert result["storage32"]["evolution_plus_sky_ratio"] == 2
-    log["calls"]["8"]["common"]["trials"] += 1
+    assert result[middle]["sky_ratio"] == 2
+    assert result[middle]["evolution_plus_sky_ratio"] == 1.5
+    assert result[last]["evolution_plus_sky_ratio"] == 2
+    log["calls"]["8"][middle]["trials"] += 1
     with pytest.raises(ValueError, match="same evolution"):
         clocks(log)
-    log["calls"]["8"]["common"]["trials"] -= 1
+    log["calls"]["8"][middle]["trials"] -= 1
     log["calls"]["9"]["order"] = orders[0]
     with pytest.raises(ValueError, match="order"):
         clocks(log)

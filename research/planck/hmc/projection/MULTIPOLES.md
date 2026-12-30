@@ -1,0 +1,105 @@
+# Improve the sparse acoustic spectra before lensing
+
+[Static operator](multipoles.py) · [Value, JVP and transpose tests](test_multipoles.py) ·
+[Optical derivative replay](multipole_force.py) ·
+[Physical comparison](../modax_pe/common_endpoints.py) ·
+[Likelihood attribution](../modax_pe/common_report.py)
+
+## Why the sparse grid matters
+
+The production grid calculates the primary transfer functions at
+130 multipoles between 2 and 3770. The last 85 intervals are each
+40 multipoles wide. The angular lensing calculation consumes 3,761
+consecutive powers from 2 through 3762. A short stencil can visibly
+flatten a peak or displace a TE crossing even when the perturbation
+equations converge. For a resolved sinusoidal term with frequency
+$\omega$, the interpolation remainder of degree $p$ on a regular
+mesh of spacing $h$ scales locally as $(\omega h)^{p+1}$ in the
+small-spacing limit. This estimate leaves out boundary effects,
+nonuniform spacing and errors already in the samples.
+
+Let $u_i$ be a transfer node and $e_i$ a unit vector on the node grid.
+With $S_p$ the interpolating not-a-knot spline of degree $p$, form
+
+$$
+ M^{(p,w)}_{\ell i} = \frac{w(u_i)}{w(\ell)}
+                       S_p[u,e_i](\ell),\qquad
+ C^{\rm dense}_{\ell}=\sum_i M^{(p,w)}_{\ell i} C^{\rm sparse}_{u_i}.
+$$
+
+The control uses $p=3$ and $w=1$, as in ABCMB. The two candidates
+use $p=5$ and either $w=1$ or $w(\ell)=\ell(\ell+1)$. The latter
+interpolates $D_\ell$ internally and returns $C_\ell$. The two
+factors of $2\pi$ cancel. The input map has exactly the same shape,
+data type and matrix multiply in all cases. Weights are constructed
+once on the host. Sampled values are preserved and extrapolation is
+disallowed. The deflection spectrum retains its own original calculation.
+
+For the existing fixed node grid, the Jacobian-vector product is
+$M\,\delta C$ and the transpose action is $M^T\bar C$. A model with
+parameter-dependent knots would also need derivatives of $M$. No
+neural network, training set, CLASS-based correction or interpolation
+of cosmological parameters is involved.
+
+## Separate the error sources
+
+1. **Raw power.** Choose eight positions by Hubble rank in the
+   [768-state input](../modax_pe/WIDE-ENDPOINTS.md). Compute unlensed
+   CLASS TT, TE and EE through 3770, using the tight CLASS settings
+   with a maximum linear multipole step of five. Compare reconstructed
+   power only at omitted nodes. CLASS has its own discretization error.
+   Normalize TE with $\sqrt{C_\ell^{TT}C_\ell^{EE}}$. The independent
+   raw check also includes degree seven as a boundary-stability diagnostic.
+2. **Differentiation.** Start from the [two real ABCMB powers and six
+   physical columns](RESPONSE.md), immediately before the angular map.
+   The first 129 transfer nodes are present directly. Recover the final
+   one at 3770 by solving the last cubic row at 3762. Reject a small
+   coefficient or any failure to reproduce the entire original input.
+   Transform all primary columns with the same operator. Retain the
+   original potential and its tangents. Through full angular lensing
+   and the smooth Planck score compare the six-column pullback to
+   central differences at three step sizes along the supplied columns.
+   The ODE is held fixed in this derivative test. SimAll is recorded
+   separately and excluded from both derivative estimates.
+3. **Physical likelihood.** For each group of sixteen retained positions,
+   solve ABCMB in FP64 once. Reuse the entire history, background, transfer
+   grid, Bessel functions, angular geometry and likelihood parameters.
+   Pass three different constant matrices to the same compiled moving
+   projection, in all six execution orders. Use the original SimAll
+   table in every score. Compare every candidate to a separate tight
+   CLASS evaluation at the same positions and estimate posterior shifts
+   by paired importance weighting. The reference points remain draws
+   from their original chain.
+
+This experiment checks whether an error is reduced at fixed numbers
+of modes, source times and sparse transfer nodes. A change of the
+pre-lensing map changes the numerical target. It cannot be treated as
+a bitwise-preserving performance improvement.
+
+## Reproduce
+
+Use `POSITIONS` from [the 16-chain replay](../modax_pe/WIDE-ENDPOINTS.md)
+and `POWERS` from [the optical archive](RESPONSE.md). Run the first
+command in the CLASS environment. Use the JAX CPU environment for
+the two following commands. Keep the native FP64 CPU and GPU environments
+separate as described in [the physical run guide](../modax_pe/RUN.md).
+
+~~~bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CLIPY_NOJAX=1 \
+    python "$HMC/reference/raw_multipoles.py" "$POSITIONS" raw
+export JAX_PLATFORMS=cpu JAX_ENABLE_X64=true
+python -m reference.check_multipoles "$POSITIONS" raw raw-multipoles.json
+python -m projection.multipole_force "$POWERS" "$DATA" force
+~~~
+
+In the CUDA environment, use the following suite. Save telemetry
+to `out/gpu_samples.csv`. Run the report in a separate JAX CPU process
+using the original ABCMB and [paired CLASS records](../reference/PHYSICAL-PAIRS.md).
+
+~~~bash
+JAX_PLATFORMS=cuda,cpu JAX_ENABLE_X64=true \
+    bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" common "$POSITIONS" \
+    --method combined --multipoles
+JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m modax_pe.common_report \
+    out "$BASE/paired" "$TIGHT/tight" comparison.json --bands-data "$DATA"
+~~~

@@ -49,30 +49,57 @@ def compare(args):
         raise ValueError("Unexpected physical order")
     device = solver.gpu
     integrate, _ = physical_kernel(k, 16, opts, None)
-    (chi, measure), log["fiducial_s"] = measured(reference, solver, cpu, prep, len(x[0]))
     before = time.perf_counter()
     method = args.method
     moving, fresh, optical = endpoint_sky(solver, decode, "ordered-" + method)
     jax.block_until_ready(fresh)
     log["moving_setup_s"] = time.perf_counter() - before
-    before = time.perf_counter()
-    raw, tables, info = common_grid.build(
-        solver.model.SS, solver.angular, chi, measure, method=method, lens_width=2, radials=3
-    )
-    jax.block_until_ready(tables)
-    log["common_setup_s"] = time.perf_counter() - before
-    common = pipeline.projection(decode, raw, args.width)
-    log.update(
-        fiducial=FIDUCIAL,
-        reference_sha256=digest((chi, measure)),
-        common=info,
-        moving=optical.options(),
-        width=args.width,
-        precision="FP64 except optional radial products",
-    )
-    save(args.out, "reference", chi=chi, measure=measure, rows=np.asarray(FIDUCIAL))
-    snapshot(args.out, log)
-    print("FP64 grid frozen", info["table_bytes"], log["common_setup_s"], flush=True)
+
+    if args.multipoles:
+        from projection.multipoles import basis, matrix, replace
+
+        if args.single_tables:
+            raise ValueError("The multipole comparison requires one FP64 moving projection")
+        nodes, ell = basis(solver.model.SS)
+        table, optics, remaining = fresh
+        base = np.asarray(optics[1].multipoles)
+        np.testing.assert_array_equal(base, matrix(nodes, ell, degree=3, dl=False))
+        variants = {}
+        matrices = {"moving": base}
+        for label, dl in (("quintic", False), ("weighted", True)):
+            weights = matrix(nodes, ell, degree=5, dl=dl)
+            matrices[label] = weights
+            variants[label] = (table, replace(optics, weights), remaining)
+        jax.block_until_ready(variants)
+        save(args.out, "reference", nodes=nodes, ell=ell, **matrices)
+        log.update(
+            moving=optical.options(),
+            width=2,
+            precision="FP64",
+            multipole_maps={k: digest(v) for k, v in matrices.items()},
+        )
+        snapshot(args.out, log)
+        print("Shared FP64 moving grid", len(nodes), len(ell), flush=True)
+    else:
+        (chi, measure), log["fiducial_s"] = measured(reference, solver, cpu, prep, len(x[0]))
+        before = time.perf_counter()
+        raw, tables, info = common_grid.build(
+            solver.model.SS, solver.angular, chi, measure, method=method, lens_width=2, radials=3
+        )
+        jax.block_until_ready(tables)
+        log["common_setup_s"] = time.perf_counter() - before
+        common = pipeline.projection(decode, raw, args.width)
+        log.update(
+            fiducial=FIDUCIAL,
+            reference_sha256=digest((chi, measure)),
+            common=info,
+            moving=optical.options(),
+            width=args.width,
+            precision="FP64 except optional radial products",
+        )
+        save(args.out, "reference", chi=chi, measure=measure, rows=np.asarray(FIDUCIAL))
+        snapshot(args.out, log)
+        print("FP64 grid frozen", info["table_bytes"], log["common_setup_s"], flush=True)
 
     def lensed(f):
         @jax.jit
@@ -84,11 +111,17 @@ def compare(args):
 
         return optics
 
-    shared = lensed(common)
-    layouts = {"moving": (lensed(moving), fresh), "common": (shared, tables)}
-    if args.single_tables:
-        compact, log["cast_s"] = measured(cheaper_storage, tables)
-        layouts["storage32"] = (shared, compact)
+    original = lensed(moving)
+    layouts = {"moving": (original, fresh)}
+    if args.multipoles:
+        # Reuse one compiled executable. Only a constant-size array argument changes.
+        layouts.update({name: (original, geometry) for name, geometry in variants.items()})
+    else:
+        shared = lensed(common)
+        layouts["common"] = (shared, tables)
+        if args.single_tables:
+            compact, log["cast_s"] = measured(cheaper_storage, tables)
+            layouts["storage32"] = (shared, compact)
     orders = list(permutations(layouts))
 
     def prepare(i):
@@ -134,7 +167,7 @@ def compare(args):
             len(x),
             round(ode, 4),
             *(round(timing[s]["project_score_s"], 4) for s in layouts),
-            timing["common"]["component_max"][:3],
+            timing["quintic" if args.multipoles else "common"]["component_max"][:3],
             flush=True,
         )
         return None, dict(transfer_s=transfer)
@@ -151,4 +184,9 @@ if __name__ == "__main__":
     p.add_argument("--width", type=int, choices=(2, 4, 8, 16), default=16)
     p.add_argument("--method", choices=ANGLE_MAPS, default="combined")
     p.add_argument("--single-tables", action="store_true")
+    p.add_argument(
+        "--multipoles",
+        action="store_true",
+        help="Compare the same moving FP64 projector with three pre-lensing power maps",
+    )
     compare(p.parse_args())

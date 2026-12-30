@@ -21,8 +21,12 @@ from .paired import add_bands
 def clocks(log):
     sequence = [log["calls"][str(i)] for i in range(len(log["calls"]))]
     arms = tuple(sequence[0]["order"])
-    if arms not in (("moving", "common"), ("moving", "common", "storage32")):
-        raise ValueError("Missing native and common control or unknown layout")
+    if arms not in (
+        ("moving", "common"),
+        ("moving", "common", "storage32"),
+        ("moving", "quintic", "weighted"),
+    ):
+        raise ValueError("Missing the moving control or unknown optical layout")
     schedule = list(permutations(arms))
     if len(sequence) <= 6 or (len(sequence) - 6) % len(schedule):
         raise ValueError("Incomplete set of alternating measurements")
@@ -88,16 +92,38 @@ def report(out, control, tight, bands_data=None):
         or not log["atomic_rates"]
         or log["options"]["nominal"]["tighten"] != 1.0
         or log["refinement"]["max_step"] != 0.03
-        or log["common"]["storage"] != "float64"
-        or log["common"]["schedule"]["radials"] != 3
-        or tuple(log["fiducial"]) != FIDUCIAL
     ):
         raise ValueError("Incomplete or incompatible physical run")
     np.testing.assert_array_equal(ids, log["rounds"])
+    multipoles = "multipole_maps" in log
     with np.load(folder / "reference.npz", allow_pickle=False) as f:
-        np.testing.assert_array_equal(f["rows"], FIDUCIAL)
-        if digest((f["chi"], f["measure"])) != log["reference_sha256"]:
-            raise ValueError("Reference distances or quadrature coefficients changed")
+        if multipoles:
+            from projection.multipoles import matrix
+            from abcmb.utils import bessel
+
+            if log["width"] != 2 or log["precision"] != "FP64" or "common" in log:
+                raise ValueError("Inconsistent moving-grid multipole comparison")
+            nodes = np.asarray(bessel.table_ells(bessel.table_indices(2, 3762)))
+            ell = np.arange(2, 3763)
+            np.testing.assert_array_equal(f["nodes"], nodes)
+            np.testing.assert_array_equal(f["ell"], ell)
+            for name, degree, dl in (
+                ("moving", 3, False),
+                ("quintic", 5, False),
+                ("weighted", 5, True),
+            ):
+                if digest(f[name]) != log["multipole_maps"][name]:
+                    raise ValueError("Changed multipole operator")
+                np.testing.assert_allclose(
+                    f[name], matrix(nodes, ell, degree=degree, dl=dl), rtol=1e-11, atol=1e-13
+                )
+        else:
+            if log["common"]["storage"] != "float64" or log["common"]["schedule"]["radials"] != 3:
+                raise ValueError("Unexpected common table")
+            np.testing.assert_array_equal(log["fiducial"], FIDUCIAL)
+            np.testing.assert_array_equal(f["rows"], FIDUCIAL)
+            if digest((f["chi"], f["measure"])) != log["reference_sha256"]:
+                raise ValueError("Reference distances or quadrature coefficients changed")
     speed = clocks(log)
     sky = dict(retained=original)
     terms = dict(retained=np.zeros_like(d[..., :3]))
@@ -111,9 +137,23 @@ def report(out, control, tight, bands_data=None):
                     raise ValueError("Physical status or adaptive counters changed")
     sky["tight"], v, worker = class_run(tight, "tight", TIGHT, base, ids, parent, x, ref[..., 3])
     terms["tight"] = v - d[..., :3]
-    pairs = [("retained", "moving"), ("moving", "common"), ("common", "tight"), ("moving", "tight")]
-    if "storage32" in speed:
-        pairs.extend([("common", "storage32"), ("moving", "storage32")])
+    pairs = [("retained", "moving"), ("moving", "tight")]
+    if multipoles:
+        if set(speed) != {"moving", "quintic", "weighted"}:
+            raise ValueError("Incomplete spline control")
+        pairs.extend(
+            [
+                ("moving", "quintic"),
+                ("moving", "weighted"),
+                ("quintic", "weighted"),
+                ("quintic", "tight"),
+                ("weighted", "tight"),
+            ]
+        )
+    else:
+        pairs.extend([("moving", "common"), ("common", "tight")])
+        if "storage32" in speed:
+            pairs.extend([("common", "storage32"), ("moving", "storage32")])
     stats = {}
     residuals = {}
     for a, b in pairs:
@@ -128,7 +168,18 @@ def report(out, control, tight, bands_data=None):
             x,
             sky,
             terms,
-            {k: v for k, v in stats.items() if k in ("moving_to_common", "common_to_storage32")},
+            {
+                k: v
+                for k, v in stats.items()
+                if k
+                in (
+                    "moving_to_common",
+                    "common_to_storage32",
+                    "moving_to_quintic",
+                    "quintic_to_tight",
+                    "weighted_to_tight",
+                )
+            },
         )
     trace = telemetry(out / "gpu_samples.csv")
     selected = trace[(trace[:, 0] >= log["start"]) & (trace[:, 0] <= log["end"])]
@@ -141,9 +192,12 @@ def report(out, control, tight, bands_data=None):
         peak_MiB=float(selected[:, 1].max()),
         wall_s=log["end"] - log["start"],
         queue_s=log["queue"]["wall_s"],
-        common=log["common"],
         width=log["width"],
-        fiducial=log["fiducial"],
+        **(
+            dict(multipole_maps=log["multipole_maps"], moving=log["moving"])
+            if multipoles
+            else dict(common=log["common"], fiducial=log["fiducial"])
+        ),
         setup={
             k: log[k]
             for k in ("moving_setup_s", "common_setup_s", "fiducial_s", "cast_s")
