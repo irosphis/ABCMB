@@ -41,3 +41,9 @@ force component was 4.13e-13. The triangular metric factor differed by
 5.11e-12 in relative Frobenius norm. This verifies the input and score
 boundary. GPU startup savings and effective samples per second require
 a separate production measurement.
+
+## Physical runs
+
+The [paired T4 results](LINEAR-RESPONSE.md) report the 16-chain
+measurements with and without charging the original pilot derivative
+call. They use the same prepared bank in both arms.

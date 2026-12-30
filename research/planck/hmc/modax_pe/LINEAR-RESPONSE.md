@@ -88,3 +88,97 @@ python -m modax_pe.check_timescale linear-analytic.json \
   --separate-foreground --pilot-kicks --linear-response
 python -m pytest -q modax_pe/test_response_basis.py modax_pe/test_pilot_kicks.py
 ```
+
+## Paired physical chains on T4
+
+[Measurements](pilot-pair-t4.json) · [Corner](https://drive.google.com/file/d/1z4_dyXIchFIWLwpcXWRUaE-tJLixDzHH/view) ·
+[CLASS comparison](https://drive.google.com/file/d/1QX_3CiAg0V1GEIriE1Zi55hTia4mkI_Y/view) ·
+[Measured revision](https://github.com/irosphis/ABCMB/tree/bd3c4ace665c37b42598f4479204774489cd17ff)
+
+We compared the mean and affine responses in separate 16-chain runs
+of 512 transitions. Both discarded the first 128 rounds. We verified
+the hashes of the pilot bank, origin and metric. The **entire**
+sequence of initial momenta and random keys agreed. This gives a paired
+experiment. Never combine these samples as independent chains.
+Both used a 16-wide physical modax solve and the full
+[ordered projection with two optical kernels](../projection/PANELS.md).
+Only the proposal response differs. Each acceptance calculation used
+the moving FP64 sky at the trial position, all foreground terms, Plik,
+Commander and raw SimAll. There was no lensing reconstruction likelihood.
+
+| Measurement | Mean response | Affine response |
+| --- | ---: | ---: |
+| Primary proposals accepted out of 8,192 | 6,323 | 6,389 |
+| Absolute log acceptance ratio, median | 0.3683 | 0.3647 |
+| Absolute log acceptance ratio, 99th percentile | 2.448 | 1.885 |
+| Log acceptance ratio RMS | 0.7358 | 0.6289 |
+| Decisions changed if SimAll were omitted from the ratio | 2,144 | 2,037 |
+| Mean squared cosmological jump per dimension | 1.3332 | 1.3850 |
+| Warm seconds per 16 proposals | 3.6743 | 3.4509 |
+| Physical endpoint probe, seconds per 16 | 3.2789 | 3.0745 |
+| Scan compilation, s | 55.96 | 58.21 |
+| Solver process to final sample, s | 2,333.42 | 2,227.44 |
+| Peak sampled board memory, MiB | 5,075 | 5,081 |
+| Maximum rank split R-hat, 27 parameters | 1.00491 | 1.00397 |
+| Minimum bulk ESS | 2,198 | 2,159 |
+| Minimum tail ESS | 2,050 | 2,092 |
+| Minimum bulk ESS/s with bank available | 0.942 | 0.969 |
+| Minimum bulk ESS/s charging original derivative call | 0.798 | 0.815 |
+
+The jump statistic uses consecutive retained states, including repeats,
+whitened by the same six-coordinate CLASS covariance. The paired change
+was $+0.0518 \pm 0.0137$ per dimension. Thirteen of sixteen chains showed
+an increase. The acceptance fraction rose by $0.81 \pm 0.56$ percentage
+points. Errors are sample standard errors across matched chain IDs,
+conditional on the shared bank. A better direction at a single position
+does not ensure an equally large gain in the finite trajectory. Here
+the 99th percentile of the energy error fell considerably while the
+median barely moved.
+
+The common physical endpoint itself ran 0.204 s faster on the second
+allocation, accounting for most of the 0.223 s difference between warm
+rounds. The comparison cannot attribute that speed difference to
+the affine formula. The minimum bulk ESS fell slightly. We retained
+the affine option for the next population experiment on the strength
+of its smaller large errors and larger paired movement.
+
+The 421.17 s charge is the one-time physical derivative evaluation
+recorded in the [source pilot](PILOT-RESPONSE.md). The reuse rate
+excludes this charge. The second rate includes it once per experiment.
+Both rates include the rest of the current solver process through
+the last sample. Neither includes cloud provisioning or file transfer.
+
+The 128 reverse paths in each arm had maximum coordinate errors below
+$4.45\times10^{-16}$ and absolute log-ratio closure errors below
+$3.14\times10^{-6}$. No reverse SimAll value changed. CPU Cobaya/clipy
+rescored 2,096 saved rows per arm within $6.83\times10^{-12}$ per
+component. The saved impulse replay covered 1,024 positions per arm,
+with maximum absolute response error below $3.01\times10^{-13}$.
+This last check reproduces the chosen approximation. The earlier
+independent physical Jacobian comparison measures its actual error.
+
+### Exact commands and records
+
+Use the [physical driver](RUN.md) with the verified bank and a fresh
+output directory for each run. Supply the original bank digest from the
+numeric record. Add **--linear-response** only for the second arm.
+
+~~~bash
+python "$HMC/modax_pe/physical_run.py" response "$WORK" \
+  --positions "$POSITIONS" --data "$DATA" --seed 453112 \
+  --pilot-bank pilot.npz --bank-sha256 "$PIN" --wide-endpoint \
+  --endpoint-sky ordered-combined --blocks 64
+~~~
+
+Mean response archives
+
+[Part 1 of 3](https://drive.google.com/file/d/1Rmzt38q5ccTakoRfHHxatgwWHvZGkVzM/view) ·
+[Part 2 of 3](https://drive.google.com/file/d/1AsgyygAjI_TzJVu-Q3wCUnj6UQF5KAo2/view) ·
+[Part 3 of 3](https://drive.google.com/file/d/1y1HKwAAiKdxF8bbfuP54mHip0WD2Qv_b/view)
+
+Affine response archives
+
+[Part 1 of 4](https://drive.google.com/file/d/1tfJD8JV0qy6c71HGKIeQH0MDQZ7nUe3C/view) ·
+[Part 2 of 4](https://drive.google.com/file/d/1uAJ3Izo2MkyYtwBDriCC4-ngIIR5hjcj/view) ·
+[Part 3 of 4](https://drive.google.com/file/d/1u3PRg4v2Hqqy6AKOpXER_FPlNWY84fFL/view) ·
+[Part 4 of 4](https://drive.google.com/file/d/1rTzWj_ki3BE4Ax4Lpi0e6GZEB0ijfJLq/view)
