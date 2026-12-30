@@ -140,3 +140,36 @@ is explicit in the plot caption and in the analysis, with a copy
 of the operator and its checksum bound to the checkpoint. Reject
 continuation under a changed operator. Keep the draws from different
 interpolations separate.
+
+## Unlensed CLASS check
+
+[Eight points, exact node list, settings and channel errors](raw-multipoles.json)
+
+CLASS 3.4.4 supplied dense unlensed power at eight positions from
+the original 768. These runs took a total of 1,099.56 s in a
+single-threaded worker sharing the CPU with other reference runs.
+The measured range 2 through 2508 contains 98 knots and 2,409
+omitted multipoles. The last three numerical columns below are RMS
+errors in $D_\ell$ in square microkelvin, pooled over the eight
+positions and those omitted multipoles only. The row norm is the
+largest sum of absolute coefficients on the entire input grid
+through 3762. It bounds amplification of an absolute perturbation
+of the supplied $C_\ell$ values in the infinity norm.
+
+| Degree | Variable | Row norm | TT | TE | EE |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | Cl | 1.979 | 0.232523 | 0.033005 | 0.006015 |
+| 3 | Dl | 1.935 | 0.256357 | 0.034722 | 0.006205 |
+| 5 | Cl | 4.666 | 0.024965 | 0.002360 | 0.000432 |
+| 5 | Dl | 4.465 | 0.027823 | 0.002510 | 0.000388 |
+| 7 | Cl | 13.870 | 0.027134 | 0.002655 | 0.000434 |
+| 7 | Dl | 12.836 | 0.026597 | 0.002525 | 0.000406 |
+
+The fifth-degree Cl map cuts these three RMS errors by factors
+of 9.31, 13.98 and 13.93 compared with native cubic interpolation.
+The Dl version has the smallest EE residual. Raising the degree
+from five to seven increases the worst amplification bound by
+almost a factor of three for both variables, with little benefit
+to the measured RMS. The two fifth-degree maps advance to the
+physical comparison. The raw reconstruction test alone cannot
+determine which one gives better cosmological parameter estimates.
