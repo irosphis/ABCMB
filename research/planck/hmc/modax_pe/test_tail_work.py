@@ -90,3 +90,31 @@ def test_split_table_sharing(monkeypatch):
         mixed = name.startswith("residual")
         assert (context[0][-1].dtype == np.uint64) == mixed
         assert calls[False, name] == calls[True, name] == (name if mixed else name + "64")
+
+
+def test_combined_experiment_shares_radial_operator(monkeypatch):
+    import jax
+    from projection import angular
+    from . import split_model
+
+    monkeypatch.setattr(angular, "geometry", lambda _: ())
+    monkeypatch.setattr(split_model, "moving", lambda *a, **kw: kw)
+    table = np.array([[2.0, 3.0, 0.0, 29.71, 0.0, 28.096, 0.0, 32.773]])
+    inputs, calls, _ = tail.build(
+        None,
+        None,
+        (table, np.ones((1, 3, 50))),
+        (),
+        jax.devices("cpu")[0],
+        reciprocals=True,
+        blocks=True,
+        include_angles=True,
+    )
+    assert tuple(inputs) == tail.OPTICAL
+    for name in tail.ANGULAR:
+        assert inputs[name] is inputs["ordered"]
+        assert calls[False, name]["radial"] == "ordered64"
+        assert calls[True, name]["angle"] == (None if name == "response" else name)
+        assert calls[True, name]["response"] == (name == "response")
+    for i in range(0, 6, 2):
+        assert tail.order(i, tail.OPTICAL) == tail.order(i + 1, tail.OPTICAL)[::-1]

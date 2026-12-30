@@ -12,15 +12,19 @@ HERE = Path(__file__).resolve().parent
 SPAN = 24
 
 
-def source():
-    return f"#define SPAN {SPAN}\n" + (HERE / "angular_sum.cu").read_text()
+def source(columns=1):
+    if type(columns) is not int or not 1 <= columns <= 7:
+        raise ValueError("Require the primal and at most six directional powers")
+    return (
+        f"#define SPAN {SPAN}\n#define COLUMNS {columns}\n" + (HERE / "angular_sum.cu").read_text()
+    )
 
 
-def translation_unit():
+def translation_unit(columns=1):
     from research.planck.hmc.operator.device.binding import cuda_unit
 
     handler = (HERE / "angular_sum.cc").read_text().replace("@SPAN@", str(SPAN))
-    return cuda_unit("angular_sum", source(), handler)
+    return cuda_unit("angular_sum", source(columns), handler.replace("@COLUMNS@", str(columns)))
 
 
 def differentiated(launch):
@@ -52,10 +56,11 @@ def differentiated(launch):
     return evaluate
 
 
-def make_call():
+def launcher(columns):
     from research.planck.hmc.operator.device.binding import register
 
-    target = register(translation_unit())
+    target = register(translation_unit(columns))
+    rows, factors = (1, 14) if columns == 1 else (columns + 2, 42)
 
     def launch(table, mult, powers, angles):
         nt, fields, nl, width = table.shape
@@ -65,13 +70,17 @@ def make_call():
             or nl < 1
             or nt < 1
             or mult.shape != (nl, 12)
-            or powers.shape != (3, nl)
-            or angles.shape != (nt, 14, width)
+            or powers.shape != (3 * columns, nl)
+            or angles.shape != (nt, factors, width)
             or any(x.dtype != jnp.float64 for x in (table, mult, powers, angles))
         ):
             raise ValueError("Expected FP64 angular geometry and powers")
-        shape = (nt, (nl + SPAN - 1) // SPAN, 4, width)
+        shape = (nt, (nl + SPAN - 1) // SPAN, 4 * rows, width)
         dst = jax.ShapeDtypeStruct(shape, jnp.float64)
         return jax.ffi.ffi_call(target, dst, vmap_method="sequential")(table, mult, powers, angles)
 
-    return differentiated(launch)
+    return launch
+
+
+def make_call():
+    return differentiated(launcher(1))

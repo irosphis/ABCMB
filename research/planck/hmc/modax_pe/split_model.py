@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import pipeline
-from .stream import full_inputs, moving_projector, paired_background
+from .stream import angle_method, full_inputs, moving_projector, paired_background
 
 
 def checked(history, stats, project, args, samples):
@@ -21,9 +21,11 @@ def checked(history, stats, project, args, samples):
     return jnp.where(valid[:, None, None], c, jnp.nan), jac
 
 
-def moving(ss, decode, dual, *, factored=False, radial=None):
+def moving(ss, decode, dual, *, factored=False, radial=None, angle=None, response=False):
     """Keep the moving native grid and all angular samples in each optical comparison."""
-    call = moving_projector(ss, dual, radial=radial, factored=factored)
+    call = moving_projector(
+        ss, dual, radial=radial, factored=factored, angle=angle, response=response
+    )
 
     def project(table, z, dz, dp, pt, dpt, angular, _):
         return call(table, z, dz, dp, pt, dpt, angular)
@@ -35,7 +37,12 @@ def endpoint_sky(solver, decode, variant):
     """Choose one moving FP64 projection once, for every accepted or proposed state."""
     table, angular, projection = full_inputs(solver, variant)
     sky = moving(
-        solver.model.SS, decode, False, factored=variant != "native", radial=projection.radial
+        solver.model.SS,
+        decode,
+        False,
+        factored=variant != "native",
+        radial=projection.radial,
+        angle=angle_method(variant),
     )
     return sky, (table, angular, ()), projection
 
@@ -119,7 +126,9 @@ def build(
         )
     if getattr(solver, "external_ode", False):
         if not offline or double_compiler is None:
-            raise ValueError("The external reader requires a stored pilot and an FP64 modax endpoint")
+            raise ValueError(
+                "The external reader requires a stored pilot and an FP64 modax endpoint"
+            )
         endpoint_background = solver.host_values
     else:
         endpoint_background = (

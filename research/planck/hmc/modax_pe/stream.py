@@ -10,7 +10,15 @@ import numpy as np
 from .bridge import host_tree
 
 PAIRED_SKIES = ("paired", "packed", "inverse", "ordered", "crossing", "medium", "short")
-FULL_SKIES = ("native", "linear", *PAIRED_SKIES)
+ANGLE_MAPS = ("factored", "separate", "fused")
+ANGLE_SKIES = tuple("ordered-" + tag for tag in ANGLE_MAPS)
+FULL_SKIES = ("native", "linear", *PAIRED_SKIES, *ANGLE_SKIES)
+
+
+def angle_method(variant):
+    if variant not in FULL_SKIES:
+        raise ValueError("Unknown moving sky")
+    return variant.partition("-")[2] or None
 
 
 def paired_background(native, example, *, dual=True, split=False, workers=1, ahead=None):
@@ -91,6 +99,7 @@ def full_inputs(solver, variant):
 
     if variant not in FULL_SKIES or solver.projection != Projection():
         raise ValueError("Require an unmodified full-angle FP64 geometry")
+    variant = variant.partition("-")[0]
     table, angular = solver.table, solver.angular
     if variant != "native":
         angular = (angular, lens_map.build(solver.model.SS))
@@ -101,12 +110,20 @@ def full_inputs(solver, variant):
     return table, angular, solver.projection
 
 
-def moving_projector(ss, dual, *, radial=None, factored=False, response=False):
+def moving_projector(ss, dual, *, radial=None, factored=False, response=False, angle=None):
     """Share the same panel algebra between direct gradients and split proposals."""
     from projection import angular, channels, lens_map
     from projection.radial import projector
 
     kwargs = dict(source=channels.source(ss), lensing=lens_map.from_nodes) if factored else {}
+    if angle is not None:
+        from projection.moving_angles import build as optics
+
+        if not factored:
+            raise ValueError("A separated angular map requires linear lens inputs")
+        return projector(
+            ss, dual, radial, "full", source=channels.source(ss), optical=optics(ss, angle, dual)
+        )
     if response:
         if not dual:
             raise ValueError("An angular response requires a differentiated projector")
@@ -135,6 +152,7 @@ def build(solver, example, options, *, workers=1, variant="native", response=Fal
         radial=projection.radial,
         factored=variant != "native",
         response=response,
+        angle=angle_method(variant),
     )
     context = jax.block_until_ready((table, angular))
     return (

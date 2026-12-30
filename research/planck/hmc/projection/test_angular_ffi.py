@@ -9,13 +9,13 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from . import angular
+from . import angular, angular_columns
 from . import angular_blocks as ab
 from . import angular_ffi as op
 from .test_angular_blocks import geometry
 
 
-def compile_body(tmp):
+def compile_body(tmp, columns=1):
     compiler = shutil.which("g++")
     if compiler is None:
         pytest.skip("C++ compiler missing")
@@ -27,7 +27,7 @@ def compile_body(tmp):
 #define HOST_CHECK 1
 using namespace std;
 """
-        + op.source()
+        + op.source(columns)
         + """
 extern "C" void replay(const double* d, const double* m, const double* p,
   const double* a, double* out, int tiles,int nl,int width) {
@@ -35,13 +35,13 @@ extern "C" void replay(const double* d, const double* m, const double* p,
     const int count=(nl+SPAN-1)/SPAN;
     for (int i=0;i<count;i++)
       for(int lane=0;lane<width;lane++)
-        piece(d+t*12*nl*width,m,p,a+t*14*width,out+(t*count+i)*4*width,
+        piece(d+t*12*nl*width,m,p,a+t*FACTORS*width,out+(t*count+i)*4*ROWS*width,
               SPAN*i,min(nl,SPAN*(i+1)),nl,width,lane);
   }
 }
 """
     )
-    path = tmp / "sum.so"
+    path = tmp / f"sum-{columns}.so"
     subprocess.run(
         [
             compiler,
@@ -127,3 +127,79 @@ def test_external_response():
         measured = jax.jit(transform(lambda z: run(z, True)))(x)
         expected = jax.jit(transform(lambda z: run(z, False)))(x)
         np.testing.assert_allclose(measured, expected, rtol=1e-10, atol=1e-12)
+
+
+def host_launch(tmp, columns):
+    """Run the complete multipole body on CPU with the CUDA buffer layout."""
+    call = compile_body(tmp, columns)
+
+    def launch(d, mult, powers, angles):
+        nt, nfield, nl, width = d.shape
+        assert nfield == 12 and mult.shape == (nl, 12)
+        assert powers.shape == (3 * columns, nl)
+        assert angles.shape == (nt, 42 if columns > 1 else 14, width)
+        nrows = columns + 2 if columns > 1 else 1
+        shape = (nt, (nl + op.SPAN - 1) // op.SPAN, 4 * nrows, width)
+        result = np.full(shape, np.nan)
+        inputs = (d, mult, powers, angles)
+        call(*(np.ascontiguousarray(x) for x in inputs), result, nt, nl, width)
+        return jnp.asarray(result)
+
+    return launch
+
+
+@pytest.mark.parametrize("count", [2, 7])
+def test_packed_columns(count, tmp_path):
+    geom = geometry(73, 59)
+    x = np.random.default_rng(300).normal(size=(count, 4, 73))
+    # Include a direction changing only the deflections.
+    x[:, 3] *= 1e-13
+    x[-1, :3] = 0
+    data = jnp.asarray(x)
+    launch = host_launch(tmp_path, count)
+    result = angular_columns.apply(geom, data[:, :3], data[:, 3], 54, launch)
+
+    def original(z):
+        t, te, ee, _, bb = angular.correlate(geom, z[:3], z[3], 54)
+        return jnp.stack((t, ee, bb, te))
+
+    y, dy = jax.vmap(lambda v: jax.jvp(original, (data[0],), (v,)), out_axes=(None, 0))(data[1:])
+    np.testing.assert_allclose(result[0], y, rtol=3e-11, atol=2e-13)
+    np.testing.assert_allclose(result[1:], dy, rtol=3e-11, atol=2e-13)
+    with pytest.raises(ValueError):
+        angular_columns.apply(geom, data[:, :3], data[1:, 3], 54, launch)
+
+
+def replay(tmp, path, out):
+    """Validate the JIT graph at physical dimensions with host launches."""
+    from . import angular_bench
+
+    def implementation(columns):
+        call = host_launch(tmp, columns)
+        rows = 1 if columns == 1 else columns + 2
+
+        def launch(table, mult, powers, angles):
+            nt, _, nl, width = table.shape
+            shape = (nt, (nl + op.SPAN - 1) // op.SPAN, 4 * rows, width)
+            return jax.pure_callback(
+                call,
+                jax.ShapeDtypeStruct(shape, jnp.float64),
+                table,
+                mult,
+                powers,
+                angles,
+                vmap_method="sequential",
+            )
+
+        return launch
+
+    return angular_bench.run(path, out, 0, False, host_launcher=implementation)
+
+
+if __name__ == "__main__":
+    import sys
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as directory:
+        replay(Path(directory), Path(sys.argv[1]), Path(sys.argv[2]))

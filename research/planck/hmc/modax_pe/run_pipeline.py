@@ -478,6 +478,7 @@ def run(args):
             reciprocals=True,
             layouts=args.radial_layouts,
             blocks=args.radial_blocks,
+            include_angles=args.moving_angles,
         )
         from .radial_parts import probe
 
@@ -490,7 +491,7 @@ def run(args):
             full,
             target,
             secant,
-            profile=probe(ss, decode, tuple(full[0])),
+            profile=probe(ss, decode, tuple(k for k in full[0] if k not in tail_work.ANGULAR)),
         )
     else:
         state = exercise(False, None, None, None)
@@ -566,6 +567,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Apply delayed optical-depth propagation and profile tangent elision and radiation time",
     )
+    p.add_argument(
+        "--moving-angles",
+        action="store_true",
+        help="Compare full angular maps on the ordered radial path",
+    )
     variants = p.add_mutually_exclusive_group()
     variants.add_argument(
         "--radial-blocks", action="store_true", help="Profile split panels and mixed residuals"
@@ -592,6 +598,8 @@ if __name__ == "__main__":
         help="Emit optical and matter fields before combining a fixed number of wave tiles",
     )
     args = p.parse_args()
+    if args.moving_angles and not args.radial_blocks:
+        p.error("--moving-angles requires --radial-blocks")
     if (args.radial_layouts or args.radial_blocks) and not args.radial_reciprocals:
         p.error("Coefficient layouts require --radial-reciprocals")
     if args.integrated_score and (

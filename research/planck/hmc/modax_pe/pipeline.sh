@@ -21,6 +21,9 @@ fi
 if [[ ${12:-} == paired ]]; then
     extra+=(--paired-debye)
     budget=9000
+elif [[ ${12:-} == angles ]]; then
+    extra+=(--radial-reciprocals --radial-blocks --moving-angles)
+    budget=10800
 elif [[ ${12:-} == blocks ]]; then
     extra+=(--radial-reciprocals --radial-blocks)
     budget=10800

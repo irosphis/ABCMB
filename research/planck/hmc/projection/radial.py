@@ -152,7 +152,7 @@ def node_spectra(ss, transfers, p):
     return jnp.trapezoid(jnp.stack((tt*tt, tt*ee, ee*ee))*power, k, axis=-1)
 
 
-def projector(ss, diff, precision=None, support="full", *, source=weighted, lensing=from_nodes):
+def projector(ss, diff, precision=None, support="full", *, source=weighted, lensing=from_nodes, optical=None):
     """Project on the moving grid. Supply precomputed radial and angular geometry."""
     launch = make_call(5 if diff else 1, precision, support)
     active = np.array([True]*4 + [False]*2)
@@ -185,6 +185,8 @@ def projector(ss, diff, precision=None, support="full", *, source=weighted, lens
         tangent = None if dz is None else (
             pad_directions(tr[1:], active), pad_directions(dpt, active),
             pad_directions(dz[0], active), dp)
+        if optical is not None:
+            return optical(angular, (tr[0], pt, *z), tangent)
         return jvp_stage(jax.vmap(lens), (tr[0], pt, *z), tangent)
 
     return project

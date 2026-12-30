@@ -7,13 +7,16 @@ import numpy as np
 
 from .measure import measured, save, snapshot
 from .regime_cost import order
+from .stream import ANGLE_MAPS
 
 
 LABELS = ("native", "linear", "paired")
 RECIPROCALS = ("packed", "inverse", "ordered")
 LAYOUTS = RECIPROCALS + ("crossing", "medium", "short")
 BLOCKS = ("packed", "ordered", "short", "blocks", "residual6", "residual4")
-COMPARISONS = (RECIPROCALS, LAYOUTS, BLOCKS)
+ANGULAR = ("response", *ANGLE_MAPS)
+OPTICAL = BLOCKS + ANGULAR
+COMPARISONS = (RECIPROCALS, LAYOUTS, BLOCKS, OPTICAL)
 
 
 def method(name):
@@ -21,7 +24,18 @@ def method(name):
     return name if name in ("residual4", "residual6") else name + "64"
 
 
-def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False, blocks=False):
+def build(
+    ss,
+    decode,
+    table,
+    maps,
+    device,
+    *,
+    reciprocals=False,
+    layouts=False,
+    blocks=False,
+    include_angles=False,
+):
     from projection.angular import geometry
     from projection.debye_pair import coefficients, pack
     from .split_model import moving
@@ -78,6 +92,12 @@ def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False, 
             )
             contexts[name] = ((*base, nodes), (angles, maps), ())
             extra[name] = dict(bytes=nodes.nbytes, setup_s=seconds)
+    if include_angles:
+        if not blocks:
+            raise ValueError("The combined probe requires the radial block control")
+        for name in ANGULAR:
+            contexts[name] = contexts["ordered"]
+        data["angular_radial"] = "ordered"
     calls = {}
     for dual in (False, True):
         for name in contexts:
@@ -86,7 +106,11 @@ def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False, 
                 decode,
                 dual,
                 factored=name != "native",
-                radial=None if name in ("native", "linear") else method(name),
+                radial=None
+                if name in ("native", "linear")
+                else method("ordered" if name in ANGULAR else name),
+                angle=name if name in ANGLE_MAPS else None,
+                response=dual and name == "response",
             )
     return contexts, calls, data
 
@@ -153,7 +177,7 @@ def compare(folder, log, x, recorded, prepare, project, target, secant, *, profi
         info["runs"].append(elapsed)
         snapshot(folder, log)
         print(
-            "Moving projections" if labels == BLOCKS else "FP64 optical projections",
+            "Moving projections" if labels in (BLOCKS, OPTICAL) else "FP64 optical projections",
             i + 1,
             [[round(v[n]["projection_s"], 4) for n in labels] for v in elapsed.values()],
             flush=True,
@@ -182,7 +206,9 @@ def summarize(folder, log):
             median={k: float(np.median([r[k] for r in rows])) for k in rows[0] if k.endswith("_s")},
             max_Dl=max(r["max_Dl"] for r in rows),
             transfer_differences={
-                k: max(r["transfer_differences"][k] for r in rows) for k in labels[1:]
+                k: max(r["transfer_differences"][k] for r in rows)
+                for k in labels[1:]
+                if k not in ANGULAR
             },
             records=rows,
         )

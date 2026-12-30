@@ -63,6 +63,11 @@ def ordering_options(config, *, storage=False):
 
 def order(i, labels):
     """Rotate the first launch, then reverse the second half of a six-batch comparison."""
+    if len(labels) == 10:
+        # Three distinct rotations and their reversals balance pair order.
+        shift = 3 * (i // 2) % 10
+        row = labels[shift:] + labels[:shift]
+        return row if i % 2 == 0 else row[::-1]
     if len(labels) == 7:
         # Reverse each adjacent pair. Every arm precedes any other exactly three times.
         shift = (2 * (i // 2)) % 7

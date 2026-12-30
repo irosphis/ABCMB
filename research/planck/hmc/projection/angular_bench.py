@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from . import angular
+from . import angular, angular_columns, angular_ffi
 from . import angular_blocks as ab
 
 HEADER = "1322623ee851f919e13e0eef942b1f1d7c59afb3c24fea5c779bc667f8733755"
@@ -19,12 +19,21 @@ HEADER = "1322623ee851f919e13e0eef942b1f1d7c59afb3c24fea5c779bc667f8733755"
 
 def projection(method, joint, nout, kernel=None):
     """Prepare one optical map. Inputs 0:3 are unlensed TT, TE, EE. Input 3 is phi-phi."""
-    if method not in ("control", "factored", "separate", "fused") or (method == "fused") != (
-        kernel is not None
-    ):
+    if method not in ("control", "factored", "separate", "fused", "columns") or (
+        method in ("fused", "columns")
+    ) != (kernel is not None):
         raise ValueError("Unexpected angular method or kernel")
 
     def run(geom, data):
+        if method == "columns" and joint:
+
+            def columns(x):
+                out = angular_columns.apply(geom, x[:, :3], x[:, 3], nout, kernel)
+                return jnp.pad(out, ((0, 0), (0, 0), (2, 0))) * (2.7255e6) ** 2
+
+            result = jax.vmap(columns, in_axes=1, out_axes=1)(data)
+            return result[0], result[1:]
+
         def one(x):
             args = geom, x[:3], x[3], nout
             if method == "control":
@@ -63,7 +72,7 @@ def accuracy(value, ref):
     }
 
 
-def run(path, output, count, device_kernel):
+def run(path, output, count, device_kernel, *, host_launcher=None):
     if not jax.config.x64_enabled or count < 0 or count % 2:
         raise ValueError("Require x64 and an even number of rounds")
     if hashlib.sha256(path.read_bytes()).hexdigest() != HEADER:
@@ -96,23 +105,32 @@ def run(path, output, count, device_kernel):
     }
     output.mkdir(exist_ok=True, parents=True)
     methods = ["control", "factored", "separate"]
-    kernel = None
+    kernels = {}
+    if host_launcher is not None:
+        if device_kernel or device.platform != "cpu" or count:
+            raise ValueError("Host C++ replays are for CPU validation only")
+        report["cpp_replay"] = True
+        kernels["fused"] = angular_ffi.differentiated(host_launcher(1))
+        kernels["columns"] = host_launcher(data.shape[0])
+        methods.extend(("fused", "columns"))
     if device_kernel:
-        from .angular_ffi import make_call
-
         if device.platform != "gpu":
             raise ValueError("The CUDA angular kernel needs a GPU")
         stamp = perf_counter()
-        kernel = make_call()
+        kernels["fused"] = angular_ffi.make_call()
+        kernels["columns"] = angular_ffi.launcher(data.shape[0])
         report["binding_s"] = perf_counter() - stamp
-        methods.append("fused")
+        methods.extend(("fused", "columns"))
     for joint, mode in ((False, "value"), (True, "joint")):
         args = geom, jax.block_until_ready(jnp.asarray(data if joint else data[:1]))
         results = report[mode] = {}
         calls = {}
         control = None
         for method in methods:
-            fn = projection(method, joint, int(nout), kernel if method == "fused" else None)
+            # The two CUDA paths share the value kernel. Repeating it
+            # gives a second timing control at a different clock position.
+            name = "fused" if method == "columns" and not joint else method
+            fn = projection(name, joint, int(nout), kernels.get(name))
             t0 = perf_counter()
             call = calls[method] = fn.lower(*args).compile()
             t1 = perf_counter()

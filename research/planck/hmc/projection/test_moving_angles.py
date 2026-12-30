@@ -1,0 +1,90 @@
+"""Transfer to lensed spectra with explicit first-order columns on the CPU."""
+
+from types import SimpleNamespace
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from scipy.interpolate import CubicSpline
+
+from . import angular_ffi, lens_map, moving_angles, radial
+from .test_angular_blocks import geometry
+from .test_angular_ffi import host_launch
+from .test_primordial import data
+
+
+def sample():
+    rows = jnp.asarray(
+        [[0.022, 0.12, 0.68, 0.053, 3.04, 0.964], [0.023, 0.11, 0.70, 0.061, 3.12, 0.985]]
+    )
+    k = data(rows[0])[0].k[:7]
+    x = jnp.log(k)
+    slopes = CubicSpline(np.asarray(x), np.eye(len(x)), axis=0)(np.asarray(x), 1)
+    ell = jnp.arange(2, 75)
+    knots = np.linspace(2.0, 74.0, 17)
+    basis = CubicSpline(knots, np.eye(len(knots)), axis=0)(np.asarray(ell))
+    maps = lens_map.Maps(jnp.eye(len(x)), jnp.asarray(slopes), jnp.asarray(basis))
+    ss = SimpleNamespace(
+        ksets=True,
+        nonlinear=False,
+        k_pivot=0.05,
+        n_lna_lensing=21,
+        lnk_fine=x,
+        n_k_cmb=len(k),
+        lensing_ells=ell,
+        ells=ell[:55],
+        k_axis_transfer=k,
+    )
+    shape = jnp.asarray(np.random.default_rng(83).standard_normal((2, len(knots), len(k)))) * 0.1
+
+    def arguments(y):
+        def one(row):
+            pt, z = data(row)
+            return shape * jnp.exp(-row[3]) * (1 + row[2] * k), pt, *z
+
+        return jax.vmap(one)(y)
+
+    seeds = jnp.broadcast_to(jnp.eye(6)[:, None], (6, *rows.shape))
+    args, dargs = jax.vmap(lambda v: jax.jvp(arguments, (rows,), (v,)), out_axes=(None, 0))(seeds)
+    return ss, (geometry(), maps), args, dargs
+
+
+@pytest.mark.parametrize("method", ["factored", "separate", "fused"])
+def test_transfer_to_sky(method, tmp_path):
+    ss, context, args, dots = sample()
+
+    def original(context, a, da):
+        def one(tr, pt, bg, p):
+            raw = radial.node_spectra(ss, tr, p)
+            t, te, ee, _, bb = lens_map.from_nodes(ss, context, raw, pt, bg, p)
+            return jnp.pad(jnp.stack((t, ee, bb, te)), ((0, 0), (2, 0))) * (2.7255e6) ** 2
+
+        return jax.vmap(lambda d: jax.jvp(jax.vmap(one), a, d), out_axes=(None, 0))(da)
+
+    def implementation(count):
+        call = host_launch(tmp_path, count)
+
+        def launch(d, m, p, coeff):
+            nt, _, nl, w = d.shape
+            parts = (nl + angular_ffi.SPAN - 1) // angular_ffi.SPAN
+            out = (nt, parts, 4 if count == 1 else 4 * (count + 2), w)
+            return jax.pure_callback(
+                call, jax.ShapeDtypeStruct(out, d.dtype), d, m, p, coeff, vmap_method="sequential"
+            )
+
+        return launch
+
+    control, jac = jax.jit(original)(context, args, dots)
+    single = moving_angles.build(ss, method, False, launcher=implementation)
+    joint = moving_angles.build(ss, method, True, launcher=implementation)
+    result, none = jax.jit(single)(context, args, None)
+    value, deriv = jax.jit(joint)(context, args, dots)
+    assert none is None
+    assert result.shape == (2, 4, 57) and deriv.shape == (6, *result.shape)
+    for x, y in ((result, control), (value, control), (deriv, jac)):
+        assert np.isfinite(x).all()
+        assert np.count_nonzero(x[..., :2]) == 0
+        np.testing.assert_allclose(x, y, atol=2e-8, rtol=1e-10)
+    with pytest.raises(ValueError):
+        single(context, args, dots)

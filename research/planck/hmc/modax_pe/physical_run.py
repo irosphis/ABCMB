@@ -259,7 +259,17 @@ def main():
     )
     p.add_argument(
         "--endpoint-sky",
-        choices=("packed", "inverse", "ordered", "crossing", "medium", "short"),
+        choices=(
+            "packed",
+            "inverse",
+            "ordered",
+            "crossing",
+            "medium",
+            "short",
+            "ordered-factored",
+            "ordered-separate",
+            "ordered-fused",
+        ),
         default="packed",
         help="Full FP64 moving projection for acceptance",
     )

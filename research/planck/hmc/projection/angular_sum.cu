@@ -1,3 +1,32 @@
+// A single expression for all four correlations. Each angle coefficient
+// has two partials in the joint build. Multipole weights and Wigner
+// functions are constant. Only linear operations on these coefficients
+// are needed inside the brackets.
+#if COLUMNS == 1
+#define ROWS 1
+#define FACTORS 14
+using Term = double;
+__device__ __forceinline__ Term load(const double* a, int width, int j) {
+    return a[width*j];
+}
+#else
+#define ROWS (COLUMNS+2)
+#define FACTORS 42
+struct Term { double value, ds, dg; };
+__device__ __forceinline__ Term operator+(Term a, Term b) {
+    return {a.value+b.value, a.ds+b.ds, a.dg+b.dg};
+}
+__device__ __forceinline__ Term operator+(double a, Term b) {
+    return {a+b.value, b.ds, b.dg};
+}
+__device__ __forceinline__ Term operator*(double a, Term b) {
+    return {a*b.value, a*b.ds, a*b.dg};
+}
+__device__ __forceinline__ Term load(const double* a, int width, int j) {
+    return {a[width*j], a[width*(14+j)], a[width*(28+j)]};
+}
+#endif
+
 // One warp reads adjacent angles from a common Wigner row. Every lane
 // accumulates all four correlations from a small multipole interval.
 __device__ __forceinline__ void piece(
@@ -6,38 +35,58 @@ __device__ __forceinline__ void piece(
     double* __restrict__ out, int start, int end, int nl, int width, int lane
 ) {
     const int stride = nl*width;
-    // Angle coefficients remain fixed throughout the inner loop.
-    const double s=angles[lane], g=angles[width+lane], gg=angles[2*width+lane];
-    const double e=angles[3*width+lane], gg1=angles[4*width+lane];
-    const double e2=angles[5*width+lane], gg2=angles[6*width+lane];
-    const double g73=angles[7*width+lane], gg3=angles[8*width+lane];
-    const double g43=angles[9*width+lane], g103=angles[10*width+lane];
-    const double gg5=angles[11*width+lane], g23=angles[12*width+lane];
-    const double g53=angles[13*width+lane];
-    double xi=0., plus=0., minus=0., cross=0.;
+    const double* a = angles+lane;
+    const double s=a[0];
+    const auto g=load(a,width,1), gg=load(a,width,2), e=load(a,width,3);
+    const auto gg1=load(a,width,4), e2=load(a,width,5), gg2=load(a,width,6);
+    const auto g73=load(a,width,7), gg3=load(a,width,8), g43=load(a,width,9);
+    const auto g103=load(a,width,10), gg5=load(a,width,11);
+    const auto g23=load(a,width,12), g53=load(a,width,13);
+    double sum[ROWS][4] = {};
     #pragma unroll 1
     for (int i=start;i<end;++i) {
         const double* q = d+i*width+lane;
         const double* z = m+12*i;
         const double atten = exp(-z[0]*s);
-        const double common = e2+z[3]*gg2;
-        const double conv = z[5]*gg3, uu=z[2]*gg1;
-        const double t = q[0]*(1.+z[1]*gg)+q[2*stride]*(z[0]*g)+q[4*stride]*uu;
-        const double p = q[3*stride]*common+q[6*stride]*(z[4]*g73)+q[9*stride]*conv;
-        const double n = q[4*stride]*common+q[2*stride]*(z[6]*g43)+q[8*stride]*(z[7]*g103)
-                       + 0.5*q[0]*uu+q[11*stride]*(z[8]*gg5);
-        const double x = q[5*stride]*(e+z[11]*gg1)+q[stride]*(z[9]*g23)
-                       + q[7*stride]*(z[10]*g53)+0.5*q[10*stride]*conv;
+        const auto common = e2+z[3]*gg2;
+        const auto conv = z[5]*gg3, uu=z[2]*gg1;
+        const auto t = q[0]*(1.+z[1]*gg)+q[2*stride]*(z[0]*g)+q[4*stride]*uu;
+        const auto p = q[3*stride]*common+q[6*stride]*(z[4]*g73)+q[9*stride]*conv;
+        const auto n = q[4*stride]*common+q[2*stride]*(z[6]*g43)+q[8*stride]*(z[7]*g103)
+                     + 0.5*q[0]*uu+q[11*stride]*(z[8]*gg5);
+        const auto x = q[5*stride]*(e+z[11]*gg1)+q[stride]*(z[9]*g23)
+                     + q[7*stride]*(z[10]*g53)+0.5*q[10*stride]*conv;
+#if COLUMNS == 1
         const double pol = spectra[2*nl+i]*atten;
-        xi += (spectra[i]*atten)*t;
-        plus += pol*p;
-        minus += pol*n;
-        cross += (spectra[nl+i]*atten)*x;
+        sum[0][0] += (spectra[i]*atten)*t;
+        sum[0][1] += pol*p;
+        sum[0][2] += pol*n;
+        sum[0][3] += (spectra[nl+i]*atten)*x;
+#else
+        const Term b[4]={t,p,n,x};
+        const int channel[4]={0,2,2,1};
+        #pragma unroll
+        for (int h=0;h<4;++h) {
+            const double* src=spectra+channel[h]*nl+i;
+            const double kernel=atten*b[h].value;
+            // Linear dependence on the power. Apply the same kernel to
+            // the primal and every source direction while it is live.
+            #pragma unroll
+            for (int j=0;j<COLUMNS;++j)
+                sum[j][h] += src[3*j*nl]*kernel;
+            // The derivative of the common attenuation enters only ds.
+            const double w=src[0]*atten;
+            sum[COLUMNS][h]   += w*(b[h].ds-z[0]*b[h].value);
+            sum[COLUMNS+1][h] += w*b[h].dg;
+        }
+#endif
     }
-    out[lane]=xi;
-    out[width+lane]=plus;
-    out[2*width+lane]=minus;
-    out[3*width+lane]=cross;
+    #pragma unroll
+    for (int j=0;j<ROWS;++j) {
+        #pragma unroll
+        for (int h=0;h<4;++h)
+            out[(4*j+h)*width+lane]=sum[j][h];
+    }
 }
 
 #ifndef HOST_CHECK
@@ -49,8 +98,8 @@ extern "C" __global__ void angular_sum(
     const int lane=threadIdx.x, width=blockDim.x, tile=blockIdx.y;
     const int start=blockIdx.x*SPAN;
     const int end=start+SPAN<nl ? start+SPAN : nl;
-    piece(table+tile*12*nl*width, multipoles, powers, angles+tile*14*width,
-          partials+(tile*gridDim.x+blockIdx.x)*4*width,
+    piece(table+tile*12*nl*width, multipoles, powers, angles+tile*FACTORS*width,
+          partials+(tile*gridDim.x+blockIdx.x)*ROWS*4*width,
           start,end,nl,width,lane);
 }
 #endif
