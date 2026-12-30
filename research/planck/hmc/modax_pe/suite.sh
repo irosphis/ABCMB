@@ -54,6 +54,19 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
+    endpoints)
+        positions=$(realpath "${4:?Supply the retained physical positions}")
+        # The child compiler builds the nominal FP64 acceptance kernel.
+        # The worker uses a tighter overlay for the second evolution.
+        python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves
+        python -m modax_pe.step_limit "$root/scratch/fine-src" --step 0.0075 --selected-saves
+        export PYTHONPATH="$root/scratch/fine-src:$PYTHONPATH"
+        export NUMBA_CACHE_DIR="$root/cache-refined"
+        export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
+        run endpoints 7200 python -m modax_pe.endpoint_batch solve "$positions" "$PLANCK_DATA" \
+            out/endpoints "$root/scratch/value-src"
+        exit "$(cat endpoints.exit)"
+        ;;
     disco)
         # Run in a separate process with the unmodified installed library.
         payload=$(realpath "${4:?Supply a matched DISCO input record}")
@@ -73,7 +86,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, endpoints, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2
