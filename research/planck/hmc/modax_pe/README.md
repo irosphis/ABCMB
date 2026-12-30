@@ -1,6 +1,8 @@
 # ABCMB perturbations with modax and Enzyme
 
 [Run full Planck HMC](RUN.md) · [16-chain results](PHYSICAL-HMC.md) ·
+[Same-board timing against DISCO-EB](INTEGRATED.md#same-board-result) ·
+[Phase-specific responses](FOLLOWERS.md) ·
 [One FP64 solve per proposal](PILOT-RESPONSE.md#planck-2018-on-one-tesla-t4) ·
 [Sharing a physical gradient](SCHEDULES.md) · [Target accuracy](../reference/PHYSICAL-PAIRS.md) ·
 [DISCO comparison](ARCHITECTURE.md)
