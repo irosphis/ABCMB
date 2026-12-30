@@ -153,3 +153,105 @@ the original pairwise moving projection with the same offset
 recurrence. The checkpoint identifies the exact shared operator.
 A different angular layout must start a new run, since floating-point
 order can affect discrete likelihood decisions.
+
+## T4 result on 1,152 retained positions
+
+[Measured values and errors](accuracy-t4.json) · [Evaluated source](https://github.com/irosphis/ABCMB/tree/cfad5a01cfd22b61e24c7041a978a21ec21ef9c8) ·
+[Figure in PDF](https://drive.google.com/file/d/1oVNKQ0y7zwE6pCTfu8sTCd-8H02FGFh5/view) · [Figure in PNG](https://drive.google.com/file/d/1cLKbO2Qz1Ocj_pAHy9C7j-TXJW28FKTf/view) ·
+[Paired primary chains](PRIMARY-CHAINS.md)
+
+The population-wide Wigner transform reduced mean projection and
+scoring time by **22.2%** relative to the same offset recurrence
+in pairs. It won in all 60 warm groups. The paired median speed
+ratio was 1.285 and the 10th and 90th percentiles were 1.269 and
+1.300. The maximum change in a spectrum was 4.55e−13 square microkelvin.
+The centered RMS of the change in log likelihood was 4.38e−11.
+No SimAll scores changed between the two layouts.
+
+### Device seconds per 16 rows
+
+| Mode | Evolution | Projection and score | Sum | Sum / DISCO | Centered RMS to CLASS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Moving cubic | 0.9682 | 1.8800 | 2.8482 | 18.08 | 0.16668 |
+| Moving quintic | 0.9682 | 1.8802 | 2.8484 | 18.09 | 0.10871 |
+| Shared DSS quintic | 0.6846 | 0.5733 | 1.2579 | 7.99 | 0.10937 |
+| Shared SSS cubic | 0.3293 | 0.5758 | 0.9051 | 5.75 | 0.15059 |
+| Shared SSS quintic | 0.3293 | 0.5741 | 0.9034 | 5.74 | 0.09093 |
+| Shared SSS quintic, offset | 0.3293 | 0.5271 | 0.8564 | 5.44 | 0.09093 |
+| Shared SSS quintic, batch | 0.3293 | 0.4102 | 0.7395 | 4.70 | 0.09093 |
+| Conditional DISCO | 0.1106 | 0.0469 | 0.1575 | 1.00 | 0.88839 |
+
+The RMS column uses the standard deviation of the total log likelihood
+difference on the original positions, after removing a constant.
+Plik accounted for most of the variation. Its component SD was 0.0907
+for batch and 0.8888 for conditional DISCO. The CPU Cobaya process
+recomputed Plik, Commander, SimAll and priors for 9,216 vectors.
+All component differences were below 5.92e−12. The two wrappers
+share clipy. The tight CLASS comparison uses a separate theory solve
+for each of the 1,152 positions with the same physical inputs.
+
+Of the remaining 0.5820 s gap per group, 0.2187 s lies in evolution
+and 0.3633 s in projection with score. The stage boundary
+places the construction of sources on different sides. ABCMB carries 25 fields from the perturbation
+solution and reconstructs sources in projection. DISCO saves line-of-sight
+sources during the solve. ABCMB uses 200 modes and 500 saves, followed
+by 2,496 transfer modes and 130 primary multipoles. DISCO uses 164
+modes, 600 saves, 2,664 transfer modes and 125 primary multipoles.
+The physical grids, closures and angular methods differ. These data
+do not identify the cost or error of a single approximation across
+the two solvers. The separate [gradient study](INTEGRATED.md) used
+an earlier ABCMB projection and groups of eight.
+
+The sampled whole-board peaks were 9,229 MiB during the seven ABCMB
+layouts and 13,871 MiB during the DISCO process. The ABCMB process
+took 1,435.4 s including compilation and output. The DISCO process
+took 492.8 s including 419.9 s of reference grid setup. These processes
+perform different amounts of work. The first batch cost for the
+SSS evolution was 224.0 s, with another 24.7 s at the first batch
+projection. The corresponding DISCO calls cost 5.61 s and 28.37 s.
+Initialization and executable reuse differ across methods.
+The median CPU thermal preparation was 0.784 s per group, already
+longer than the fastest ABCMB device sum. Overlap matters when
+translating device times into production rates.
+
+### Residuals at the same positions
+
+Entries give the tight CLASS mean minus each reweighted mean, in
+standard deviations of the original population. Errors use the paired
+influence series with the original chain axes. The reference here has
+tighter settings than the independently sampled CLASS chain.
+
+| Parameter | Moving quintic | SSS batch | Conditional DISCO |
+| --- | ---: | ---: | ---: |
+| Baryon density | −0.0058 ± 0.0030 | −0.0027 ± 0.0025 | −0.1163 ± 0.0265 |
+| Cold matter density | +0.0036 ± 0.0035 | +0.0102 ± 0.0030 | +0.0012 ± 0.0262 |
+| H0 | −0.0077 ± 0.0035 | −0.0102 ± 0.0030 | −0.0868 ± 0.0261 |
+| Optical depth | −0.0109 ± 0.0033 | −0.0110 ± 0.0028 | +0.0096 ± 0.0272 |
+| Log amplitude | −0.0020 ± 0.0032 | −0.0012 ± 0.0027 | −0.0187 ± 0.0262 |
+| Scalar index | −0.0092 ± 0.0034 | −0.0118 ± 0.0029 | −0.1743 ± 0.0291 |
+
+The relative Kish weight ESS was 98.8%, 98.5% and 47.1%, respectively.
+These measure overlap with the input sample. DISCO's lower overlap
+limits the precision of the reweighting estimate. It has no independent
+Markov chain in this comparison. Some residuals on the new ABCMB path
+are individually resolved. A smaller RMS at lower precision can also
+reflect cancellation with other discretization errors. Precision and
+angular effects should be read separately.
+
+For TE the maximum absolute band-power differences were 0.05975
+and 0.26499 square microkelvin for batch and DISCO. The maximum
+relative errors using the geometric mean of TT and EE were 0.00537
+and 0.00245. The RMS relative errors were 0.000281 and 0.000741.
+The more favorable RMS does not imply smaller errors at every multipole.
+
+### Rebuild the figure
+
+After running the commands above, let `commit.txt` contain the exact
+GPU revision and `cobaya.json` the independent rescoring output.
+Use the CPU environment and [record builder](primary_record.py).
+
+~~~bash
+python -m modax_pe.primary_record comparison.json cobaya.json \
+    out/regimes/summary.json commit.txt accuracy-t4.json
+python -m modax_pe.primary_figure accuracy-t4.json ABCMB-conditional
+~~~
