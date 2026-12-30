@@ -175,3 +175,42 @@ each master object and a bitwise comparison checks the stored values
 against a post-cast of the full double cache. An object lifetime test
 cannot establish physical GPU memory use. For that, record the device
 allocator counters and sampled process footprint separately.
+
+## Memory on matched 32-round prefixes
+
+[Measurement](tile-storage-t4.json) ·
+[Verifier](../modax_pe/table_lifetime.py) ·
+[Isolated table replay](table_replay.py) ·
+[Owner data](https://drive.google.com/file/d/1T4QwOHOSXG38s_HZoCBKXQXhM7JWWnrI/view)
+
+The original 384-round compact run and a 32-round comparison used
+the same Tesla T4 model and FP64 ODE, compact radial grid, weights,
+32 starts, metric, random inputs and frozen derivative bank. We
+compared just the first four blocks of eight rounds in both. The
+generated evolution images have identical SHA-256 digests. The
+archive includes both prefix traces and the code to compare them.
+
+| Quantity | Full master | Cast per tile |
+| --- | ---: | ---: |
+| Sampled device high water mark (MiB) | 14,211 | 9,239 |
+| JAX allocated peak (MiB) | 6,189 | 6,013 |
+| Live JAX memory after block four (MiB) | 3,255 | 3,559 |
+| Grid preparation (s) | 58.24 | 57.36 |
+| Median seconds per round in blocks 2–4 | 3.427 | 3.459 |
+
+The large reduction is in reserved device memory. Live allocation
+after four blocks increased and the warm times are close. These are
+separate T4 allocations with different executable revisions, so the
+figures characterize the builds. They do not isolate the effect
+of any one instruction.
+
+All 1,024 primary and 1,024 foreground decisions agreed. We found
+differences in 120 of 173 saved arrays. Already at the common initial
+points the maximum absolute difference in a spectrum entry was
+9.81e-6 square microkelvin. The maximum absolute change in an orbit
+log ratio was 0.00275 and two trial lowE values changed after the
+states had separated. Matching decision masks therefore do not imply
+identical trajectories. The [same-process check](table_replay.py)
+reconstructs only the two tables, with the original fiducial distances,
+under a single JAX runtime. That test excludes the downstream matrix
+products, thermal histories, perturbation evolution and HMC.

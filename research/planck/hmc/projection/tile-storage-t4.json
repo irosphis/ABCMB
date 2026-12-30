@@ -1,0 +1,72 @@
+{
+  "device": "Tesla T4",
+  "jax": "0.8.1",
+  "rounds": 32,
+  "chains": 32,
+  "reference_sha256": "a7933da4b2f20a78876827c72fcf8b9b413988cdecdabfff67aa609fe098acf2",
+  "full": {
+    "build": "full master",
+    "table_bytes": 1558987776,
+    "master_bytes": 3117975552,
+    "largest_master_tile_bytes": 298920960,
+    "live_table_bound_bytes": 4676963328,
+    "setup_s": 58.236499459000015,
+    "max_sample_gap_s": 0.4240000247955322,
+    "board_peak_MiB": 14211.0,
+    "allocator_peak_MiB": 6188.67626953125,
+    "allocator_last_MiB": 3255.28955078125,
+    "median_round_s": 3.427144873000003
+  },
+  "streamed": {
+    "build": "cast per tile",
+    "table_bytes": 1558987776,
+    "master_bytes": 3117975552,
+    "largest_master_tile_bytes": 298920960,
+    "live_table_bound_bytes": 1857908736,
+    "setup_s": 57.361755618000075,
+    "max_sample_gap_s": 0.4120001792907715,
+    "board_peak_MiB": 9239.0,
+    "allocator_peak_MiB": 6013.29150390625,
+    "allocator_last_MiB": 3559.191650390625,
+    "median_round_s": 3.4591499941249992
+  },
+  "prefix": {
+    "arrays": 173,
+    "different": 120,
+    "changed_decisions": 0,
+    "max_abs": {
+      "c": 0.0006139352838090417,
+      "force": 0.0007872871136633819,
+      "parts": 0.0025611345969593913,
+      "value": 0.0007549207016381843,
+      "delta": 0.0027493537168084003,
+      "fg_delta": 2.104859006957227e-05,
+      "fg_force": 0.0007253368959609929,
+      "fg_ld": 0.03685674659321592,
+      "fg_ratio": 0.00033532134803504476,
+      "fg_raw": 0.0009412077285446685,
+      "fg_residual": 5.67323965583455e-14,
+      "fg_y": 0.0016386117097937358,
+      "fg_z": 0.06924686874720454,
+      "ld": 0.03686158946763385,
+      "logp": 0.036903809529121645,
+      "p1": 0.0002858827510115458,
+      "position": 0.06924686874720454,
+      "prob": 0.0004644297348427029,
+      "radial_scale": 2.5076468901374938e-08,
+      "retained": 0.0009412077285446685,
+      "trial": 0.0017580396030041356,
+      "x": 0.0016386117097724195,
+      "z": 0.06924686874720454,
+      "retained_c": 0.000434867724607102
+    },
+    "sha256": [
+      "c4b3aaf0d22bff353df06f4c4244b40315f9050ba10d2325327e35ae9f11d24e",
+      "2a6601709b22422509ee457f4b21868a3cbe99c55677031c233a5004ce4527ce"
+    ]
+  },
+  "revisions": [
+    "8231f8c2f32861ef9f58910297dcf881f53fd711",
+    "0641fa6f87a066056f09ba15e5d99931921d9438"
+  ]
+}

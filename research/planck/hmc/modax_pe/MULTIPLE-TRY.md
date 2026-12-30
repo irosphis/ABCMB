@@ -137,7 +137,7 @@ an orbit rejection. No reconstruction likelihood was added.
 The SZ amplitude stopped limiting both ESS diagnostics. Cold matter
 density now has both minima. The minimum tail ESS improved by 58%.
 The change in mean squared displacement per dimension in the 27D
-whitened metric was +0.1553 ± 0.0109 per transition. In the cosmological
+metric whitened with the CLASS covariance was +0.1553 ± 0.0109 per transition. In the cosmological
 subspace it was +0.0009 ± 0.0118. These are paired standard errors
 over 32 chains. The kernel acts directly on the foregrounds. The
 cosmology result provides no evidence of an improvement there.
