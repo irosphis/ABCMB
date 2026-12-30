@@ -18,6 +18,11 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
+[Batched lensing with 32 chains](BATCHED-CHAINS.md) reached 16.43 physical
+proposals per second after warmup on a T4. This uses an affine guide,
+single-precision ODE kernels and the quintic primary projection.
+[Moving-grid quintic chains](PRIMARY-CHAINS.md) give the FP64 control.
+
 [Run the physical HMC schedules](RUN.md) with an isolated environment,
 verified ESA data and CPU analysis.
 
