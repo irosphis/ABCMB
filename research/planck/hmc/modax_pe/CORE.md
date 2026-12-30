@@ -109,7 +109,55 @@ bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" stream "$WORK/positions.n
   --force-cells 4 --saha-panels --radial-families 2 --bounded-sky \
   --limber-blocks --angular-response --endpoint-sky packed --chain-groups 4 \
   --modax-endpoint --merge-saves --join-values --foreground 512 \
-  --grid-kicks --prefetch --interleave --wave-precision float32 --reduce-waves
+  --grid-kicks --prefetch --interleave --wave-precision float32 --reduce-waves --passive-tau apply
 
 python -m modax_pe.split_work out/stream analysis
 ~~~
+
+## Tesla T4 results with one fresh force per proposal
+
+[Six-parameter corner](https://drive.google.com/file/d/13GsCJ6bgSKEJzOe0qqAFt96ua_sYX7Zm/view) · [CLASS comparison](https://drive.google.com/file/d/1Wk8fRfnceh_Y2LH4dzhuNIZ4tYKgmSfK/view) · [Foreground improvement](MULTIPLE-TRY.md)
+
+The physical run at `de48b7e` used the command above. The single
+mixed-precision kick was recomputed at the midpoint of every orbit.
+The moving-grid FP64 endpoint included lensed TT, TE and EE with full
+Plik, Commander and unmodified SimAll, without lensing reconstruction.
+Dropping SimAll would have flipped 1,794 HMC decisions. The foreground
+step used the first eligible draw from 512 candidates.
+
+| Quantity | Two fresh kicks, 27 active | One fresh kick, 9 active |
+| --- | ---: | ---: |
+| Minimum bulk ESS | 1,808 | 2,480 |
+| Minimum tail ESS | 2,563 | 1,505 |
+| Minimum bulk ESS per wall second | 0.195 | 0.421 |
+| Minimum tail ESS per wall second | 0.277 | 0.255 |
+
+Both runs used 16 chains for 512 rounds, with 128 discarded. The
+throughput gain for the bulk is 2.16 times. Tail efficiency fell
+by 7.7%. Thermal SZ limited both diagnostics in the nine-coordinate
+run. Trajectory length and update order also changed, so the table
+measures the complete transition kernels. The multiple-try experiment
+above addresses the remaining foreground bottleneck in a separate
+frozen-force sampler.
+
+The new move accepted 6,997 of 8,192 HMC proposals and 7,156 of 8,192
+conditional updates. Across 27 parameters the maximum rank split
+R-hat was 1.00462. The 6,144 retained draws gave a posterior mean
+$H_0=67.294$ and standard deviation $0.616$ km/s/Mpc, with estimated
+Monte Carlo error 0.011 on the mean. The last 128 reverse trajectories
+had zero SimAll mismatches and maximum log-ratio mismatch 0.00001336.
+CPU Cobaya/clipy checked 3,136 saved inputs to within 7.05e-12 per
+component. This checks the interface to the shared likelihood code.
+
+Measured sampler wall time was 5,893.75 s. The first eight rounds
+took 1,167.32 s including compilation. Warm rounds took 9.3603 s
+each. Sampled board peak was 9,459 MiB. The allocator reported
+5,351 MiB at peak. Data staging and independent rescoring are
+outside this timer.
+
+Owner archives with the installed versions, trajectories and audits
+
+[Part 1 of 4](https://drive.google.com/file/d/1sW3H2Q_EprFgBlbMEa7qXygNk4N6q3tp/view) ·
+[Part 2 of 4](https://drive.google.com/file/d/1RnkmDzfDV1zr6lcHKEQxykZYrYB2wpCR/view) ·
+[Part 3 of 4](https://drive.google.com/file/d/15L38pxFNRliIqV1fHHGX4Ty01eZl5_Iz/view) ·
+[Part 4 of 4](https://drive.google.com/file/d/1id2ZfZ5gbwP1Ds27tQwmllYPf-F456x4/view)
