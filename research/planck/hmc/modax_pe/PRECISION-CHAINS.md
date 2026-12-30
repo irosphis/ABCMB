@@ -135,3 +135,53 @@ and numeric output are in the private project Drive.
 [Part 5 of 5](https://drive.google.com/file/d/1wfbT9_G1ZxvjMOZgs8XN6u0bgUNJ676p/view)
 * [SSS diagnostic contours](https://drive.google.com/file/d/1u0vxc_n4KHkyMuzXzTjZ31KTC40yCsP5/view) ·
 [SSS overlay against CLASS](https://drive.google.com/file/d/11mnZCMXnLRLsEod4uKhOw4xvQfMG6-Ju/view)
+
+## Combining SSS and the independent foreground pool
+
+[SSS pool corner](https://drive.google.com/file/d/1_pM6RZgHVq4l71Ot6dZOiVICcOS4vttL/view) · [CLASS overlay](https://drive.google.com/file/d/1CYd5aJDGoi7pd3zd9yLoNqHU9x7jydnk/view) ·
+[Selection and detailed balance](MULTIPLE-TRY.md)
+
+Add `--multiple-try` to the SSS command. The control and this trial
+used the same revision `0641fa6`, seed, metric, pilot and 32 start
+states. Each took 384 transitions per chain with 96 discarded. Both
+SSS runs used rescaled FP32 products and single-precision ODE kernels.
+All cosmological positions received the full three-component Planck
+test. Each endpoint used a separate numerical solution. Both proposals
+used the affine response of a frozen pilot for the force.
+
+| Quantity | First valid | Multiple try |
+| --- | ---: | ---: |
+| Warm seconds per 32-chain round | 2.1935 | 2.1882 |
+| Elapsed sampler seconds | 1,387.81 | 1,402.54 |
+| Maximum rank split R-hat | 1.00773 | 1.00799 |
+| Thermal SZ bulk / tail ESS | 3,343 / 1,861 | 7,713 / 8,032 |
+| Minimum joint bulk / tail ESS | 3,262 / 1,861 | 3,258 / 2,806 |
+| Minimum bulk ESS per second | 1.803 | 1.786 |
+| Minimum tail ESS per second | 1.029 | 1.539 |
+| Sampled board peak in MiB | 8,967 | 8,967 |
+
+The ESS rates charge 421.17 s of pilot construction to each run.
+The limiting tail changed from thermal SZ to cold matter density.
+Minimum tail ESS per second rose by 50% and minimum bulk efficiency
+fell by 0.9%. HMC accepted 9,515 of 12,288 proposals. The foreground
+move accepted 12,053. For the same attempted HMC transitions,
+removing SimAll would have changed 3,047 decisions.
+
+The multiple-try run passed the joint cuts at every measured prefix
+from round 360. Its 9,216 retained samples gave a Hubble mean of
+67.336 and SD 0.621 km/s/Mpc. Across the six cosmological parameters
+the largest absolute mean difference from the first-valid trial was
+0.0113 ± 0.0093 SD for log amplitude. The last 256 reverse trajectories
+gave zero SimAll mismatches and maximum log-ratio discrepancy 1.05e-5.
+The Monte Carlo comparison uses the shared chain IDs. The retained
+trajectories differ. A separate CPU process checked 3,152 likelihood
+inputs within 6.60e-12 per component. No proposal needed the
+out-of-range moving-grid fallback.
+
+Owner archives
+
+[Part 1 of 5](https://drive.google.com/file/d/1HkXx5aqCQZeARbYZqWWRS5qVfMQbcdnz/view) ·
+[Part 2 of 5](https://drive.google.com/file/d/1SxB7knjAaroxjI4gTKeZSp2ajy4SMHK4/view) ·
+[Part 3 of 5](https://drive.google.com/file/d/1epDlWBdb3F3GyvZggN1Wsvz9fWfc7bT6/view) ·
+[Part 4 of 5](https://drive.google.com/file/d/1P7Vbw69-VuYOOkt4sNdtYAfp_WAmw4Ki/view) ·
+[Part 5 of 5](https://drive.google.com/file/d/1kp7LXgH25Jm1g3Y7rLoAHzsvzLYrOt5B/view)

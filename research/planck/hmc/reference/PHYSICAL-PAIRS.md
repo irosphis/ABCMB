@@ -187,3 +187,58 @@ spectral decompositions close within 6.06e-12.
 [Part 2 of 2](https://drive.google.com/file/d/1BZ4aYbPFDfIDgC86RqhT-U91RIsWdQGf/view)
 * Pilot response, [Part 1 of 2](https://drive.google.com/file/d/1merz6E8DncxYNYlEfpQk4aQbCW5pfMKO/view) ·
 [Part 2 of 2](https://drive.google.com/file/d/1g9DevAKZgP5gq67_r-2P9i_1CPcRl6q-/view)
+
+## Second population of 1,152 retained positions
+
+[Complete measurements](paired-32-resolution.json) ·
+[32-chain moving sampler](../modax_pe/ROUND-PIPELINE.md) ·
+[Change to the primary power](../projection/MULTIPOLES.md)
+
+These positions come from the original cubic moving FP64 run, seed
+728391. The selection uses all 32 chains at rounds 97, 105, …, 377.
+Each of the 1,152 positions has a separate baseline and tight CLASS
+solve. CLASS took 10,232 and 75,395 worker-seconds respectively.
+The tighter run averaged 65.45 s per position with three workers and
+a maximum per-worker peak of 1,833 MiB. Worker time sums processes and
+differs from elapsed time. The two reweightings had Kish fractions
+0.916 and 0.972 respectively. The original sampling covariance and
+initial points come from the same pilot family as the other HMC studies.
+
+| Change | Centered RMS of log likelihood difference | SimAll differences |
+| --- | ---: | ---: |
+| ABCMB to baseline CLASS | 0.29423 | 784 |
+| Baseline to tight CLASS | 0.24322 | 1,025 |
+| ABCMB to tight CLASS | 0.16668 | 1,010 |
+
+Each entry below is the destination mean minus the source mean in
+posterior SD with its paired MCSE. The softmax normalization uses
+one common set of 1,152 ABCMB draws for all three estimates.
+
+| Parameter | ABCMB to baseline | Baseline to tight | ABCMB to tight |
+| --- | ---: | ---: | ---: |
+| Baryon density | −0.02671 ± 0.00822 | −0.01201 ± 0.00698 | −0.03872 ± 0.00478 |
+| Cold matter density | +0.01743 ± 0.00935 | +0.04300 ± 0.00748 | +0.06042 ± 0.00581 |
+| h | −0.01859 ± 0.00919 | −0.05767 ± 0.00734 | −0.07626 ± 0.00584 |
+| Optical depth | −0.01580 ± 0.00823 | +0.01454 ± 0.00656 | −0.00126 ± 0.00526 |
+| Log amplitude | +0.00115 ± 0.00817 | +0.01740 ± 0.00649 | +0.01855 ± 0.00512 |
+| Scalar tilt | +0.02796 ± 0.00923 | −0.08588 ± 0.00796 | −0.05792 ± 0.00519 |
+
+The tight reference moved the Hubble mean by −0.04752 km/s/Mpc
+relative to the moving ABCMB sample. The TT and TE attributions
+were −0.03304 and −0.04387 SD respectively. The combined effect of
+EE, Commander and SimAll was about +0.00065 SD. The sign agrees with
+the −0.06581 SD result from the earlier 768 positions. The change
+from baseline to tight CLASS is itself resolved. Matching the
+baseline chain means alone would obscure this difference.
+
+The reproduction commands above apply to the new paired directory
+with `--rounds 36`. This is a re-evaluation of sampled positions.
+The independent CPU posterior uses the original CLASS resolution.
+No tight CLASS posterior chain was used for the table.
+
+Baseline CLASS inputs and outputs
+
+[Part 1 of 2](https://drive.google.com/file/d/1bt0VVeoGTHECGQzvjrpwYZUWxJa0r-a_/view) ·
+[Part 2 of 2](https://drive.google.com/file/d/14yqv80aH-2kDUrtp8g8DpeGHeMVLQ5kj/view)
+
+[Tight CLASS companion and matched band analysis](https://drive.google.com/file/d/16DdyyGb7DvH10D_g5rlUGt8bGKXPIz6_/view)
