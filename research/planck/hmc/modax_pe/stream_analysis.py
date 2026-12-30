@@ -16,6 +16,20 @@ from .compare_interior import round_trip
 from .replay_direct import audit
 
 
+def sky_source(split, grid):
+    """Use a distinct, renderable source name for each numerical target."""
+    source = "ABCMB-split" if split else "ABCMB-modax-direct"
+    if grid:
+        if not split or grid.get("storage") not in ("float64", "float32"):
+            raise ValueError("Unsupported physical target for the rescaled radial grid")
+        source += "-common-grid"
+        if grid["storage"] == "float32":
+            source += "-table32"
+    if source not in CAPTION:
+        raise ValueError(f"No corner-plot caption for {source}")
+    return source
+
+
 def load_runs(path, report):
     records = []
     keys = ("x", "accepted", "retained", "delta", "prob")
@@ -110,14 +124,11 @@ def analyze(base, out, controls):
         raise ValueError("Missing positions")
     duration = s["end"] - first_start
     split = s.get("integrator") == "split"
-    source = "ABCMB-split" if split else "ABCMB-modax-direct"
+    source = sky_source(split, s.get("common_grid"))
     coverage = None
     if s.get("common_grid"):
         from .common_value import audit as grid_audit
 
-        source += "-common-grid"
-        if s["common_grid"]["storage"] == "float32":
-            source += "-table32"
         coverage = grid_audit(raw["radial_scale"], s["common_grid"], s["completed"], s["chains"])
     info = dict(
         source=source,

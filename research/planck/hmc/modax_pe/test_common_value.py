@@ -59,3 +59,17 @@ def test_alternate_table_record_and_native_fallback():
     info["table_bytes"] += 1
     with pytest.raises(ValueError, match="size"):
         audit(np.array([[[1.0]]]), info, 1, 1)
+
+
+def test_contour_labels_distinguish_discretizations():
+    from reference.contours import CAPTION
+    from .stream_analysis import sky_source
+
+    names = [sky_source(False, None), sky_source(True, None)]
+    for storage in ("float64", "float32"):
+        names.append(sky_source(True, {"storage": storage}))
+    assert len({CAPTION[k] for k in names}) == 4
+    assert "FP64" in CAPTION[names[2]] and "FP32 tables" in CAPTION[names[3]]
+    for split, dtype in [(False, "float64"), (True, "float16")]:
+        with pytest.raises(ValueError):
+            sky_source(split, {"storage": dtype})

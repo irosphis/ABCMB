@@ -24,7 +24,11 @@ COLORS = ("#006c76", "#cb5425")
 INK, MUTED, LINE = "#152d40", "#475e6f", "#d3dee3"
 CAPTION = {"ABCMB-modax": "ABCMB modax   /   T4 HMC",
            "ABCMB": "ABCMB   /   T4 HMC", "Cobaya-CLASS": "CLASS   /   CPU Metropolis",
-           "Cobaya-CLASS-HMC": "CLASS   /   CPU HMC"}
+           "Cobaya-CLASS-HMC": "CLASS   /   CPU HMC",
+           "ABCMB-modax-direct": "modax   /   direct HMC",
+           "ABCMB-split": "ABCMB   /   split HMC",
+           "ABCMB-split-common-grid": "HMC   /   rescaled FP64",
+           "ABCMB-split-common-grid-table32": "HMC   /   rescaled FP32 tables"}
 
 
 def load(prefix):
