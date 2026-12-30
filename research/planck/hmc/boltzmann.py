@@ -21,7 +21,7 @@ def physical(row):
 
 def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False,
             grid="dense", row_major=False, node_design=None, compact_history=False,
-            linear_precision="fp64"):
+            linear_precision="fp64", *, external_ode=False):
     opts = dict(l_max=2508, k_max=0.5)
     if coarse:
         opts = dict(l_max=64, k_max=0.05, k_step_super=0.035, k_step_sub=0.38)
@@ -51,7 +51,10 @@ def prepare(rows, coarse=False, implicit_jvp=False, indexed_saves=False,
         differentiate_transfer_start=True,
         **opts,
     )
-    m = m.prepare_jit([physical(row) for row in rows])
+    if not external_ode:
+        m = m.prepare_jit([physical(row) for row in rows])
+    elif m.PE.jac_structure is not None:
+        raise ValueError("Expected an unprobed perturbation model for external integration")
     assert m.PE.specs.get("implicit_jvp", False) == implicit_jvp
     assert m.PE.specs.get("indexed_saves", False) == indexed_saves
     assert set(m.SS.spectrum_only_params) == {"A_s", "n_s"}
@@ -82,7 +85,17 @@ def host_background(background, destination):
     return on_host
 
 
-def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False, integral_order=0):
+def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False, integral_order=0,
+           external_ode=False):
+    placement = {}
+    if external_ode:
+        # This producer is called with pairs on CPU0. Avoid any transfer back
+        # to the default accelerator inside get_BG_batched. The two identity
+        # maps preserve both axes and the original HyRex loop per cosmology.
+        if (m.PE.jac_structure is not None or not map_recombination
+                or m.specs["bbn_type"].lower() != ""):
+            raise ValueError("Use the external producer with this fixed-helium host model only")
+        placement = dict(shardfn=lambda tree: tree, dir_shardfn=lambda tree: tree)
     if integral_order and not late_tau:
         raise ValueError("Cell quadratures are only available for delayed thermal directions")
     if late_tau and not (skip and map_recombination):
@@ -113,14 +126,16 @@ def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False, 
                         lambda t: t[3:], dp
                     )
             else:
-                bg, dbg = m.get_BG_batched(p, short, map_recombination=map_recombination)
+                bg, dbg = m.get_BG_batched(p, short, map_recombination=map_recombination, **placement)
             return (bg, p), (dbg, short), dp
         p = derived(rows)
-        bg, _ = m.get_BG_batched(p, map_recombination=map_recombination)
+        bg, _ = m.get_BG_batched(p, map_recombination=map_recombination, **placement)
         return (bg, p), None, None
 
     @eqx.filter_jit
     def evolve(z, dz):
+        if external_ode:
+            raise ValueError("Native Kvaerno5 needs a prepared model")
         out = m.PE.full_evolution_batched(z, k_chunk_size=chunk, args_dot=dz)
         if dz is None:
             return out, None

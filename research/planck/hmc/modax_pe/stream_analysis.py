@@ -191,6 +191,7 @@ def analyze(base, out, controls):
         host_setup_s=s["host_setup_s"],
         initial_joint_s=None if s.get("pilot_bank") is not None else s["initial_joint"]["first_s"],
         pilot_bank=s.get("pilot_bank"),
+        external_ode=s.get("external_ode", False),
         metric_s=s["metric_s"],
         force_build=s["force_build"],
         force=s["force"]["median_s"],

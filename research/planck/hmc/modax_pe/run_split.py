@@ -269,8 +269,10 @@ def _run(args, ahead, finish=None):
         r["pilot_bank"]["load_s"] = time.perf_counter() - t
     snapshot(out, r)
     evolution = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
+    r["external_ode"] = bank is not None and finish is not None
     solver, r["model_s"] = measured(
-        lambda x: Endpoint(x, 512, evolution, atomic_rates=True), rows[:2, :6]
+        lambda x: Endpoint(x, 512, evolution, atomic_rates=True, external_ode=r["external_ode"]),
+        rows[:2, :6],
     )
     begin_host = time.perf_counter()
     proposal_force = make_force(score, lowe)

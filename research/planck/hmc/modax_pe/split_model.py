@@ -117,9 +117,14 @@ def build(
         _, (native, _, _) = stages(
             model, map_recombination=True, late_tau=args.late_tau, integral_order=args.force_cells
         )
-    endpoint_background = (
-        stages(solver.model, map_recombination=True)[1][0] if args.saha_panels else native
-    )
+    if getattr(solver, "external_ode", False):
+        if not offline or double_compiler is None:
+            raise ValueError("The external reader requires a stored pilot and an FP64 modax endpoint")
+        endpoint_background = solver.host_values
+    else:
+        endpoint_background = (
+            stages(solver.model, map_recombination=True)[1][0] if args.saha_panels else native
+        )
     log["saha_panels"] = args.saha_panels
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)

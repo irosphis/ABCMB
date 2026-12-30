@@ -25,12 +25,13 @@ class Endpoint:
     """Fixed shape within each of two stages, differentiated or value only."""
 
     def __init__(self, rows, rate=512, evolution=Evolution(), projection=Projection(),
-                 atomic_rates=False):
+                 atomic_rates=False, *, external_ode=False):
         self.gpu = jax.devices()[0]
         if self.gpu.platform != "gpu" or not jax.config.x64_enabled:
             raise RuntimeError("The direct endpoint requires CUDA and x64")
         model = prepare(rows, grid="sparse", implicit_jvp="shared",
-                        indexed_saves=True, compact_history=True, row_major=True)
+                        indexed_saves=True, compact_history=True, row_major=True,
+                        external_ode=external_ode)
         if atomic_rates:
             with jax.default_device(jax.devices("cpu")[0]):
                 from atomic_rates import specialize
@@ -39,7 +40,9 @@ class Endpoint:
         self.rate = rate
         self.evolution = evolution
         self.projection = projection
-        _, (background, _, _) = stages(model, map_recombination=True)
+        self.external_ode = external_ode
+        _, (background, _, _) = stages(model, map_recombination=True, external_ode=external_ode)
+        self.host_values = background
         self.background = host_background(background, self.gpu)
         self.angular = geometry(model.SS, fraction=projection.fraction, precision=projection.angular)
         self.table = radial_data(model.SS, projection.radial)
@@ -48,6 +51,8 @@ class Endpoint:
         self.setup = {}
 
     def bind(self, diff):
+        if self.external_ode:
+            raise ValueError("An external endpoint owns its own evolution kernel")
         model = self.model
         evolve = cuda_evolution(model.PE, Grid(self.rate), 4 if diff else 0, True,
                                 self.evolution)
