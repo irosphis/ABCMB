@@ -6,7 +6,7 @@ import pytest
 from . import tail_work as tail
 
 
-@pytest.mark.parametrize("labels", (tail.LABELS, tail.RECIPROCALS, tail.LAYOUTS))
+@pytest.mark.parametrize("labels", (tail.LABELS, *tail.COMPARISONS))
 def test_reuse_and_replay(tmp_path, labels):
     x = np.random.default_rng(171).normal(size=(6, 8, 27))
     points = []

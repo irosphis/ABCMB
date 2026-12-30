@@ -9,6 +9,7 @@ import pytest
 
 from .debye_pair import LIMIT
 from .local import initial_values
+from .panels import PANELS
 from .radial import radial_source
 
 
@@ -30,7 +31,7 @@ using namespace std;
         + """
 extern "C" void apply(
     const double* q, const double* d, const double* k, const double* s,
-    const double* t, const double* nodes, double* out,
+    const double* t, const LocalReal* nodes, double* out,
     int batch, int nk, int nt, int nl, int size
 ) {
     blockDim = {128,1,1};
@@ -67,6 +68,10 @@ extern "C" void apply(
     call.argtypes = [np.ctypeslib.ndpointer(np.float64, flags="C_CONTIGUOUS")] * 7 + [
         ctypes.c_int
     ] * 5
+    if mode in PANELS and PANELS[mode].compact:
+        types = list(call.argtypes)
+        types[5] = np.ctypeslib.ndpointer(np.uint64, flags="C_CONTIGUOUS")
+        call.argtypes = types
     return call
 
 
@@ -92,7 +97,15 @@ def test_inverse_columns(tmp_path, columns):
     distances[0] = np.stack((chi, 0.993 * chi))
     table = rng.normal(size=(nl, 3, 50))
     outputs = []
-    for mode in ("packed64", "inverse64", "ordered64", "crossing64", "medium64", "short64"):
+    for mode in (
+        "packed64",
+        "inverse64",
+        "ordered64",
+        "crossing64",
+        "medium64",
+        "short64",
+        *PANELS,
+    ):
         nodes = np.ascontiguousarray(initial_values(specs, mode))
         call = kernel(tmp_path, mode, columns)
         out = np.full((columns, nb, 2, nl, len(k)), np.nan)
@@ -100,8 +113,11 @@ def test_inverse_columns(tmp_path, columns):
         call(values, d, k, specs, table, nodes, out, nb, len(k), nt, nl, table.shape[-1])
         assert np.isfinite(out).all()
         outputs.append(out)
-    packed, inverse, ordered, crossing, medium, short = outputs
+    packed, inverse, ordered, crossing, medium, short, blocks, r6, r4 = outputs
     np.testing.assert_array_equal(inverse, ordered)
-    for variant in (inverse, crossing, medium, short):
+    for variant in (inverse, crossing, medium, short, blocks):
         for ref, candidate in zip(packed, variant, strict=True):
             np.testing.assert_allclose(candidate, ref, rtol=3.0e-13, atol=2.0e-13)
+    for variant, tolerance in ((r6, 5e-12), (r4, 5e-10)):
+        for ref, candidate in zip(blocks, variant, strict=True):
+            np.testing.assert_allclose(candidate, ref, rtol=tolerance, atol=tolerance)

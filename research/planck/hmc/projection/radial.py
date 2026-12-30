@@ -11,6 +11,7 @@ from abcmb.utils import bessel
 from abcmb.utils.batching import jvp_stage, pad_directions
 from research.planck.hmc.operator.device.binding import cuda_unit, register
 from . import debye_pair
+from .panels import PANELS
 from .angular import from_nodes
 from .local import initial_values, KNOTS
 from .options import PAIRED, RECIPROCAL
@@ -41,13 +42,15 @@ def radial_source(columns, precision=None, support="full"):
     prefix = macros(support)
     if precision is None:
         return prefix+kernel, prefix
-    if precision in PAIRED:
-        grid = debye_pair.layout(precision)
+    panel = PANELS.get(precision)
+    if precision in PAIRED or panel:
+        grid = panel.grid if panel else debye_pair.layout(precision)
+        knots = panel.knots if panel else grid.knots
         defines = (f"#define LOCAL_DEGREE {grid.degree}\n"
-                   f"#define LOCAL_KNOTS {grid.knots}\n"
+                   f"#define LOCAL_KNOTS {knots}\n"
                    f"#define PAIR_WIDTH {grid.width}\n"
                    f"#define PAIR_LIMIT {debye_pair.LIMIT}\n")
-        if precision in RECIPROCAL:
+        if precision in RECIPROCAL or panel:
             defines += "#define PAIR_INVERSE 1\n"
         if grid.mixed_branch:
             defines += "#define PAIR_CROSSING 1\n"
@@ -55,10 +58,17 @@ def radial_source(columns, precision=None, support="full"):
             defines += "#define PAIR_PHASES 1\n"
         if precision != "paired64":
             defines += f"#define PAIR_TILE {grid.tile}\n"
-        local = (HERE/"debye_pair.cu").read_text()
+        sample_type, ffi_type = "double", "F64"
+        if panel:
+            defines += (f"#define PANEL_LEAD {panel.leading}\n"
+                        f"#define PANEL_PAIRS {panel.pairs}\n")
+            if panel.compact:
+                defines += "#define PANEL_COMPACT 1\n"
+                sample_type, ffi_type = "unsigned long long", "U64"
+        local = (HERE/("panels.cu" if panel else "debye_pair.cu")).read_text()
         kernel = kernel.replace("#ifndef HOST_CHECK", local+"\n#ifndef HOST_CHECK")
-        return (prefix+defines+"using LocalReal = double;\n"+kernel,
-                prefix+defines+"constexpr auto local_type = ffi::DataType::F64;\n")
+        return (prefix+defines+f"using LocalReal = {sample_type};\n"+kernel,
+                prefix+defines+f"constexpr auto local_type = ffi::DataType::{ffi_type};\n")
     if precision not in ("float32", "float64"):
         raise ValueError("Expected float32 or float64 local Bessel precision")
     single = precision == "float32"
@@ -81,6 +91,10 @@ def make_call(columns, precision=None, support="full"):
     target = register(translation_unit(columns, precision, support))
     knots = debye_pair.layout(precision).knots if precision in PAIRED else KNOTS
     dtype = "float64" if precision in PAIRED else precision
+    if precision in PANELS:
+        panel = PANELS[precision]
+        knots = panel.knots
+        dtype = "uint64" if panel.compact else "float64"
 
     def launch(fields, chi, waves, specs, table, *samples, ends=None):
         args = fields, chi, waves, specs, table
@@ -107,7 +121,7 @@ def make_call(columns, precision=None, support="full"):
             if ends is None or ends.shape != (batch,) or ends.dtype != jnp.int32:
                 raise ValueError("Expected int32 time limits per cosmology")
             extra = (ends,)
-        reciprocal = precision in RECIPROCAL
+        reciprocal = precision in RECIPROCAL or precision in PANELS
         if reciprocal:
             inv_chi = jnp.reciprocal(jnp.where(chi[:1] > 0, chi[:1], 1.))
             args = fields, jnp.concatenate((chi, inv_chi)), waves, specs, table

@@ -1,4 +1,4 @@
-"""Reuse each physical history to time changes to the complete moving FP64 projection."""
+"""Time moving projections at a common physical history and precision in the integrator."""
 
 import time
 
@@ -12,9 +12,16 @@ from .regime_cost import order
 LABELS = ("native", "linear", "paired")
 RECIPROCALS = ("packed", "inverse", "ordered")
 LAYOUTS = RECIPROCALS + ("crossing", "medium", "short")
+BLOCKS = ("packed", "crossing", "short", "blocks", "residual6", "residual4")
+COMPARISONS = (RECIPROCALS, LAYOUTS, BLOCKS)
 
 
-def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False):
+def method(name):
+    """A mixed residual is never labelled as a pure FP64 calculation."""
+    return name if name in ("residual4", "residual6") else name + "64"
+
+
+def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False, blocks=False):
     from projection.angular import geometry
     from projection.debye_pair import coefficients, pack
     from .split_model import moving
@@ -32,6 +39,33 @@ def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False):
         contexts = {name: ((*base, blocked), (angles, maps), ()) for name in RECIPROCALS}
         setup += pack_s
     data = dict(setup_s=setup, bytes=pair.nbytes)
+    if blocks:
+        from projection.panels import PANELS, UNIT
+        from projection.local import initial_values
+
+        if layouts or not reciprocals:
+            raise ValueError("Split polynomials require a dedicated packed control")
+        # Encode every word from the same FP64 input.
+        started = time.perf_counter()
+        raw = coefficients(base[0], UNIT)
+        build_s = time.perf_counter() - started
+        contexts = {"packed": contexts["packed"]}
+        extra = data["panels"] = {}
+        data.update(shared_coefficients_s=build_s)
+        for name in BLOCKS[1:]:
+            tag = method(name)
+
+            def prepare(tag=tag):
+                if tag in PANELS:
+                    nodes = PANELS[tag].encode(raw)
+                else:
+                    nodes = initial_values(base[0], tag)
+                return jax.device_put(nodes, device)
+
+            nodes, seconds = measured(prepare)
+            contexts[name] = ((*base, nodes), (angles, maps), ())
+            extra[name] = dict(bytes=nodes.nbytes, setup_s=seconds, dtype=str(nodes.dtype))
+        del raw
     if layouts:
         from projection.local import initial_values
 
@@ -52,7 +86,7 @@ def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False):
                 decode,
                 dual,
                 factored=name != "native",
-                radial=None if name in ("native", "linear") else name + "64",
+                radial=None if name in ("native", "linear") else method(name),
             )
     return contexts, calls, data
 
@@ -61,9 +95,9 @@ def compare(folder, log, x, recorded, prepare, project, target, secant, *, profi
     """One setup then all six orderings with the same physical histories and sky angles."""
     contexts, calls, meta = project
     labels = tuple(contexts)
-    if labels not in (LABELS, RECIPROCALS, LAYOUTS):
+    if labels not in (LABELS, *COMPARISONS):
         raise ValueError("Require matched full-angle projection algorithms")
-    if profile is not None and labels not in (RECIPROCALS, LAYOUTS):
+    if profile is not None and labels not in COMPARISONS:
         raise ValueError("The staged probe requires the packed FP64 baseline")
     info = log["tail_work"] = dict(start=time.time(), table=meta, labels=labels, cold={}, runs=[])
     scale = np.array(log["scales"][:6])
@@ -119,7 +153,7 @@ def compare(folder, log, x, recorded, prepare, project, target, secant, *, profi
         info["runs"].append(elapsed)
         snapshot(folder, log)
         print(
-            "FP64 optical projections",
+            "Moving projections" if labels == BLOCKS else "FP64 optical projections",
             i + 1,
             [[round(v[n]["projection_s"], 4) for n in labels] for v in elapsed.values()],
             flush=True,
@@ -136,13 +170,13 @@ def summarize(folder, log):
     if len(report["runs"]) != 6 or report["end"] <= report["start"]:
         raise ValueError("Incomplete paired-Debye audit")
     labels = tuple(report.get("labels", LABELS))
-    if labels not in (LABELS, RECIPROCALS, LAYOUTS):
+    if labels not in (LABELS, *COMPARISONS):
         raise ValueError("Invalid or missing radial comparison baseline")
     first, second = labels[:2]
     result = dict(cold=report["cold"], table=report["table"], labels=labels)
     if "stages" in report:
         rows = report["stages"]
-        if len(rows) != 6 or labels not in (RECIPROCALS, LAYOUTS):
+        if len(rows) != 6 or labels not in COMPARISONS:
             raise ValueError("Invalid staged timing record")
         result["pair_stages"] = dict(
             median={k: float(np.median([r[k] for r in rows])) for k in rows[0] if k.endswith("_s")},

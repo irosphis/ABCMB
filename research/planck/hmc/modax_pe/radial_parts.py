@@ -11,13 +11,13 @@ import numpy as np
 from projection import channels, lens_map, radial
 from .measure import measured
 from .regime_cost import order
-from .tail_work import RECIPROCALS
+from .tail_work import RECIPROCALS, method
 
 
 def probe(ss, decode, labels=RECIPROCALS):
     source = channels.source(ss)
     waves = ss.k_axis_transfer
-    moves = {name: jax.jit(radial.make_call(1, name + "64")) for name in labels}
+    moves = {name: jax.jit(radial.make_call(1, method(name))) for name in labels}
 
     @jax.jit
     def prepare(h, t, z):

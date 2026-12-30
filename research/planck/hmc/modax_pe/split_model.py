@@ -22,7 +22,7 @@ def checked(history, stats, project, args, samples):
 
 
 def moving(ss, decode, dual, *, factored=False, radial=None):
-    """Keep the moving native grid and the complete FP64 endpoint."""
+    """Keep the moving native grid and all angular samples in each optical comparison."""
     call = moving_projector(ss, dual, radial=radial, factored=factored)
 
     def project(table, z, dz, dp, pt, dpt, angular, _):

@@ -22,6 +22,13 @@ def debye(ell, x, *, pi=np.pi):
 
 def initial_values(specs, precision):
     """Compute (u, u') for u=x*j_l(x) once. All node positions are exact."""
+    from .panels import PANELS
+
+    if precision in PANELS:
+        from .debye_pair import coefficients
+
+        panel = PANELS[precision]
+        return panel.encode(coefficients(specs, panel.grid))
     if precision in PAIRED:
         from .debye_pair import coefficients, layout, pack
 

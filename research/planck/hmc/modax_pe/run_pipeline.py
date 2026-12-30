@@ -477,6 +477,7 @@ def run(args):
             device,
             reciprocals=True,
             layouts=args.radial_layouts,
+            blocks=args.radial_blocks,
         )
         from .radial_parts import probe
 
@@ -565,7 +566,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Apply delayed optical-depth propagation and profile tangent elision and radiation time",
     )
-    p.add_argument(
+    variants = p.add_mutually_exclusive_group()
+    variants.add_argument(
+        "--radial-blocks", action="store_true", help="Profile split panels and mixed residuals"
+    )
+    variants.add_argument(
         "--radial-layouts", action="store_true", help="Add three moving FP64 coefficient layouts"
     )
     radial = p.add_mutually_exclusive_group()
@@ -587,7 +592,7 @@ if __name__ == "__main__":
         help="Emit optical and matter fields before combining a fixed number of wave tiles",
     )
     args = p.parse_args()
-    if args.radial_layouts and not args.radial_reciprocals:
+    if (args.radial_layouts or args.radial_blocks) and not args.radial_reciprocals:
         p.error("Coefficient layouts require --radial-reciprocals")
     if args.integrated_score and (
         not args.chain_kernel
