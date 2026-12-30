@@ -1,0 +1,43 @@
+{
+  "start_round": 1,
+  "interval": 8,
+  "seed": 876253,
+  "pilot_points": 16,
+  "measured_positions": 1024,
+  "pilot_kicks": true,
+  "linear_response": null,
+  "stream_sha256": "f3282e72f1245bf740c5fba1152f455adcbf79723d35d1d6a6eb02d29c8d166e",
+  "max_score_error": 7.275957614183426e-12,
+  "foreground_checks": 1024,
+  "max_foreground_force_error": 2.9244662247407405e-13,
+  "residuals": {
+    "dynamical": {
+      "reference_rms": 0.5810636145869557,
+      "candidate_rms": 0.5810636145869578,
+      "error_rms": 1.0019100828183739e-13,
+      "cosine": 1.0000000000000002,
+      "max_abs": 2.1582735598713043e-13
+    },
+    "primordial": {
+      "reference_rms": 0.4100171447905891,
+      "candidate_rms": 0.4100171447905901,
+      "error_rms": 8.132312319743939e-14,
+      "cosine": 0.9999999999999999,
+      "max_abs": 2.3148150063434514e-13
+    },
+    "calibration": {
+      "reference_rms": 0.504863076579113,
+      "candidate_rms": 0.5048630765791144,
+      "error_rms": 7.267614019501424e-14,
+      "cosine": 1.0,
+      "max_abs": 2.8421709430404007e-13
+    },
+    "active": {
+      "reference_rms": 0.8721443167916719,
+      "candidate_rms": 0.8721443167916747,
+      "error_rms": 1.4809966191981156e-13,
+      "cosine": 1.0,
+      "max_abs": 2.8421709430404007e-13
+    }
+  }
+}
