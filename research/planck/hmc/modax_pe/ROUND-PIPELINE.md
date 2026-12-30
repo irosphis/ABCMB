@@ -77,3 +77,122 @@ posterior sample. Their time is outside the sampling clock and included
 in the separate comparison record. Use `--pipeline-rounds apply` to
 omit the control compilation and measurements. Omit the flag to retain
 the ordinary within-round order.
+
+## Moving FP64 result on one T4
+
+[Timing and checks](population-t4.json) ·
+[Sampling tree at 8231f8c](https://github.com/irosphis/ABCMB/tree/8231f8c2f32861ef9f58910297dcf881f53fd711) ·
+[Corner plot](https://drive.google.com/file/d/1fWStRN5WOrxd7aXdWi2ZdEAQr3ydEnc7/view) ·
+[CLASS overlay](https://drive.google.com/file/d/1hMAiXy8jC3dJCG_JR27qWB5AESY8CA4p/view)
+
+Use the response driver above with 48 blocks, seed 728391, the frozen
+[linear response](LINEAR-RESPONSE.md), ordered-combined optics and
+`--pipeline-rounds measure`. All 32 chains use the full moving
+double-precision target. Sixteen pilot Jacobians and the 352-row
+metric remain fixed. Each HMC proposal has two inexpensive endpoint
+kicks and one fresh physical solve. The additional conditional
+foreground update shares the retained spectrum. No lens reconstruction
+likelihood was included.
+
+### What the scheduling change buys
+
+Replay two complete eight-round blocks after production. One starts
+at the initial state and one at the input to the final block. Use
+identical random streams, preserve the number of likelihood evaluations
+and reverse the order of the timing tests.
+
+| Input | Within round | Rolling | Exposed CPU wait before → after | Throughput ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Initial | 53.295 s | 48.682 s | 4.223 → 0.487 s | 1.0949 |
+| Last block | 53.649 s | 49.024 s | 5.531 → 0.506 s | 1.0943 |
+
+The queue reduces the part of the thermal solve on the critical path.
+In production, 720 of 768 host calls were prefetched, including
+336 across round boundaries. All 720 were ready when requested.
+The sum of measured host production intervals was 682.53 s. The
+total visible wait was 29.34 s. Adding these two clocks to elapsed
+time would double count overlapping work.
+
+All 512 HMC decisions, 512 foreground decisions and endpoint lowE
+scores matched between the two layouts. There are numerical differences
+between their trajectories. The largest absolute change in a proposed
+log acceptance ratio was 8.94e−5. The largest change in the full
+transformed state was 0.02681 and in the retained log density 0.01430.
+These comparisons do not establish bitwise reproducibility, equality
+over arbitrarily long trajectories, or the cause of each difference.
+
+### Full chain
+
+The sampling clock was 2,839.8 s through the last draw. This includes
+the first block at 532.1 s and scan compilation at 63.59 s inside it.
+The first prefix meeting the joint cuts and staying above them through
+the end was round 368 at 2,741.7 s. The independent reverse block and
+the 274.2 s scheduling comparison were outside this clock. The measured
+sampling peak was 5,081 MiB. The timings exclude environment installation
+and the independent CLASS pilot. The charged-rate column below adds the
+original 421.17 s pilot derivative evaluation once per worker. This
+accounting does not price every step of generating the CLASS input.
+
+| Moving FP64 | Warm proposals/s | Min joint bulk ESS/s | Bulk charging pilot | Tail charging pilot |
+| --- | ---: | ---: | ---: | ---: |
+| 16 chains × 512 | 4.636 | 0.969 | 0.815 | 0.790 |
+| 32 chains × 384 | 5.235 | 1.097 | 0.955 | 0.565 |
+
+The populations differ in seed, metric, trajectory count and schedule.
+Only the paired block measurements above isolate scheduling. Higher bulk
+throughput coincided with lower tail throughput. The limiting parameter
+for both 27-dimensional ESS minima in the wider run was the thermal SZ
+amplitude. Across 12,288 foreground attempts, the 512-way Gaussian
+batches contained 160,778 admissible candidates with a median of 12.
+The first-valid kernel accepted 10,781 moves and encountered 58 empty
+batches.
+
+The HMC acceptance was 9,515 of 12,288. Holding candidates and
+uniforms fixed, removing the original SimAll contribution would have
+changed 3,049 decisions. The true target was used throughout. All 256
+reverse paths agreed on the SimAll table. The maximum absolute reverse
+position and log-ratio discrepancies were 4.45e−16 and 3.63e−6.
+An independent CPU Cobaya process rescored 3,152 saved sky/parameter
+combinations with per-component errors below 5.69e−12.
+
+After a fixed discard of 96 rounds per chain, 9,216 retained rows gave
+maximum split rank R-hat 1.00779 and minimum bulk and tail ESS of 3,115
+and 1,844 over all 27 parameters. Across the six cosmological coordinates
+the minima were 3,212 and 2,573. The raw Hubble constant was
+$67.33\pm0.62$ km/s/Mpc (mean and posterior standard deviation).
+The largest cosmological mean difference from the independent CLASS
+chains was 2.37 pooled MCSE for the baryon density. The
+[matched-state study](../reference/PHYSICAL-PAIRS.md) resolves a
+numerical and physical modeling residual on an earlier set of states.
+Agreement of the saved-score interfaces cannot rule out that residual.
+
+### Held-out mean estimator
+
+The [fixed momentum control](MOMENTUM-CONTROL.md) was evaluated on
+these 32 chains without fitting the coefficient to them. Here the unit
+is the ratio of the ordinary mean variance estimate to the controlled
+one. The second column uses 32 independent chain means. Parentheses
+give paired 95% bootstrap intervals over those chains. The third column
+uses non-overlapping 32-round batches.
+
+| Parameter | Chain ratio | Batch ratio |
+| --- | ---: | ---: |
+| Baryon density | 2.84 (2.04–4.31) | 3.17 |
+| Cold dark matter density | 3.47 (2.62–4.37) | 3.37 |
+| h | 3.53 (2.59–4.64) | 3.26 |
+| Optical depth | 3.04 (1.44–6.00) | 2.05 |
+| Log primordial amplitude | 2.71 (1.28–5.25) | 2.14 |
+| Scalar tilt | 3.01 (2.15–4.80) | 2.94 |
+
+The largest change relative to the paired change standard error was
+2.00 for the baryon density. These ratios apply to mean estimation.
+They leave the underlying sample size and posterior widths unchanged.
+
+The complete run and independent checks are available to the owner in
+the following Drive archives.
+
+[Part 1 of 5](https://drive.google.com/file/d/11DkW1JJH8Lndz_BITFU_hShNMlY8VCkv/view) ·
+[Part 2 of 5](https://drive.google.com/file/d/1kWoBT2N0tz9255GcarwxkF2HL-APBaOT/view) ·
+[Part 3 of 5](https://drive.google.com/file/d/1jHsGXBbS39X2nr_nnxaJWKWro_Cf6G2Q/view) ·
+[Part 4 of 5](https://drive.google.com/file/d/129zo4MywlSPd6JEV_sBITd8p-yOji2cb/view) ·
+[Part 5 of 5](https://drive.google.com/file/d/1aoDWdmfAANNMdkgz8I6K3cWXh0npJfwA/view)
