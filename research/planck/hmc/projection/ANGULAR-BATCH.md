@@ -73,3 +73,43 @@ JAX_PLATFORMS=cuda,cpu JAX_ENABLE_X64=true XLA_PYTHON_CLIENT_PREALLOCATE=false \
 JAX_PLATFORMS=cpu JAX_ENABLE_X64=true \
   python -m projection.angle_scores out/angles "$DATA" scored
 ~~~
+
+## Physical pair on a Tesla T4
+
+[Measured arrays](angular-batch-t4.json) ·
+[Evaluated revision](https://github.com/irosphis/ABCMB/tree/8353acb8be8982fd7c44d82c74e64113ae61a45a) ·
+[Owner archive](https://drive.google.com/file/d/1j81DaiIVqH_sA5uMZV0nznGKWoiboWzE/view)
+
+The unit is **two physical skies**. Each entry is the median of 36 warm,
+synchronized measurements on the same two rows. Ratios are medians of
+within-round ratios. XLA temporary storage is a static executable estimate.
+Peak device use over all arms was 4,225 MiB.
+
+| Layout | Values ms | Ratio | Values + six columns ms | Ratio | Joint temporary bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One launch per sky | 38.158 | 1.000 | 70.644 | 1.000 | 526,657,608 |
+| One launch, adjacent blocks | 37.918 | 1.008 | 63.063 | 1.119 | 351,105,608 |
+| One launch, two rows per block | 37.560 | 1.012 | 62.966 | 1.121 | 351,105,608 |
+
+The joint calculation saves 7.68 ms per pair and one third of the estimated
+temporary storage. Both grouped layouts perform similarly. These timings
+support eliminating the sequential FFI batch. They do not identify a
+measurable benefit from sharing one block in particular. A change of
+roughly 1% in the value-only path has little practical significance here.
+
+Both grouped layouts reproduced the control spectra and all six derivative
+columns exactly on these inputs. The subsequent Planck likelihood and
+smooth forces agreed exactly. The maximum absolute difference from the
+independent CPU wrapper across twelve component-score vectors was below
+`3e-12`. Both wrappers use clipy. This comparison tests integration and
+does not establish independent validation of the likelihood code.
+
+For an opt-in end-to-end run select `--endpoint-sky ordered-grouped`.
+It keeps the ordered moving radial projection and compact Limber sweep,
+selecting the two-row launch in place of the per-sky angular launch.
+`ordered-combined` remains available as the direct control. During live
+HMC the same choice applies at the initial state and every drift. The
+table above excludes all other stages of those evaluations.
+
+Owner archive SHA-256
+`a87e74b72fd4b3cbbc4d2a257b8b651d294d6b7edf066ef2050a2a89749332c6`.

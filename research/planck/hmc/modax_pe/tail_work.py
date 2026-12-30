@@ -5,17 +5,18 @@ import time
 import jax
 import numpy as np
 
+from projection.options import ANGLE_MAPS, COMPACT_ANGLES
+
 from .measure import measured, save, snapshot
 from .regime_cost import order
-from .stream import ANGLE_MAPS
-
 
 LABELS = ("native", "linear", "paired")
 RECIPROCALS = ("packed", "inverse", "ordered")
 LAYOUTS = RECIPROCALS + ("crossing", "medium", "short")
 OLD_BLOCKS = ("packed", "ordered", "short", "blocks", "residual6", "residual4")
 BLOCKS = ("packed", "ordered", "spin", "blocks", "residual6", "residual4")
-ANGULAR = ("response", *ANGLE_MAPS)
+# The recorded comparison schedule has twelve arms. Preserve its order on replay.
+ANGULAR = ("response", "factored", "separate", "fused", "sweep", "combined")
 OPTICAL = BLOCKS + ANGULAR
 ANGLE_ONLY = BLOCKS + ANGULAR[:4]
 COMPARISONS = (
@@ -49,6 +50,7 @@ def build(
 ):
     from projection.angular import geometry
     from projection.debye_pair import coefficients, pack
+
     from .split_model import moving
 
     angles = jax.block_until_ready(geometry(ss))
@@ -65,8 +67,8 @@ def build(
         setup += pack_s
     data = dict(setup_s=setup, bytes=pair.nbytes)
     if blocks:
-        from projection.panels import PANELS, UNIT
         from projection.local import initial_values
+        from projection.panels import PANELS, UNIT
 
         if layouts or not reciprocals:
             raise ValueError("Split polynomials require a dedicated packed control")
@@ -112,7 +114,7 @@ def build(
 
         compact = spline(ss, maps.multipoles)
         for name in ANGULAR:
-            if name in ("sweep", "combined"):
+            if name in COMPACT_ANGLES:
                 contexts[name] = (contexts["ordered"][0], (angles, compact), ())
             else:
                 contexts[name] = contexts["ordered"]

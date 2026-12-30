@@ -35,7 +35,7 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
         else:
             assert a == (
                 solver.angular,
-                (monopoles, angle_method(variant) in ("sweep", "combined")),
+                (monopoles, angle_method(variant) in ("sweep", "combined", "grouped")),
             )
         radial, _, angle = variant.partition("-")
         assert angle_method(variant) == (angle or None)

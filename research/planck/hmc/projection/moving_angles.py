@@ -4,7 +4,16 @@ import jax
 import jax.numpy as jnp
 from abcmb.utils.batching import jvp_stage
 
-from . import angular, angular_blocks, angular_columns, angular_ffi, lens_map, limber_sweep, radial
+from . import (
+    angular,
+    angular_blocks,
+    angular_columns,
+    angular_ffi,
+    lens_map,
+    limber_sweep,
+    radial,
+)
+from .options import ANGLE_MAPS, COMPACT_ANGLES
 
 
 def build(
@@ -12,20 +21,26 @@ def build(
     method,
     dual,
     *,
-    launcher=angular_ffi.launcher,
+    launcher=None,
     sweep_launcher=limber_sweep.make_call,
     nodes=False,
 ):
     """Keep physical tangents grouped across the interpolation/lensing boundary."""
-    if method not in ("factored", "separate", "fused", "sweep", "combined"):
+    if method not in ANGLE_MAPS:
         raise ValueError("Unknown full-angle method")
     nout = len(ss.ells)
     sweep = None
-    if method in ("sweep", "combined"):
+    if method in COMPACT_ANGLES:
         sweep = sweep_launcher(5 if dual else 1)
     binding = None
-    if method in ("fused", "combined"):
-        binding = launcher(7 if dual else 1)
+    if method in ("fused", "combined", "grouped"):
+        if method == "grouped" and launcher is None:
+            from . import angular_batch
+
+            binding = angular_batch.launcher(7 if dual else 1, fold=2)
+        else:
+            factory = angular_ffi.launcher if launcher is None else launcher
+            binding = factory(7 if dual else 1)
     evaluate = None if dual or binding is None else angular_ffi.differentiated(binding)
 
     def project(context, primals, tangent):

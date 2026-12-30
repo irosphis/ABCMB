@@ -7,10 +7,11 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from projection.options import ANGLE_MAPS, COMPACT_ANGLES
+
 from .bridge import host_tree
 
 PAIRED_SKIES = ("paired", "packed", "inverse", "ordered", "crossing", "medium", "short", "spin")
-ANGLE_MAPS = ("factored", "separate", "fused", "sweep", "combined")
 ANGLE_SKIES = tuple("ordered-" + tag for tag in ANGLE_MAPS)
 FULL_SKIES = ("native", "linear", *PAIRED_SKIES, *ANGLE_SKIES)
 
@@ -99,7 +100,7 @@ def full_inputs(solver, variant):
 
     if variant not in FULL_SKIES or solver.projection != Projection():
         raise ValueError("Require an unmodified full-angle FP64 geometry")
-    compact = angle_method(variant) in ("sweep", "combined")
+    compact = angle_method(variant) in COMPACT_ANGLES
     variant = variant.partition("-")[0]
     table, angular = solver.table, solver.angular
     if variant != "native":
@@ -139,10 +140,10 @@ def moving_projector(ss, dual, *, radial=None, factored=False, response=False, a
 
 def build(solver, example, options, *, workers=1, variant="native", response=False):
     """A single physical discretization for the initial metric and every subsequent drift."""
-    from boltzmann import stages
-
     from research.planck.hmc.operator.device.coefficients import Grid
     from research.planck.hmc.operator.device.stages import interfaces
+
+    from boltzmann import stages
 
     from .evolution import solve
 

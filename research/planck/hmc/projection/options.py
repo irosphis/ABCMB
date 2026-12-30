@@ -6,6 +6,8 @@ from .support import BANDS
 
 PAIRED = ("paired64", "packed64", "inverse64", "ordered64", "crossing64", "medium64", "short64", "spin64")
 RECIPROCAL = PAIRED[2:]
+COMPACT_ANGLES = ("sweep", "combined", "grouped")
+ANGLE_MAPS = ("factored", "separate", "fused", *COMPACT_ANGLES)
 LOCAL = ("float64", "float32", *PAIRED)
 
 

@@ -315,6 +315,7 @@ def main():
             "ordered-fused",
             "ordered-sweep",
             "ordered-combined",
+            "ordered-grouped",
         ),
         default="packed",
         help="Full FP64 moving projection for acceptance",

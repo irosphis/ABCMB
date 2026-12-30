@@ -6,11 +6,13 @@ lensing potential uses the fixed reference distances.
 """
 
 from dataclasses import asdict
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from . import channels, lens_map, long_waves, moving_angles, shared_sky, wave_sum
+from .options import COMPACT_ANGLES
 
 
 def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params):
@@ -98,7 +100,7 @@ def build(
     auxiliary, low = long_waves.make(ss, cache.chi, settings, width=long_count)
     angular = moving_angles.build(ss, method, False, nodes=True)
     if context is None:
-        context = (geometry, lens_map.build(ss, compact=method in ("combined", "sweep")))
+        context = (geometry, lens_map.build(ss, compact=method in COMPACT_ANGLES))
     call = projector(ss, blocks, settings, low, angular, lens_width=lens_width)
     info = dict(
         schedule=asdict(settings),

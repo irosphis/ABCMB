@@ -1,19 +1,20 @@
 """Compare three line-of-sight discretizations on exactly the same FP64 histories."""
 
 import argparse
+import time
 from itertools import permutations
 from pathlib import Path
-import time
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
+from projection.options import ANGLE_MAPS
+
 from . import pipeline
 from .endpoint_batch import checked_result, physical_kernel, prepare_batch
 from .measure import digest, measured, save, snapshot
 from .split_model import endpoint_sky
-from .stream import ANGLE_MAPS
 
 FIDUCIAL = (0.02237, 0.12, 0.674, 0.0544, 3.044522437723423, 0.9649)
 

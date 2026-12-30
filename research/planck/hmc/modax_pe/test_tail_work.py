@@ -116,6 +116,7 @@ def test_combined_experiment_shares_radial_operator(monkeypatch):
         blocks=True,
         include_angles=True,
     )
+    assert len(tail.OPTICAL) == 12
     assert tuple(inputs) == tail.OPTICAL
     for name in tail.ANGULAR:
         assert inputs[name][0] is inputs["ordered"][0]
