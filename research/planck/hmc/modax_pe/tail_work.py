@@ -12,7 +12,7 @@ from .regime_cost import order
 LABELS = ("native", "linear", "paired")
 RECIPROCALS = ("packed", "inverse", "ordered")
 LAYOUTS = RECIPROCALS + ("crossing", "medium", "short")
-BLOCKS = ("packed", "crossing", "short", "blocks", "residual6", "residual4")
+BLOCKS = ("packed", "ordered", "short", "blocks", "residual6", "residual4")
 COMPARISONS = (RECIPROCALS, LAYOUTS, BLOCKS)
 
 
@@ -49,10 +49,10 @@ def build(ss, decode, table, maps, device, *, reciprocals=False, layouts=False, 
         started = time.perf_counter()
         raw = coefficients(base[0], UNIT)
         build_s = time.perf_counter() - started
-        contexts = {"packed": contexts["packed"]}
+        contexts = {name: contexts[name] for name in BLOCKS[:2]}
         extra = data["panels"] = {}
         data.update(shared_coefficients_s=build_s)
-        for name in BLOCKS[1:]:
+        for name in BLOCKS[2:]:
             tag = method(name)
 
             def prepare(tag=tag):

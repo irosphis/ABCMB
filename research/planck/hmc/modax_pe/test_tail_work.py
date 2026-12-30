@@ -63,3 +63,30 @@ def test_reuse_and_replay(tmp_path, labels):
     observed = summary["value"][labels[-1]]["vs_" + labels[0]]["delta"]["max_abs"]
     # Three likelihood components each receive the same per-arm increment.
     assert observed == pytest.approx(3 * (len(labels) - 1) * 1e-10, rel=0, abs=1e-15)
+
+
+def test_split_table_sharing(monkeypatch):
+    import jax
+    from projection import angular
+    from . import split_model
+
+    monkeypatch.setattr(angular, "geometry", lambda _: ())
+    monkeypatch.setattr(split_model, "moving", lambda *a, radial, **kw: radial)
+    specs = np.array([[2.0, 3.0, 0.0, 29.71, 0.0, 28.096, 0.0, 32.773]])
+    inputs, calls, setup = tail.build(
+        None,
+        None,
+        (specs, np.ones((1, 3, 50))),
+        (),
+        jax.devices("cpu")[0],
+        reciprocals=True,
+        blocks=True,
+    )
+    assert tuple(inputs) == tail.BLOCKS
+    assert inputs["packed"][0][-1] is inputs["ordered"][0][-1]
+    assert set(setup["panels"]) == set(tail.BLOCKS[2:])
+    assert len({calls[False, k] for k in inputs}) == 6
+    for name, context in inputs.items():
+        mixed = name.startswith("residual")
+        assert (context[0][-1].dtype == np.uint64) == mixed
+        assert calls[False, name] == calls[True, name] == (name if mixed else name + "64")
