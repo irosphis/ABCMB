@@ -42,17 +42,47 @@ groups before computing importance weights and Monte Carlo errors.
 | single | SSS | shared FP32 products | cubic Cl | combined |
 | corrected | SSS | shared FP32 products | quintic Cl | combined |
 | offset | SSS | shared FP32 products | quintic Cl | grouped offset |
+| batch | SSS | shared FP32 products | quintic Cl | full batch, same offset |
 
 D and S indicate double and single precision inside the adaptive ODE
 kernel. The outer states and times are double. The three regimes are
 the pre-fluid, fluid and streaming systems. Each group uses three
-physical solves for the six layouts. The thermal callback is shared
-by all six. The angular operators consume all original multipoles.
-The ordering cycles through six permutations, with 66 timed groups
-after skipping the first six. Every saved position contributes to
+physical solves for the seven layouts. The thermal callback is shared
+by all seven. The angular operators consume all original multipoles.
+The three ODE calls cycle through all six permutations. The four SSS
+layouts rotate the order (0, 1, 3, 2) modulo four so each ordered
+adjacent pair occurs once per cycle. The last 60 groups cover five
+complete cycles of both schedules after skipping the first 12. Every saved position contributes to
 precision comparisons. A history that would require the moving-grid
 fallback stops this isolated comparison. Physical chains support the
 fallback and count such transitions.
+
+## Separate the two lensing widths
+
+The Limber integral uses each perturbation history and its associated
+matter spline. Only the resulting potential spectrum and the unlensed
+powers enter the Wigner transforms. The previous implementation kept
+both stages inside the pair loop. Each pair read the same tables for
+the deflection moments, correlations and inverse transforms.
+
+The [batch path](../projection/moving_angles.py) runs only the potential
+integral in the pair loop. It then applies the deflection maps and
+inverse transforms to the whole population as matrix products. For a
+fixed Wigner family, deflection $P$ and correlation $X$ these have the
+form
+
+$$
+ Z_{ba}=\sum_{\ell}P_{b\ell}D_{\ell a}, \qquad
+ C_{b\ell}=\sum_a w_a X_{ba}D_{\ell a}.
+$$
+
+The middle correlation kernel also receives all rows in one launch.
+Its damping and coefficients still belong to one sky at a time. Only
+geometry is shared. Compare the two offset layouts on identical
+sources. This trade-off increases the number of simultaneously live
+angular partial sums while limiting the transient matter spline to
+two cosmologies. The [host test](../projection/test_moving_angles.py)
+counts launch widths and compares spectra including lensing.
 
 ## Commands
 
@@ -72,7 +102,7 @@ JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m modax_pe.primary_report \
 ```
 
 Use the separate CPU reference environment for Cobaya and rescore
-each of the six output prefixes with `reference.verify_saved`.
+each of the seven output prefixes with `reference.verify_saved`.
 `reference.npz` contains the fixed distances and weights only.
 
 In a production trial add `--primary-spline quintic` to the
@@ -96,7 +126,7 @@ row after the HyRex solve. A second process loads the unmodified modax
 library, DISCO-EB and DISCO-CMB. It substitutes that midpoint only in
 the input to the [DISCO model](../forward/disco_reference.py). The
 actual Planck likelihood and prior still receive the original 27 columns.
-Rescore `out/disco/value_*.npz` in addition to the six ABCMB prefixes.
+Rescore `out/disco/value_*.npz` in addition to the seven ABCMB prefixes.
 The report checks the row order, midpoints, priors, GPU model and the
 two non-overlapping telemetry intervals. Saving midpoints makes the
 DISCO companion mandatory in the report.

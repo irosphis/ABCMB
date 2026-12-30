@@ -16,6 +16,25 @@ from . import (
 from .options import ANGLE_MAPS, BATCHED_ANGLES, COMPACT_ANGLES
 
 
+def chunks(fn, width, inputs):
+    """Apply one width-limited map to physical sky data with a single batch axis."""
+    if not isinstance(width, int) or width < 1:
+        raise ValueError("Use a positive lensing width")
+    n = len(jax.tree.leaves(inputs)[0])
+    if n < width or n % width:
+        raise ValueError("Lensing width must divide the physical batch")
+    if n == width:
+        return fn(inputs)
+
+    def take(x):
+        if len(x) != n:
+            raise ValueError("Mixed batch sizes in the physical history")
+        return x.reshape(n // width, width, *x.shape[1:])
+
+    y = jax.lax.map(fn, jax.tree.map(take, inputs))
+    return y.reshape(n, *y.shape[2:])
+
+
 def build(
     ss,
     method,
@@ -24,10 +43,15 @@ def build(
     launcher=None,
     sweep_launcher=limber_sweep.make_call,
     nodes=False,
+    sweep_width=None,
 ):
     """Keep physical tangents grouped across the interpolation/lensing boundary."""
     if method not in ANGLE_MAPS:
         raise ValueError("Unknown full-angle method")
+    if sweep_width is not None and (
+        dual or method not in BATCHED_ANGLES or type(sweep_width) is not int or sweep_width < 1
+    ):
+        raise ValueError("Separate sweep batching requires a batched value kernel")
     nout = len(ss.ells)
     sweep = None
     if method in COMPACT_ANGLES:
@@ -76,7 +100,17 @@ def build(
                 dpt, dbg = jax.tree.map(lambda x: x[:4], (dpt, dbg))
                 seed = dpt, dbg, dp
             raw = base
-            pp, dpp = limber_sweep.evaluate(ss, maps, pt, (bg, params), sweep, tangents=seed)
+            if sweep_width is None:
+                pp, dpp = limber_sweep.evaluate(ss, maps, pt, (bg, params), sweep, tangents=seed)
+            else:
+                # Keep the spline and matter histories in small tiles. Only the
+                # angular powers need to coexist for the Wigner transforms.
+                def potential(group):
+                    history, b, p = group
+                    return limber_sweep.evaluate(ss, maps, history, (b, p), sweep)[0]
+
+                pp = chunks(potential, sweep_width, (pt, bg, params))
+                dpp = None
             dots = None if tangent_sky is None else (tangent_sky, dpp)
 
         def sky(spectra):

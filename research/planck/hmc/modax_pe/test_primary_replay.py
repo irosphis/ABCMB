@@ -10,7 +10,7 @@ import pytest
 from projection import common_grid
 
 from .endpoint_batch import validate_rows
-from .primary_replay import LAYOUTS, schedule
+from .primary_replay import LAYOUTS, WARMUP, schedule
 
 
 def test_grouping_preserves_chains_and_rounds():
@@ -33,17 +33,23 @@ def test_grouping_preserves_chains_and_rounds():
 
 
 def test_projection_pairs_are_balanced_after_warmup():
-    records = [schedule(i) for i in range(6, 72)]
+    records = [schedule(i) for i in range(WARMUP, 72)]
     for group in records:
         assert sorted(angular for _, seq in group for angular in seq) == sorted(
             chain.from_iterable(LAYOUTS.values())
         )
     for i in range(3):
-        assert set(Counter(g[i][0] for g in records).values()) == {22}
+        assert set(Counter(g[i][0] for g in records).values()) == {20}
     for code, methods in LAYOUTS.items():
         for i in range(len(methods)):
             freq = Counter(dict(g)[code][i] for g in records)
-            assert freq == {k: 66 // len(methods) for k in methods}
+            assert freq == {k: 60 // len(methods) for k in methods}
+
+    neighbors = Counter()
+    for group in records:
+        order = dict(group)["sss"]
+        neighbors.update(zip(order, order[1:]))
+    assert len(neighbors) == 12 and set(neighbors.values()) == {15}
 
 
 def test_one_radial_construction_per_set_of_angles(monkeypatch):
@@ -74,3 +80,20 @@ def test_one_radial_construction_per_set_of_angles(monkeypatch):
     assert count == [True]
     one, _, single = common_grid.build(None, None, chi, chi, context=context, single_tables=True)
     assert one == "combined" and single["method"] == "combined" and "methods" not in single
+
+
+def test_angular_times_share_warm_groups():
+    from .primary_report import angular_cost
+
+    def times(seconds):
+        return {"project_score_s": seconds}
+
+    calls = {
+        str(i): dict(corrected=times(1.2), offset=times(1.0), batch=times(0.5))
+        for i in range(WARMUP, 72)
+    }
+    calls["71"]["batch"] = times(2.0)
+    result = angular_cost(dict(completed=72, calls=calls))
+    assert result["offset_over_batch"]["median"] == 2
+    assert result["offset_over_batch"]["improved"] == 59
+    assert result["corrected_over_batch"]["count"] == 60

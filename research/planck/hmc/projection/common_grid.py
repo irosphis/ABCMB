@@ -1,4 +1,4 @@
-"""Reuse FP64 radial functions across a wide batch, then lens in narrow groups.
+"""Reuse FP64 radial functions across a wide batch with a separate lensing schedule.
 
 This is a different discretization of the line of sight. A moving integral
 remains at long wavelengths. Neither the perturbation history nor the
@@ -12,7 +12,11 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import channels, lens_map, long_waves, moving_angles, shared_sky, wave_sum
-from .options import ANGLE_MAPS, COMPACT_ANGLES
+from .moving_angles import chunks
+from .options import ANGLE_MAPS, BATCHED_ANGLES, COMPACT_ANGLES
+
+# Only the potential uses the specified pair width in these variants.
+BATCH = {key + "-batch": key for key in BATCHED_ANGLES}
 
 
 def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params):
@@ -37,25 +41,6 @@ def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params):
     return wave_sum.add_native(high, native, low)[0]
 
 
-def chunks(fn, width, inputs):
-    """Bound angular storage independently from the number of radial right hand sides."""
-    if not isinstance(width, int) or width < 1:
-        raise ValueError("Use a positive lensing width")
-    n = len(inputs[0])
-    if n < width or n % width:
-        raise ValueError("Lensing width must divide the physical batch")
-    if n == width:
-        return fn(inputs)
-
-    def take(x):
-        if len(x) != n:
-            raise ValueError("Mixed batch sizes in the physical history")
-        return x.reshape(n // width, width, *x.shape[1:])
-
-    y = jax.lax.map(fn, jax.tree.map(take, inputs))
-    return y.reshape(n, *y.shape[2:])
-
-
 def projector(ss, blocks, settings, low, angular, *, lens_width=2):
     """Use a single transfer contraction across the batch and an independent angular map."""
 
@@ -74,7 +59,10 @@ def projector(ss, blocks, settings, low, angular, *, lens_width=2):
         def lens(q):
             return angular(context, q, None)[0]
 
-        return chunks(lens, lens_width, (nodes, pt, *z)), None
+        spectra = (nodes, pt, *z)
+        if lens_width is None:
+            return lens(spectra), None
+        return chunks(lens, lens_width, spectra), None
 
     return project
 
@@ -116,10 +104,11 @@ def build_many(
 ):
     """Bind compatible angular operators to one physical grid and one set of radial tables."""
     methods = tuple(methods)
-    if not methods or len(set(methods)) != len(methods) or set(methods) - set(ANGLE_MAPS):
+    angular = tuple(BATCH.get(tag, tag) for tag in methods)
+    if not methods or len(set(methods)) != len(methods) or set(angular) - set(ANGLE_MAPS):
         raise ValueError("Require distinct angular methods")
-    compact = methods[0] in COMPACT_ANGLES
-    if any((tag in COMPACT_ANGLES) != compact for tag in methods):
+    compact = angular[0] in COMPACT_ANGLES
+    if any((tag in COMPACT_ANGLES) != compact for tag in angular):
         raise ValueError("Angular operators must use the same lensing geometry")
     if chi.shape != measure.shape or chi.ndim != 1 or not np.all(np.diff(np.asarray(chi)) < 0):
         raise ValueError("Require decreasing reference distances and their quadrature weights")
@@ -136,8 +125,14 @@ def build_many(
             blocks,
             settings,
             low,
-            moving_angles.build(ss, tag, False, nodes=True),
-            lens_width=lens_width,
+            moving_angles.build(
+                ss,
+                BATCH.get(tag, tag),
+                False,
+                nodes=True,
+                sweep_width=lens_width if tag in BATCH else None,
+            ),
+            lens_width=None if tag in BATCH else lens_width,
         )
         for tag in methods
     }

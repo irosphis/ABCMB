@@ -19,14 +19,20 @@ from .split_model import endpoint_sky
 LAYOUTS = {
     "ddd": ("moving", "quintic"),
     "dss": ("early64",),
-    "sss": ("single", "corrected", "offset"),
+    "sss": ("single", "corrected", "offset", "batch"),
 }
+
+
+WARMUP = 12
 
 
 def schedule(group):
     """Balance the evolution order and the within-history projection order."""
 
     def order(values, i):
+        if len(values) == 4:
+            # Every ordered adjacent pair occurs once in four groups.
+            return [values[(i + j) % 4] for j in (0, 1, 3, 2)]
         choices = tuple(permutations(values))
         return list(choices[i % len(choices)])
 
@@ -61,7 +67,7 @@ def layouts(solver, decode, score, chi, measure, n):
         solver.angular,
         chi,
         measure,
-        methods=("combined", "offset"),
+        methods=("combined", "offset", "offset-batch"),
         lens_width=2,
         radials=3,
         single_tables=True,
@@ -83,6 +89,7 @@ def layouts(solver, decode, score, chi, measure, n):
             "single": (angular["combined"], raw),
             "corrected": (angular["combined"], adjusted),
             "offset": (angular["offset"], adjusted),
+            "batch": (angular["offset-batch"], adjusted),
         },
         info,
         cache.chi[0],

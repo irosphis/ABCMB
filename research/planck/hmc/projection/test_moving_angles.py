@@ -124,3 +124,48 @@ def test_transfer_to_sky(method, tmp_path, monkeypatch):
         assert len(calls) == 2 and all(c[2][0] == 2 for c in calls)
     with pytest.raises(ValueError):
         single(context, args, dots)
+
+
+def test_full_angular_transforms_with_pairwise_matter_histories(tmp_path, monkeypatch):
+    from . import angular_batch, spline_blocks
+    from .test_angular_batch import checked_launch
+    from .test_limber_sweep import host_launch as sweep_launch
+
+    ss, (geometry, maps), args, _ = sample()
+    n = ss.n_k_cmb
+    edges, w = spline_blocks.factor(np.asarray(ss.lnk_fine), np.eye(n), [(n, n)])
+    context = (
+        geometry,
+        spline_blocks.Blocks(jnp.asarray(edges), tuple(map(jnp.asarray, w)), maps.multipoles),
+    )
+    calls, widths = [], []
+    bind = checked_launch(tmp_path, 1, 2, calls, attenuation="offset")
+    sweep = sweep_launch(tmp_path, 1)
+    monkeypatch.setattr(angular_batch, "launcher", lambda *_a, **_kw: bind)
+
+    def record(*inputs):
+        widths.append(inputs[-1].shape[0])
+        return sweep(*inputs)
+
+    def make(width):
+        return moving_angles.build(
+            ss, "offset", False, nodes=True, sweep_launcher=lambda rows: record, sweep_width=width
+        )
+
+    x = jax.tree.map(lambda a: jnp.concatenate([a] * 4), args)
+    raw = jax.vmap(lambda tr, p: radial.node_spectra(ss, tr, p))(x[0], x[-1])
+    x = raw * jnp.linspace(0.8, 1.1, len(raw))[:, None, None], *x[1:]
+    pair = make(None)
+    expected = jax.jit(
+        lambda c, a: moving_angles.chunks(lambda group: pair(c, group, None)[0], 2, a)
+    )(context, x)
+    expected.block_until_ready()
+    assert len(calls) == 4 and all(a[2][0] == 2 for a in calls)
+    calls.clear()
+    y, dots = jax.jit(make(2))(context, x, None)
+    np.testing.assert_allclose(y, expected, atol=2e-8, rtol=1.0e-10)
+    assert dots is None and len(calls) == 1 and calls[0][2][0] == 8
+    assert widths and set(widths) == {2}
+    for method, dual, width in (("offset", False, 0), ("combined", False, 2), ("offset", True, 2)):
+        with pytest.raises(ValueError, match="batch"):
+            moving_angles.build(ss, method, dual, sweep_width=width)

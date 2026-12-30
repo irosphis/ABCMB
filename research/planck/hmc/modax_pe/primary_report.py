@@ -20,7 +20,7 @@ from .endpoint_resolution import load_run
 from .measure import digest
 from .paired import add_bands
 from .phase_precision import policy
-from .primary_replay import LAYOUTS, schedule
+from .primary_replay import LAYOUTS, WARMUP, schedule
 
 
 def check_log(folder, log, x, ids, source):
@@ -44,7 +44,7 @@ def check_log(folder, log, x, ids, source):
         or log["refinement"]["max_step"] != 0.03
         or log["precision_by_system"] != {k: policy(k) for k in LAYOUTS}
         or grid["storage"] != "float32"
-        or grid["methods"] != ["combined", "offset"]
+        or grid["methods"] != ["combined", "offset", "offset-batch"]
         or 2 * grid["table_bytes"] != grid["master_table_bytes"]
     ):
         raise ValueError("Incomplete precision or endpoint contract")
@@ -70,6 +70,39 @@ def check_log(folder, log, x, ids, source):
                     raise ValueError("Perturbation evolution changed across projection choices")
 
 
+def angular_cost(log):
+    """Use matched, same-history projection timings. Across-process DISCO times are separate."""
+    x = np.asarray(
+        [
+            [
+                log["calls"][str(i)][tag]["project_score_s"]
+                for tag in ("corrected", "offset", "batch")
+            ]
+            for i in range(WARMUP, log["completed"])
+        ]
+    )
+    if x.shape != (60, 3) or not np.all(np.isfinite(x) & (x > 0)):
+        raise ValueError("Expected 60 positive matched projection times")
+
+    def paired(a, b):
+        ratio = a / b
+        return dict(
+            median=float(np.median(ratio)),
+            p10=float(np.quantile(ratio, 0.1)),
+            p90=float(np.quantile(ratio, 0.9)),
+            improved=int((a > b).sum()),
+            count=len(ratio),
+            mean_saved_s=float(np.mean(a - b)),
+        )
+
+    ref, pair, group = x.T
+    return dict(
+        corrected_over_offset=paired(ref, pair),
+        offset_over_batch=paired(pair, group),
+        corrected_over_batch=paired(ref, group),
+    )
+
+
 def report(out, control, tight, bands_data=None):
     folder = out / "regimes"
     log = read_json(folder / "summary.json")
@@ -81,7 +114,7 @@ def report(out, control, tight, bands_data=None):
     sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
     for regime, methods in LAYOUTS.items():
         for name in methods:
-            c, parts, cost = load_run(folder, log, name, flat, recorded)
+            c, parts, cost = load_run(folder, log, name, flat, recorded, skip=WARMUP)
             for i in range(len(flat)):
                 with np.load(folder / f"{name}_{i:03d}.npz", allow_pickle=False) as f:
                     if digest(f["stats"]) != log["calls"][str(i)][name]["status_sha256"]:
@@ -96,7 +129,9 @@ def report(out, control, tight, bands_data=None):
     if "z_reion" in log["calls"]["0"]:
         from . import disco_values
 
-        c, parts, costs["disco"], conditional = disco_values.load(out, log, flat, recorded, trace)
+        c, parts, costs["disco"], conditional = disco_values.load(
+            out, log, flat, recorded, trace, skip=WARMUP
+        )
         sky["disco"] = c.reshape(*x.shape[:2], 4, 2509)
         terms["disco"] = parts.reshape(*x.shape[:2], 3) - d[..., :3]
     sky["tight"], values, worker = class_run(
@@ -111,6 +146,7 @@ def report(out, control, tight, bands_data=None):
         ("quintic", "early64"),
         ("early64", "corrected"),
         ("corrected", "offset"),
+        ("offset", "batch"),
         *((name, "tight") for name in costs),
     ]:
         tag = a + "_to_" + b
@@ -141,6 +177,7 @@ def report(out, control, tight, bands_data=None):
         class_control=worker,
         costs=costs,
         conditional_disco=conditional,
+        angular_timing=angular_cost(log),
         comparisons=stats,
         spectra=errors,
     )
