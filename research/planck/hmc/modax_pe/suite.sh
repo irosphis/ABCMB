@@ -54,6 +54,16 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
+    regimes)
+        positions=$(realpath "${4:?Supply the retained physical positions}")
+        python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves
+        export PYTHONPATH="$root/scratch/value-src:$PYTHONPATH"
+        export NUMBA_CACHE_DIR="$root/cache-regimes"
+        export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
+        run regimes 7200 python -m modax_pe.regime_endpoints "$positions" "$PLANCK_DATA" \
+            out/regimes "$root/scratch/value-src"
+        exit "$(cat regimes.exit)"
+        ;;
     common)
         positions=$(realpath "${4:?Supply the retained physical positions}")
         shift 4
@@ -97,7 +107,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, endpoints, common, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, endpoints, common, regimes, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2

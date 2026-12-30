@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from . import events, merged_saves
+from . import events, merged_saves, phase_precision
 from .frozen import system_key, thread_limit
 from .groups import grouped, sizes
 from .hierarchy import KEEP
@@ -162,7 +162,7 @@ def solve(waves, batch, options=Options(), *, value_ffi=None):
 
 def _reader(k_host, batch, opts, *, value_ffi=None):
     fac, weights = scales(k_host[::-1], batch)
-    reader = segment if value_ffi is None else partial(segment, value_ffi=value_ffi)
+    reader = phase_precision.bind(segment, value_ffi)
 
     def evaluate(table, start, cut, initial, saves, *, tile_k=None, audit_skips=False):
         cols = initial.shape[0]

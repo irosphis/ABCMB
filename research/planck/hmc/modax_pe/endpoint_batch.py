@@ -111,13 +111,13 @@ def checked_result(result, recorded):
         or np.any(stats[..., 1] <= stats[..., 2])
         or np.any(stats[..., 2] < 0)
     ):
-        raise ArithmeticError("Invalid saved FP64 evaluation")
+        raise ArithmeticError("Invalid saved physical evaluation")
     np.testing.assert_allclose(parts[:, 3], recorded[:, 3], atol=1.0e-8, rtol=0)
     delta = np.max(np.abs(parts - recorded), axis=0)
     return delta.tolist()
 
 
-def prepare_batch(args, *, refinement=True):
+def prepare_batch(args, *, refinement=True, phase_comparison=False):
     """Set up the same physical and thermal inputs for both numerical studies."""
     import modax
     from boltzmann import stages
@@ -128,8 +128,12 @@ def prepare_batch(args, *, refinement=True):
     from research.planck.hmc.operator.device.stages import interfaces
     from .step_limit import describe
 
-    modax.set_precision("double")
+    if phase_comparison and refinement:
+        raise ValueError("Phase comparisons require the nominal step ceiling")
+    modax.set_precision("single" if phase_comparison else "double")
     name = "physical-batch" if refinement else "common-grid"
+    if phase_comparison:
+        name = "phase-precision"
     log = begin(args.out, name, ["modax-solvers", "clipy-like"])
     x, recorded, ids, source = read(args.inputs)
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
@@ -137,7 +141,7 @@ def prepare_batch(args, *, refinement=True):
     kernel = describe()
     required_step = 0.0075 if refinement else 0.03
     if kernel["max_step"] != required_step or kernel.get("saves") != "selection":
-        raise ValueError(f"Use selected FP64 outputs with a {required_step} ceiling")
+        raise ValueError(f"Use selected outputs with a {required_step} ceiling")
     basic = Options(compact=True, early_system=True, drop_frozen=True, scan_phases=True)
     fine = replace(basic, tighten=0.04, max_steps=8192)
     log.update(

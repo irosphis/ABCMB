@@ -38,7 +38,7 @@ def widths(measurements):
     )
 
 
-def load_run(folder, log, name, x, recorded):
+def load_run(folder, log, name, x, recorded, *, skip=6):
     result = []
     timing = []
     for i, y in enumerate(x):
@@ -55,7 +55,9 @@ def load_run(folder, log, name, x, recorded):
         result.append(data)
         timing.append([cost[k] for k in ("ode_s", "project_score_s", "trials", "rejected")])
     a = np.array(timing)
-    w = a[6:]
+    if not 0 <= skip < len(a):
+        raise ValueError("No timed repetitions")
+    w = a[skip:]
     if not np.all(np.isfinite(a)) or np.any(a[:, :3] <= 0):
         raise ArithmeticError("Bad time or attempts")
     return (
