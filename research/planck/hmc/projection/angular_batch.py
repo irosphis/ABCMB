@@ -11,18 +11,27 @@ from . import angular_ffi
 HERE = Path(__file__).resolve().parent
 
 
-def source(columns):
-    return angular_ffi.source(columns) + "\n" + (HERE / "angular_batch.cu").read_text()
+def source(columns, *, attenuation="exp"):
+    """The recurrences require an unbroken, ascending ell=2,... table."""
+    methods = ("exp", "ratio", "offset")
+    if attenuation not in methods:
+        raise ValueError("Unknown attenuation method")
+    flag = f"#define ATTENUATION {methods.index(attenuation)}\n"
+    return flag + angular_ffi.source(columns) + "\n" + (HERE / "angular_batch.cu").read_text()
 
 
-def translation_unit(columns, fold):
+def translation_unit(columns, fold, *, attenuation="exp"):
     from research.planck.hmc.operator.device.binding import cuda_unit
 
     if type(fold) is not int or fold not in (1, 2):
         raise ValueError("Use neighboring blocks or a pair of cosmologies in one block")
     handler = (HERE / "angular_batch.cc").read_text()
     handler = handler.replace("@SPAN@", str(angular_ffi.SPAN)).replace("@FOLD@", str(fold))
-    return cuda_unit("angular_batch", source(columns), handler.replace("@COLUMNS@", str(columns)))
+    return cuda_unit(
+        "angular_batch",
+        source(columns, attenuation=attenuation),
+        handler.replace("@COLUMNS@", str(columns)),
+    )
 
 
 def across_skies(batch):
@@ -68,10 +77,10 @@ def layout(table, mult, powers, angles, columns, fold):
     return dst
 
 
-def launcher(columns, *, fold=1):
+def launcher(columns, *, fold=1, attenuation="exp"):
     from research.planck.hmc.operator.device.binding import register
 
-    target = register(translation_unit(columns, fold))
+    target = register(translation_unit(columns, fold, attenuation=attenuation))
 
     def batch(table, mult, powers, angles):
         dest = layout(table, mult, powers, angles, columns, fold)

@@ -72,7 +72,11 @@ def accuracy(value, ref):
     }
 
 
-def run(path, output, count, device_kernel, *, host_launcher=None, batch_skies=False):
+def run(
+    path, output, count, device_kernel, *, host_launcher=None, batch_skies=False, attenuation=False
+):
+    if attenuation and not batch_skies:
+        raise ValueError("Compare attenuation only on the grouped grid")
     if batch_skies and (not device_kernel or host_launcher is not None or count % 6):
         raise ValueError("Use complete six-round CUDA timing cycles for grouped skies")
     if not jax.config.x64_enabled or count < 0 or count % 2:
@@ -115,15 +119,28 @@ def run(path, output, count, device_kernel, *, host_launcher=None, batch_skies=F
         kernels["fused"] = angular_ffi.differentiated(host_launcher(1))
         kernels["columns"] = host_launcher(data.shape[0])
         methods.extend(("fused", "columns"))
-    if device_kernel:
-        if device.platform != "gpu":
-            raise ValueError("The CUDA angular kernel needs a GPU")
+    if device_kernel and device.platform != "gpu":
+        raise ValueError("The CUDA angular kernel needs a GPU")
+    if device_kernel and not attenuation:
         stamp = perf_counter()
         kernels["fused"] = angular_ffi.make_call()
         kernels["columns"] = angular_ffi.launcher(data.shape[0])
         report["binding_s"] = perf_counter() - stamp
         methods.extend(("fused", "columns"))
-    if batch_skies:
+    if attenuation:
+        from . import angular_batch
+
+        methods = ["control", "ratio", "offset"]
+        grid = {}
+        report["control"] = "grouped FP64, direct exponential"
+        stamp = perf_counter()
+        for name, mode in zip(methods, ("exp", "ratio", "offset"), strict=True):
+            grid[name] = (
+                angular_ffi.differentiated(angular_batch.launcher(1, fold=2, attenuation=mode)),
+                angular_batch.launcher(data.shape[0], fold=2, attenuation=mode),
+            )
+        report["grouped_binding_s"] = perf_counter() - stamp
+    elif batch_skies:
         from . import angular_batch
 
         methods = ["control", "neighbors", "pair"]
@@ -213,5 +230,6 @@ if __name__ == "__main__":
     p.add_argument("--count", type=int, default=8)
     p.add_argument("--cuda", action="store_true")
     p.add_argument("--batch-skies", action="store_true")
+    p.add_argument("--attenuation", action="store_true")
     a = p.parse_args()
-    run(a.inputs, a.output, a.count, a.cuda, batch_skies=a.batch_skies)
+    run(a.inputs, a.output, a.count, a.cuda, batch_skies=a.batch_skies, attenuation=a.attenuation)

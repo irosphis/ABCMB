@@ -15,7 +15,7 @@ from .test_angular_blocks import geometry
 from .test_angular_ffi import host_launch
 
 
-def compiled(tmp, columns, fold):
+def compiled(tmp, columns, fold, *, attenuation="exp"):
     compiler = shutil.which("g++")
     if compiler is None:
         pytest.skip("C++ compiler missing")
@@ -27,7 +27,7 @@ def compiled(tmp, columns, fold):
 #define HOST_CHECK 1
 using namespace std;
 """
-        + grid.source(columns)
+        + grid.source(columns, attenuation=attenuation)
         + f"\n#define FOLD {fold}\n"
         + """
 extern "C" void run(const double* d,const double* m,const double* p,const double* a,
@@ -41,7 +41,7 @@ extern "C" void run(const double* d,const double* m,const double* p,const double
 }
 """
     )
-    path = tmp / f"batch-{columns}-{fold}.so"
+    path = tmp / f"batch-{columns}-{fold}-{attenuation}.so"
     subprocess.run(
         [
             compiler,
@@ -157,3 +157,30 @@ def test_kernel_contract():
             1,
             2,
         )
+
+
+@pytest.mark.parametrize("cols", [1, 7])
+def test_attenuation_on_physical_multipoles(tmp_path, cols):
+    """Cover the full multipole range, small angles, span restarts and a partial tail."""
+    from .angular_blocks import multipoles
+
+    rng = np.random.default_rng(904)
+    nl = 3761
+    width = 7
+    t = rng.normal(size=(1, 12, nl, width))
+    m = np.asarray(multipoles(jnp.arange(2, nl + 2, dtype=jnp.float64)))
+    powers = rng.normal(size=(2, 3 * cols, nl))
+    a = rng.normal(size=(2, 1, 14 if cols == 1 else 42, width))
+    a[:, :, 0] = [0.0, 1.0e-18, 3.9e-13, 1.1e-9, 5.0e-8, 8.1e-7, 1.0e-5]
+    args = t, m, powers, a
+    exact = compiled(tmp_path, cols, 2)(*args)
+    for method, tol in (("ratio", 2e-13), ("offset", 2e-14)):
+        actual = compiled(tmp_path, cols, 2, attenuation=method)(*args)
+        assert np.isfinite(actual).all()
+        np.testing.assert_array_equal(actual[..., 0], exact[..., 0])
+        # Compare every component separately. Cancellation in one interval
+        # can drive its absolute sum to zero even for an accurate kernel.
+        scale = np.max(np.abs(exact), axis=(0, 1, 2), keepdims=True)
+        assert np.all(np.abs(actual - exact) <= tol * scale)
+    with pytest.raises(ValueError, match="attenuation"):
+        grid.source(cols, attenuation="unknown")

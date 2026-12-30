@@ -43,11 +43,24 @@ __device__ __forceinline__ void piece(
     const auto g103=load(a,width,10), gg5=load(a,width,11);
     const auto g23=load(a,width,12), g53=load(a,width,13);
     double sum[ROWS][4] = {};
+    // In the physical table ell=i+2 and m[12*i]=ell*(ell+1)/2.
+    // Restart at the exact attenuation of each short contiguous span.
+#if ATTENUATION == 1
+    double atten = exp(-m[12*start]*s);
+    double ratio = exp(-(start+3.)*s);
+    const double step = exp(-s);
+#elif ATTENUATION == 2
+    double atten = exp(-m[12*start]*s);
+    double offset = expm1(-(start+3.)*s);
+    const double step = expm1(-s);
+#endif
     #pragma unroll 1
     for (int i=start;i<end;++i) {
         const double* q = d+i*width+lane;
         const double* z = m+12*i;
+#if !ATTENUATION
         const double atten = exp(-z[0]*s);
+#endif
         const auto common = e2+z[3]*gg2;
         const auto conv = z[5]*gg3, uu=z[2]*gg1;
         const auto t = q[0]*(1.+z[1]*gg)+q[2*stride]*(z[0]*g)+q[4*stride]*uu;
@@ -79,6 +92,14 @@ __device__ __forceinline__ void piece(
             sum[COLUMNS][h]   += w*(b[h].ds-z[0]*b[h].value);
             sum[COLUMNS+1][h] += w*b[h].dg;
         }
+#endif
+#if ATTENUATION == 1
+        atten *= ratio;
+        ratio *= step;
+#elif ATTENUATION == 2
+        // Store the small difference from unity until the fused update.
+        atten = fma(atten, offset, atten);
+        offset = fma(1.+offset, step, offset);
 #endif
     }
     #pragma unroll
