@@ -27,6 +27,8 @@ conditional foreground update. All 27 parameters passed the stated
 diagnostic cuts in 512 transitions per chain.
 [Separate foreground moves](CORE.md) restrict the Hamiltonian orbit to
 nine whitened coordinates and keep the full joint acceptance tests.
+[Host compiler memory](BUILD-LIFETIME.md) describes a paging stall
+and the optional lifetime controls for the live split worker.
 [One optical-depth tangent](TAU-KICK.md) drops three proposal
 corrections after whitening and retains the full numerical target.
 [Multiple time scales](TIMESCALE.md) reuse one physical spectrum and

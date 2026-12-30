@@ -146,6 +146,10 @@ def advance(
     scan, disabled = instrument(kernel, state, args.block)
     context = (*context, disabled)
     runner, report["scan_build"] = compile_call(scan, (state, dt, *context))
+    if report.get("build_releases"):
+        from .bounded_build import resident
+
+        report["scan_build"]["host_KiB"] = resident()
     snapshot(out, report)
 
     @jax.jit

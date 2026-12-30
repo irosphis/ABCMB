@@ -339,7 +339,14 @@ def main():
         "--prepare-only", action="store_true", help="Check inputs and write commands only"
     )
     spline_option(p)
+    p.add_argument(
+        "--bounded-build",
+        action="store_true",
+        help="Release pilot and preflight compiler state before running live split chains",
+    )
     args = p.parse_args()
+    if args.bounded_build and args.schedule in ("direct", "response"):
+        p.error("Use --bounded-build with a live split schedule")
     check_spline(p, args)
     work = args.work.resolve()
     if (work / "out").exists() or (work / "analysis").exists():
@@ -411,6 +418,8 @@ def main():
         *flags(args.schedule, args.blocks, args.seed),
     ]
     command[command.index("--endpoint-sky") + 1] = args.endpoint_sky
+    if args.bounded_build:
+        command.append("--bounded-build")
     if args.primary_spline:
         command.extend(["--primary-spline", args.primary_spline])
     if args.sweep_limber:

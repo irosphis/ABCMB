@@ -1,0 +1,77 @@
+{
+  "jax": "0.8.1",
+  "fixture": "88471351d35904a21029ad4a2e0a0915a3f9e327e6eb4f6a21682e544b8e58d1",
+  "values": [
+    {
+      "leaves": 57,
+      "elements": 405126,
+      "sha256": "55af36130c8ff1e2dcb72b687e15d03aa0d31cd401f4dd5ed3f1a61b3087ec6f"
+    },
+    {
+      "leaves": 57,
+      "elements": 405126,
+      "sha256": "5b14e204e35eac287e0d67dc27f6c369bd23d35011bd95aa053b911e7bd99ae4"
+    }
+  ],
+  "full": [
+    {
+      "leaves": 132,
+      "elements": 2025878,
+      "sha256": "001d73e7e22e763eb6cc9376a3e7152c5b6680696319ce64de768e4417e680cc"
+    },
+    {
+      "leaves": 132,
+      "elements": 2025878,
+      "sha256": "2d3a578dd0ce6df10a6aa58f36e20b9b622744caa87b04601384a95a04abb7fa"
+    }
+  ],
+  "tau": [
+    {
+      "leaves": 132,
+      "elements": 810392,
+      "sha256": "2b44a1e2ee4d823685fdd08c1565e78016f8dff3e1f44b03dcd467ff2e343a07"
+    },
+    {
+      "leaves": 132,
+      "elements": 810392,
+      "sha256": "8af072465989e055274b4ef8a75df10ed54d202649a7e0357c034f25680cc114"
+    }
+  ],
+  "build_releases": [
+    {
+      "stage": "0",
+      "before_KiB": {
+        "VmHWM": 3415596,
+        "VmRSS": 3415596,
+        "RssAnon": 3256572,
+        "RssFile": 159024
+      },
+      "after_KiB": {
+        "VmHWM": 3415284,
+        "VmRSS": 2118956,
+        "RssAnon": 1961816,
+        "RssFile": 157140
+      },
+      "trim_supported": true,
+      "elapsed_s": 9.522554760013008
+    },
+    {
+      "stage": "1",
+      "before_KiB": {
+        "VmHWM": 3415284,
+        "VmRSS": 2163324,
+        "RssAnon": 2006184,
+        "RssFile": 157140
+      },
+      "after_KiB": {
+        "VmHWM": 3415284,
+        "VmRSS": 2118880,
+        "RssAnon": 1961740,
+        "RssFile": 157140
+      },
+      "trim_supported": true,
+      "elapsed_s": 3.7248861490224954
+    }
+  ],
+  "matched": 6
+}

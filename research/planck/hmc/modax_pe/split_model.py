@@ -168,6 +168,11 @@ def build(
     )
     if ahead is not None:
         log["host_counters"] = ahead.counters
+    bounded = getattr(args, "bounded_build", False)
+    if bounded:
+        from .bounded_build import retain_pair
+
+        endpoint_background = retain_pair(endpoint_background, value_example, False)
     value_host, log["value_host"] = paired_background(
         endpoint_background, value_example, dual=False, workers=args.host_workers, ahead=ahead
     )
@@ -191,6 +196,8 @@ def build(
             native, example, workers=args.host_workers
         )
         force_native = partial(native, tau_only=True)
+    if bounded:
+        force_native = retain_pair(native, example, True, tau_only=tau_only)
     if not offline:
         force_host, log["force_host"] = paired_background(
             force_native, example, workers=args.host_workers, ahead=ahead

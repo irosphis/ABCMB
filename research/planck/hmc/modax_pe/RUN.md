@@ -103,6 +103,12 @@ projection throughout. Each proposal table row counts one chain.
 | response | 16 | 0 | 0 | 1 | $\pi/2$ |
 | direct | 8 | 3 | 3 | 0 | 0.40 |
 
+For live split trajectories on a small host, add
+[`--bounded-build`](BUILD-LIFETIME.md) to retain compiled CPU pairs
+and release pilot and preflight caches before compiling the scan.
+Use an isolated worker because the cache operations are process-wide.
+The direct and response presets have different build schedules.
+
 The [nested path](TIMESCALE.md) reuses one spectral Jacobian.
 The optimized, core and response presets use the [three internal integration
 changes](ORDERING.md). The [core orbit](CORE.md) moves nine

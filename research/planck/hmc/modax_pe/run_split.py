@@ -151,6 +151,13 @@ def launch(
     )
     snapshot(args.out, report)
 
+    if args.bounded_build:
+        from .bounded_build import retire
+
+        del trial
+        retire("standalone force and score", report, ahead)
+        snapshot(args.out, report)
+
     orbit = split(
         jnp.asarray(origin),
         lambda z, b, f, t: proposal(z, b, f),
@@ -408,6 +415,12 @@ def _run(args, ahead, finish=None):
             jac,
             after,
         )
+    if args.bounded_build:
+        from .bounded_build import retire
+
+        del c, jac, terms, gx, gc
+        retire("metric pilot", r, ahead)
+        snapshot(out, r)
     launch(
         args,
         r,
@@ -677,7 +690,14 @@ if __name__ == "__main__":
     from .endpoint_plan import TABLE_SKIES, check_spline, spline_option
 
     spline_option(p)
+    p.add_argument(
+        "--bounded-build",
+        action="store_true",
+        help="Retain compiled CPU pairs and release one-use JAX caches in a dedicated worker",
+    )
     args = p.parse_args()
+    if args.bounded_build and (args.pilot_kicks or args.pilot_bank is not None):
+        p.error("The bounded build applies to live kicks only")
     check_spline(p, args)
     if (
         not np.isfinite(args.dt)
