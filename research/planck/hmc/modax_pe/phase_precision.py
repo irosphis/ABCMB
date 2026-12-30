@@ -22,8 +22,10 @@ class PhasePrecision:
     code: str
 
     def __post_init__(self):
-        if self.code not in CONFIGS or not callable(self.double):
-            raise ValueError("Choose a d/s policy and a bound FP64 launch")
+        if self.code not in CONFIGS or not (
+            callable(self.double) or (self.double is None and self.code == "sss")
+        ):
+            raise ValueError("Choose a d/s policy with a bound launch for every FP64 regime")
 
     def record(self):
         return policy(self.code)

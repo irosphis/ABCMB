@@ -125,7 +125,19 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     runner.main()
     flags = json.loads((work / "invocation.json").read_text())["sampler"]
     assert "--common-grid" in flags and "--single-tables" in flags
-    del command[-2:]
+    for trial in ("dss", "sss"):
+        command.extend(["--phase-precision", trial])
+        runner.main()
+        recipe = json.loads((work / "invocation.json").read_text())["sampler"]
+        assert recipe[6:9] == ["--split", "--selected-saves", "--chains"]
+        assert recipe[recipe.index("--phase-precision") + 1] == trial
+        assert not set(("--source-window", "--stage-storage", "--directed")).intersection(recipe)
+        del command[-2:]
+    command.pop()
+    command.extend(["--phase-precision", "dss"])
+    with pytest.raises(SystemExit):
+        runner.main()
+    del command[-3:]
     command.extend(["--chains", "32"])
     for width in (16, 8):
         command.append("--pipeline-rounds")

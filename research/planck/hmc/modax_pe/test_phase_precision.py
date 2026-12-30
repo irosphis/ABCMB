@@ -118,3 +118,57 @@ def test_phase_counters():
     w[0, 1, 2, 1] = 0
     with pytest.raises(AssertionError):
         counters(status, w)
+
+
+def test_single_value_reader_does_not_require_double_compilation():
+    assert PhasePrecision(None, "sss").record() == dict(pre_fluid="s", fluid="s", streaming="s")
+    for mode in set(CONFIGS) - {"sss"}:
+        with pytest.raises(ValueError):
+            PhasePrecision(None, mode)
+
+
+@pytest.mark.parametrize("mode", ["dss", "sss"])
+def test_replay_cannot_silently_upgrade_experimental_results(mode):
+    from .double_launch import TARGET
+    from .phase_precision import policy
+    from .stream_analysis import sky_source, validate_split
+
+    label = sky_source(True, {"storage": "float32"}, mode)
+    assert label.endswith("-table32-" + mode)
+    nominal = dict(source_sha256=TARGET, max_step=0.03, saves="selection")
+    s = dict(
+        phase_precision=mode,
+        endpoint="modax Rodas5P " + mode.upper(),
+        diagnostic_precision=True,
+        ode_precision=mode,
+        kernel=nominal,
+        pilot_bank={"id": 1},
+        pilot_kicks=True,
+        external_ode=True,
+        value_group_size=16,
+        endpoint_sky="ordered-combined",
+        common_grid={"storage": "float32"},
+        target_options=dict(lu="per-regime", precision_by_system=policy(mode)),
+        precision_by_system=policy(mode),
+    )
+    if mode == "dss":
+        s["double_build"] = dict(precision="double", kernel=nominal)
+    validate_split(s)
+    for change in (
+        dict(phase_precision=None),
+        dict(diagnostic_precision=False),
+        dict(ode_precision="double"),
+        dict(kernel=dict(nominal, max_step=0.1)),
+        dict(common_grid={"storage": "float64"}),
+        dict(precision_by_system=policy("ddd")),
+        dict(value_group_size=8),
+        dict(pilot_bank=None),
+    ):
+        with pytest.raises(ValueError):
+            validate_split({**s, **change})
+    if mode == "dss":
+        del s["double_build"]
+    else:
+        s["double_build"] = dict(precision="double", kernel=nominal)
+    with pytest.raises(ValueError):
+        validate_split(s)

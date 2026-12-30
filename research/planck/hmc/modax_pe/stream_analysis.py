@@ -16,7 +16,47 @@ from .compare_interior import round_trip
 from .replay_direct import audit
 
 
-def sky_source(split, grid):
+def validate_split(s):
+    """Reject incomplete or mislabeled endpoint trials before publishing any draws."""
+    mode = s.get("phase_precision")
+    options = s["target_options"]
+    if mode is not None:
+        from .double_launch import TARGET
+        from .phase_precision import policy
+
+        expected = dict(source_sha256=TARGET, max_step=0.03, saves="selection")
+        if not (
+            mode in ("dss", "sss")
+            and s["endpoint"] == "modax Rodas5P " + mode.upper()
+            and s["diagnostic_precision"]
+            and s["ode_precision"] == mode
+            and s["kernel"] == expected
+            and s.get("pilot_bank")
+            and s["pilot_kicks"]
+            and s.get("external_ode")
+            and s["value_group_size"] == 16
+            and s["endpoint_sky"] == "ordered-combined"
+            and (s.get("common_grid") or {}).get("storage") == "float32"
+            and options["lu"] == "per-regime"
+            and options.get("precision_by_system") == s.get("precision_by_system") == policy(mode)
+            and ("double_build" in s) == ("d" in mode)
+        ):
+            raise ValueError("Incomplete precision trial")
+        if "d" in mode and (
+            s["double_build"]["precision"] != "double" or s["double_build"]["kernel"] != expected
+        ):
+            raise ValueError("Unexpected double image for the precision trial")
+        return
+    expected = "CUDA Rodas5P FP64"
+    if "double_build" in s:
+        if s["double_build"]["precision"] != "double" or options["lu"] != "fp64":
+            raise ValueError("Incomplete FP64 modax endpoint")
+        expected = "modax Rodas5P FP64"
+    if s["endpoint"] != expected or s["diagnostic_precision"] or s["ode_precision"] != "double":
+        raise ValueError("Unexpected split endpoint")
+
+
+def sky_source(split, grid, phase=None):
     """Use a distinct, renderable source name for each numerical target."""
     source = "ABCMB-split" if split else "ABCMB-modax-direct"
     if grid:
@@ -25,6 +65,10 @@ def sky_source(split, grid):
         source += "-common-grid"
         if grid["storage"] == "float32":
             source += "-table32"
+    if phase is not None:
+        if not (grid and grid["storage"] == "float32" and phase in ("dss", "sss")):
+            raise ValueError("Unexpected precision trial")
+        source += "-" + phase
     if source not in CAPTION:
         raise ValueError(f"No corner-plot caption for {source}")
     return source
@@ -124,7 +168,9 @@ def analyze(base, out, controls):
         raise ValueError("Missing positions")
     duration = s["end"] - first_start
     split = s.get("integrator") == "split"
-    source = sky_source(split, s.get("common_grid"))
+    if split:
+        validate_split(s)
+    source = sky_source(split, s.get("common_grid"), s.get("phase_precision"))
     coverage = None
     if s.get("common_grid"):
         from .common_value import audit as grid_audit
@@ -229,14 +275,9 @@ def analyze(base, out, controls):
     if split:
         from .chain_groups import production_work
 
-        expected = "CUDA Rodas5P FP64"
-        if "double_build" in s:
-            if s["double_build"]["precision"] != "double" or s["target_options"]["lu"] != "fp64":
-                raise ValueError("Incomplete FP64 modax endpoint")
-            expected = "modax Rodas5P FP64"
-        if s["endpoint"] != expected or s["diagnostic_precision"]:
-            raise ValueError("Unexpected split endpoint")
         perf.update(
+            phase_precision=s.get("phase_precision"),
+            precision_by_system=s.get("precision_by_system"),
             projection=s["optics"],
             kick_scale=s.get("kick_scale"),
             merged_saves=s.get("force_options", {}).get("merge_saves", False),
@@ -277,7 +318,8 @@ def analyze(base, out, controls):
     CAPTION["ABCMB-split"] = "ABCMB   /   split HMC"
     if s["diagnostic_precision"]:
         draft = True
-        CAPTION["ABCMB-modax-direct"] = "modax   /   " + s["ode_precision"] + " test"
+        if not split:
+            CAPTION["ABCMB-modax-direct"] = "modax   /   " + s["ode_precision"] + " test"
     plot(stem, None, out / ("ABCMB-split-HMC" if split else "ABCMB-direct-HMC"), draft)
     for p in controls:
         other = read_json(p.with_suffix(".json"))

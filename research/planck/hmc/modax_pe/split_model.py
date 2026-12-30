@@ -1,4 +1,4 @@
-"""Build a mixed direct force and a separate FP64 value-only acceptance path."""
+"""Build a mixed direct force and a separate physical value-only acceptance path."""
 
 from dataclasses import asdict, replace
 
@@ -98,7 +98,7 @@ def build(
     from .live import settings
 
     if solver.projection != Projection() or solver.evolution.pcr_precision != "fp64":
-        raise ValueError("Require the full FP64 acceptance calculation")
+        raise ValueError("Require the native projection and FP64 base integrator options")
     if log["kernel"].get("coupling") == "early_channels" and (
         args.force_time != "log" or args.sensitivity_budget
     ):
@@ -116,7 +116,9 @@ def build(
     # Only the physical proposal can change the chemistry schedule.
     offline = getattr(args, "pilot_bank", None) is not None
     if offline and not (args.saha_panels and args.pilot_kicks and args.modax_endpoint):
-        raise ValueError("A stored response requires the native thermal path for FP64 acceptance")
+        raise ValueError(
+            "A stored response requires the native thermal path for physical acceptance"
+        )
     native = None
     if not offline:
         model = solver.model
@@ -127,10 +129,13 @@ def build(
         _, (native, _, _) = stages(
             model, map_recombination=True, late_tau=args.late_tau, integral_order=args.force_cells
         )
+    mode = getattr(args, "phase_precision", None)
+    if mode and not (offline and getattr(solver, "external_ode", False)):
+        raise ValueError("Phase trials require the external value reader and a stored pilot")
     if getattr(solver, "external_ode", False):
-        if not offline or double_compiler is None:
+        if not offline or (double_compiler is None and mode != "sss"):
             raise ValueError(
-                "The external reader requires a stored pilot and an FP64 modax endpoint"
+                "The external reader requires a stored pilot and a compatible modax endpoint"
             )
         endpoint_background = solver.host_values
     else:
@@ -187,18 +192,25 @@ def build(
 
     # A single launch across the modes and cosmologies in one group.
     narrow = None
-    if double_compiler is None:
+    if double_compiler is None and mode != "sss":
         accept = make_call(pe, Grid(), 0, warp=True, evolution=solver.evolution)
         target_options = solver.evolution.options()
     else:
         from .evolution import Options
 
         compare_width = args.join_values and compare_values is not None
-        launch, log["double_build"] = double_compiler(
-            len(value_example) * len(k), comparison=compare_width
-        )
+        launch = None
+        if double_compiler is not None:
+            launch, log["double_build"] = double_compiler(
+                len(value_example) * len(k), comparison=compare_width
+            )
         target_opts = Options(compact=True, early_system=True, drop_frozen=True, scan_phases=True)
         target_options = asdict(target_opts)
+        if mode:
+            from .phase_precision import PhasePrecision
+
+            launch = PhasePrecision(launch, mode)
+            target_options.update(lu="per-regime", precision_by_system=launch.record())
         direct = solve(k, len(value_example), target_opts, value_ffi=launch)
 
         if compare_width:

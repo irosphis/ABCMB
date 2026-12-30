@@ -269,6 +269,11 @@ def main():
         help="Rescaled high-wave quadrature, native long waves and per-row moving fallback",
     )
     p.add_argument(
+        "--phase-precision",
+        choices=("dss", "sss"),
+        help="Experimental ODE precision by regime (pre-fluid, fluid, streaming). Changes the numerical target.",
+    )
+    p.add_argument(
         "--single-tables",
         action="store_true",
         help="Use FP32 radial tables and products at common-grid endpoints only",
@@ -344,6 +349,14 @@ def main():
     chains = args.chains if args.chains is not None else default_chains
     if chains != default_chains and not (chains == 32 and args.pilot_bank is not None):
         p.error("The only alternate population is 32 chains with a verified response bank")
+    if args.phase_precision and not (
+        args.pilot_bank is not None
+        and args.common_grid
+        and args.single_tables
+        and args.endpoint_sky == "ordered-combined"
+        and args.wide_endpoint
+    ):
+        p.error("Phase trials need a pilot bank, 16-row endpoints and ordered-combined FP32 tables")
     if args.single_tables and not args.common_grid:
         p.error("--single-tables requires --common-grid")
     if args.common_grid and (
@@ -380,6 +393,12 @@ def main():
         command.append("--common-grid")
         if args.single_tables:
             command.append("--single-tables")
+    if args.phase_precision:
+        # A frozen response has no live derivative kernel. Build the nominal
+        # value-only source for both precisions, never the force overlay.
+        for flag in ("--stage-storage", "--source-window", "--directed"):
+            command.remove(flag)
+        command.extend(["--phase-precision", args.phase_precision])
     if args.pipeline_rounds:
         command.extend(["--pipeline-rounds", args.pipeline_rounds])
     if args.pilot_bank is not None:

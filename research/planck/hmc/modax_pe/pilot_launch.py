@@ -48,9 +48,9 @@ def launch(
         kick_ode_directions=0,
         response_points=jac.shape[1],
         proposal_precision=(
-            "FP64 sky with position-dependent mixed-pilot response"
+            "Physical sky with position-dependent mixed-pilot response"
             if args.linear_response
-            else "FP64 sky with a fixed mixed-precision pilot response"
+            else "Physical sky with a fixed mixed-precision pilot response"
         ),
     )
 
@@ -87,7 +87,7 @@ def launch(
     np.testing.assert_allclose(logdet, ld, rtol=0, atol=1.0e-12)
     logp = parts.sum(-1) + ld
     if not bool(jnp.isfinite(logp).all() & jnp.isfinite(c).all() & jnp.isfinite(g).all()):
-        raise ArithmeticError("Invalid pilot force or FP64 endpoint")
+        raise ArithmeticError("Invalid pilot force or physical endpoint")
     save(
         args.out,
         "initial",
@@ -104,7 +104,7 @@ def launch(
     state = jax.random.PRNGKey(args.seed), z, logp, g, parts, c, jnp.asarray(0, jnp.int32)
     snapshot(args.out, report)
     print(
-        "Pilot pullback and FP64 target seconds",
+        "Pilot pullback and physical target seconds",
         report["force"]["median_s"],
         report["target_cost"]["median_s"],
         flush=True,

@@ -28,7 +28,9 @@ CAPTION = {"ABCMB-modax": "ABCMB modax   /   T4 HMC",
            "ABCMB-modax-direct": "modax   /   direct HMC",
            "ABCMB-split": "ABCMB   /   split HMC",
            "ABCMB-split-common-grid": "HMC   /   rescaled FP64",
-           "ABCMB-split-common-grid-table32": "HMC   /   rescaled FP32 tables"}
+           "ABCMB-split-common-grid-table32": "HMC   /   rescaled FP32 tables",
+           "ABCMB-split-common-grid-table32-dss": "HMC   /   DSS trial",
+           "ABCMB-split-common-grid-table32-sss": "HMC   /   SSS trial"}
 
 
 def load(prefix):

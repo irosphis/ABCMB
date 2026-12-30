@@ -1,4 +1,4 @@
-"""Use the physical modax/Enzyme force on interior kicks and full FP64 ABCMB for MH."""
+"""Use modax/Enzyme forces or pilot kicks, then a fresh physical ABCMB solve for MH."""
 
 import argparse
 import json
@@ -186,7 +186,7 @@ def run(args):
     from .double_launch import compiler
 
     images = nullcontext()
-    if args.modax_endpoint:
+    if args.modax_endpoint and args.phase_precision != "sss":
         overlay = os.environ.get("ABCMB_DOUBLE_OVERLAY")
         if not overlay:
             raise RuntimeError(
@@ -258,6 +258,20 @@ def _run(args, ahead, finish=None):
         spectra="first orbit per block",
         lens_reconstruction=False,
     )
+    if args.phase_precision:
+        from .double_launch import TARGET
+        from .phase_precision import policy
+
+        if r["kernel"]["source_sha256"] != TARGET:
+            raise ValueError("Phase trials require the nominal selected-save value kernel")
+        code = args.phase_precision
+        r.update(
+            phase_precision=code,
+            precision_by_system=policy(code),
+            ode_precision=code,
+            diagnostic_precision=True,
+            endpoint="modax Rodas5P " + code.upper(),
+        )
     if r["kernel"]["max_step"] != 0.03:
         raise ValueError("Expected the isolated 0.03 ceiling")
     bank = None
@@ -271,7 +285,7 @@ def _run(args, ahead, finish=None):
         r["pilot_bank"]["load_s"] = time.perf_counter() - t
     snapshot(out, r)
     evolution = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
-    r["external_ode"] = bank is not None and finish is not None
+    r["external_ode"] = bank is not None and args.modax_endpoint
     solver, r["model_s"] = measured(
         lambda x: Endpoint(x, 512, evolution, atomic_rates=True, external_ode=r["external_ode"]),
         rows[:2, :6],
@@ -614,6 +628,11 @@ if __name__ == "__main__":
         help="Rescaled high-wave quadrature, native long waves and per-row moving fallback",
     )
     p.add_argument(
+        "--phase-precision",
+        choices=("dss", "sss"),
+        help="Experimental ODE precision by regime (pre-fluid, fluid, streaming). Changes the numerical target.",
+    )
+    p.add_argument(
         "--single-tables",
         action="store_true",
         help="Use FP32 radial tables and products at common-grid endpoints only",
@@ -633,7 +652,7 @@ if __name__ == "__main__":
     p.add_argument(
         "--pilot-kicks",
         action="store_true",
-        help="Kick at the two ends with fixed pilot derivatives and one fresh FP64 solve",
+        help="Kick at the two ends with fixed pilot derivatives and one fresh physical solve",
     )
     p.add_argument(
         "--tau-kick",
@@ -670,6 +689,15 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.phase_precision and not (
+        args.pilot_bank is not None
+        and args.common_grid
+        and args.single_tables
+        and args.endpoint_sky == "ordered-combined"
+        and args.modax_endpoint
+        and args.chain_groups * 8 == args.chains
+    ):
+        p.error("Phase trials need a pilot bank, 16-row endpoints and ordered-combined FP32 tables")
     if args.single_tables and not args.common_grid:
         p.error("--single-tables requires --common-grid")
     if args.common_grid and (
@@ -696,7 +724,7 @@ if __name__ == "__main__":
         and args.join_values
         and args.projection == "shared"
     ):
-        p.error("Use a stored bank with 16 or 32 pilot-kick chains and the modax FP64 endpoint")
+        p.error("Use a stored bank with 16 or 32 pilot-kick chains and the modax endpoint")
     if args.pilot_kicks and (
         not args.separate_foreground
         or args.steps != 1
