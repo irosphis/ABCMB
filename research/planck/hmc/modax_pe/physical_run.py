@@ -269,6 +269,8 @@ def main():
             "ordered-factored",
             "ordered-separate",
             "ordered-fused",
+            "ordered-sweep",
+            "ordered-combined",
         ),
         default="packed",
         help="Full FP64 moving projection for acceptance",

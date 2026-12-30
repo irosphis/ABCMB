@@ -4,16 +4,21 @@ import jax
 import jax.numpy as jnp
 from abcmb.utils.batching import jvp_stage
 
-from . import angular_blocks, angular_columns, angular_ffi, lens_map, radial
+from . import angular, angular_blocks, angular_columns, angular_ffi, lens_map, limber_sweep, radial
 
 
-def build(ss, method, dual, *, launcher=angular_ffi.launcher):
+def build(
+    ss, method, dual, *, launcher=angular_ffi.launcher, sweep_launcher=limber_sweep.make_call
+):
     """Keep physical tangents grouped across the interpolation/lensing boundary."""
-    if method not in ("factored", "separate", "fused"):
+    if method not in ("factored", "separate", "fused", "sweep", "combined"):
         raise ValueError("Unknown full-angle method")
     nout = len(ss.ells)
+    sweep = None
+    if method in ("sweep", "combined"):
+        sweep = sweep_launcher(5 if dual else 1)
     binding = None
-    if method == "fused":
+    if method in ("fused", "combined"):
         binding = launcher(7 if dual else 1)
     evaluate = None if dual or binding is None else angular_ffi.differentiated(binding)
 
@@ -26,16 +31,30 @@ def build(ss, method, dual, *, launcher=angular_ffi.launcher):
         def powers(transfer, history, bg, params):
             raw = radial.node_spectra(ss, transfer, params)
             smooth = jnp.matmul(raw, maps.multipoles.T, precision="highest")
-            pp = lens_map.potential(lens, ss.lensing_ells, history, bg, params)
-            return smooth, pp
+            if sweep is not None:
+                return smooth
+            return smooth, lens_map.potential(lens, ss.lensing_ells, history, bg, params)
 
-        (raw, pp), dots = jvp_stage(jax.vmap(powers), primals, tangent)
+        base, tangent_sky = jvp_stage(jax.vmap(powers), primals, tangent)
+        if sweep is None:
+            (raw, pp), dots = base, tangent_sky
+        else:
+            _, pt, bg, params = primals
+            seed = None
+            if dual:
+                _, dpt, dbg, dp = tangent
+                # The final two primordial seeds must not move the matter history.
+                dpt, dbg = jax.tree.map(lambda x: x[:4], (dpt, dbg))
+                seed = dpt, dbg, dp
+            raw = base
+            pp, dpp = limber_sweep.evaluate(ss, maps, pt, (bg, params), sweep, tangents=seed)
+            dots = None if tangent_sky is None else (tangent_sky, dpp)
 
         def sky(spectra):
             c = spectra[..., ss.ells - 2]
             return jnp.pad(c, [(0, 0)] * (c.ndim - 1) + [(2, 0)]) * (2.7255e6) ** 2
 
-        if method == "fused" and dual:
+        if binding is not None and dual:
             if dots[0].shape != (6, *raw.shape) or dots[1].shape != (6, *pp.shape):
                 raise ValueError("The joint CUDA path requires six physical directions")
             inputs = jax.tree.map(lambda v, d: jnp.concatenate((v[None], d)), (raw, pp), dots)
@@ -47,9 +66,12 @@ def build(ss, method, dual, *, launcher=angular_ffi.launcher):
             return result[0], result[1:]
 
         def one(r, p):
-            t, x, e, _, b = angular_blocks.correlate(
-                geom, r, p, nout, separate=method != "factored", response=dual, kernel=evaluate
-            )
+            if method == "sweep":
+                t, x, e, _, b = angular.correlate(geom, r, p, nout, response=dual)
+            else:
+                t, x, e, _, b = angular_blocks.correlate(
+                    geom, r, p, nout, separate=method != "factored", response=dual, kernel=evaluate
+                )
             return sky(jnp.stack((t, e, b, x)))
 
         return jvp_stage(jax.vmap(one), (raw, pp), dots)

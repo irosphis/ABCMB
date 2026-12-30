@@ -10,7 +10,7 @@ import numpy as np
 from .bridge import host_tree
 
 PAIRED_SKIES = ("paired", "packed", "inverse", "ordered", "crossing", "medium", "short")
-ANGLE_MAPS = ("factored", "separate", "fused")
+ANGLE_MAPS = ("factored", "separate", "fused", "sweep", "combined")
 ANGLE_SKIES = tuple("ordered-" + tag for tag in ANGLE_MAPS)
 FULL_SKIES = ("native", "linear", *PAIRED_SKIES, *ANGLE_SKIES)
 
@@ -99,10 +99,16 @@ def full_inputs(solver, variant):
 
     if variant not in FULL_SKIES or solver.projection != Projection():
         raise ValueError("Require an unmodified full-angle FP64 geometry")
+    compact = angle_method(variant) in ("sweep", "combined")
     variant = variant.partition("-")[0]
     table, angular = solver.table, solver.angular
     if variant != "native":
-        angular = (angular, lens_map.build(solver.model.SS))
+        maps = (
+            lens_map.build(solver.model.SS, compact=True)
+            if compact
+            else lens_map.build(solver.model.SS)
+        )
+        angular = (angular, maps)
     if variant in PAIRED_SKIES:
         radial = variant + "64"
         coefficients = jax.device_put(initial_values(table[0], radial), solver.gpu)

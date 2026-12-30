@@ -16,7 +16,8 @@ LAYOUTS = RECIPROCALS + ("crossing", "medium", "short")
 BLOCKS = ("packed", "ordered", "short", "blocks", "residual6", "residual4")
 ANGULAR = ("response", *ANGLE_MAPS)
 OPTICAL = BLOCKS + ANGULAR
-COMPARISONS = (RECIPROCALS, LAYOUTS, BLOCKS, OPTICAL)
+ANGLE_ONLY = BLOCKS + ANGULAR[:4]
+COMPARISONS = (RECIPROCALS, LAYOUTS, BLOCKS, ANGLE_ONLY, OPTICAL)
 
 
 def method(name):
@@ -95,8 +96,14 @@ def build(
     if include_angles:
         if not blocks:
             raise ValueError("The combined probe requires the radial block control")
+        from projection.spline_blocks import build as spline
+
+        compact = spline(ss, maps.multipoles)
         for name in ANGULAR:
-            contexts[name] = contexts["ordered"]
+            if name in ("sweep", "combined"):
+                contexts[name] = (contexts["ordered"][0], (angles, compact), ())
+            else:
+                contexts[name] = contexts["ordered"]
         data["angular_radial"] = "ordered"
     calls = {}
     for dual in (False, True):

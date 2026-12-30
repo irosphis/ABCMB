@@ -50,7 +50,7 @@ def sample():
     return ss, (geometry(), maps), args, dargs
 
 
-@pytest.mark.parametrize("method", ["factored", "separate", "fused"])
+@pytest.mark.parametrize("method", ["factored", "separate", "fused", "sweep", "combined"])
 def test_transfer_to_sky(method, tmp_path):
     ss, context, args, dots = sample()
 
@@ -76,8 +76,28 @@ def test_transfer_to_sky(method, tmp_path):
         return launch
 
     control, jac = jax.jit(original)(context, args, dots)
-    single = moving_angles.build(ss, method, False, launcher=implementation)
-    joint = moving_angles.build(ss, method, True, launcher=implementation)
+    from . import spline_blocks
+    from .test_limber_sweep import host_launch as sweep_launch
+
+    if method in ("sweep", "combined"):
+        n = ss.n_k_cmb
+        edges, weights = spline_blocks.factor(np.asarray(ss.lnk_fine), np.eye(n), [(n, n)])
+        compact = spline_blocks.Blocks(
+            jnp.asarray(edges), tuple(jnp.asarray(w) for w in weights), context[1].multipoles
+        )
+        context = context[0], compact
+
+    def build(dual):
+        return moving_angles.build(
+            ss,
+            method,
+            dual,
+            launcher=implementation,
+            sweep_launcher=lambda rows: sweep_launch(tmp_path, rows),
+        )
+
+    single = build(False)
+    joint = build(True)
     result, none = jax.jit(single)(context, args, None)
     value, deriv = jax.jit(joint)(context, args, dots)
     assert none is None

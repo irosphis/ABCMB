@@ -6,22 +6,17 @@ import jax.numpy as jnp
 from .lens_map import hermite
 
 
-def potential(lens, ells, pt, bg, params, *, tile=25, tilt_moment=False):
-    """Preserve all angles and times, and the high-k logarithmic tail."""
-    if lens.nonlinear or lens.n_lna_lensing < 2 or type(tile) is not int or tile < 1:
+def history(lens, ells, pt, bg, params):
+    """Prepare all scalar weights and density histories before evaluating k for each ell."""
+    if lens.nonlinear or lens.n_lna_lensing < 2:
         raise ValueError("Expected linear lensing on at least two times")
-    tile = min(tile, lens.n_lna_lensing)
     times = jnp.linspace(bg.lna_rec, 0.0, lens.n_lna_lensing)
     dt = jnp.diff(times)
     weights = 0.5 * (jnp.pad(dt, (1, 0)) + jnp.pad(dt, (0, 1)))
     last = bg.tau0 - bg.tau(bg.lna_rec)
     lam = ells + 0.5
-    log_l = jnp.log(lam)
     index = params["n_s"] - 1.0
     norm = 18.0 * jnp.pi**2 * params["A_s"] * (lam / lens.k_pivot) ** index / lam**3
-    nodes = pt.k[: lens.n]
-    log_nodes = jnp.log(pt.k[lens.n - 1 :])
-    low = jnp.log(nodes[0])
     om = params["omega_m"] / params["h"] ** 2
     rad = params["omega_r"] / params["h"] ** 2
     vac = params["omega_Lambda"] / params["h"] ** 2
@@ -40,7 +35,20 @@ def potential(lens, ells, pt, bg, params, *, tile=25, tilt_moment=False):
         delta = jax.vmap(lambda y: jnp.interp(q, pt.lna, y), in_axes=1)(pt.delta_m)
         return chi, jnp.where(t < 0.0, factor, 0.0), delta
 
-    chi, weight, density = jax.vmap(prepare)(times, weights)
+    return jax.vmap(prepare)(times, weights), norm
+
+
+def potential(lens, ells, pt, bg, params, *, tile=25, tilt_moment=False):
+    """Preserve all angles and times, and the high-k logarithmic tail."""
+    if type(tile) is not int or tile < 1:
+        raise ValueError("Expected a positive time tile")
+    tile = min(tile, lens.n_lna_lensing)
+    (chi, weight, density), norm = history(lens, ells, pt, bg, params)
+    lam = ells + 0.5
+    log_l = jnp.log(lam)
+    nodes = pt.k[: lens.n]
+    log_nodes = jnp.log(pt.k[lens.n - 1 :])
+    low = jnp.log(nodes[0])
 
     def evaluate(chi, weight, delta):
         distance = jnp.log(chi)
@@ -69,7 +77,7 @@ def potential(lens, ells, pt, bg, params, *, tile=25, tilt_moment=False):
     # Sum within each tile before retaining a result. Pad by replaying
     # a finite non-observer row with zero quadrature weight.
     def pad(a, constant=None):
-        n = (-len(times)) % tile
+        n = (-len(chi)) % tile
         if n:
             extra = jnp.broadcast_to(
                 a[0] if constant is None else jnp.asarray(constant, a.dtype), (n, *a.shape[1:])

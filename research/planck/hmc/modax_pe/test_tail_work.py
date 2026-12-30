@@ -98,13 +98,18 @@ def test_combined_experiment_shares_radial_operator(monkeypatch):
     from . import split_model
 
     monkeypatch.setattr(angular, "geometry", lambda _: ())
+    from types import SimpleNamespace
+    from projection import spline_blocks
+
     monkeypatch.setattr(split_model, "moving", lambda *a, **kw: kw)
+    monkeypatch.setattr(spline_blocks, "build", lambda ss, multipoles: multipoles)
+    maps = SimpleNamespace(multipoles=object())
     table = np.array([[2.0, 3.0, 0.0, 29.71, 0.0, 28.096, 0.0, 32.773]])
     inputs, calls, _ = tail.build(
         None,
         None,
         (table, np.ones((1, 3, 50))),
-        (),
+        maps,
         jax.devices("cpu")[0],
         reciprocals=True,
         blocks=True,
@@ -112,7 +117,11 @@ def test_combined_experiment_shares_radial_operator(monkeypatch):
     )
     assert tuple(inputs) == tail.OPTICAL
     for name in tail.ANGULAR:
-        assert inputs[name] is inputs["ordered"]
+        assert inputs[name][0] is inputs["ordered"][0]
+        if name in ("sweep", "combined"):
+            assert inputs[name][1][1] is maps.multipoles
+        else:
+            assert inputs[name] is inputs["ordered"]
         assert calls[False, name]["radial"] == "ordered64"
         assert calls[True, name]["angle"] == (None if name == "response" else name)
         assert calls[True, name]["response"] == (name == "response")

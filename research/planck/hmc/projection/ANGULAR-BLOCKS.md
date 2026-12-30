@@ -142,9 +142,10 @@ solver unchanged. The option string is part of the restart contract.
 
 To time these inside a complete moving projection use the same command
 as [the panel experiment](PANELS.md), changing the final argument
-from `blocks` to `angles`. The four extra arms all reuse the ordered
+from `blocks` to `angles`. The extra arms all reuse the ordered
 radial coefficients. The `response` arm retains the original kernels
 with the local response rule enabled for derivatives. The `fused` arm
-uses explicit CUDA columns for derivatives. Each adjacent pair of
+uses explicit CUDA columns for derivatives. Two more variants apply
+[the potential sweep](LIMBER-SWEEP.md). Each adjacent pair of
 batches runs in opposite order. The radial stage profile measures only
 the six distinct radial algorithms.

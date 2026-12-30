@@ -23,7 +23,7 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
         projection=Projection(),
     )
     monopoles = object()
-    monkeypatch.setattr(lens_map, "build", lambda ss: monopoles)
+    monkeypatch.setattr(lens_map, "build", lambda ss, compact=False: (monopoles, compact))
     monkeypatch.setattr(debye_pair, "coefficients", lambda spec, grid: spec + 2)
     monkeypatch.setattr(debye_pair, "pack", lambda values, grid: values + 4)
     for variant in FULL_SKIES:
@@ -33,7 +33,10 @@ def test_full_angle_inputs_keep_one_discretization(monkeypatch):
         if variant == "native":
             assert a is solver.angular
         else:
-            assert a == (solver.angular, monopoles)
+            assert a == (
+                solver.angular,
+                (monopoles, angle_method(variant) in ("sweep", "combined")),
+            )
         radial, _, angle = variant.partition("-")
         assert angle_method(variant) == (angle or None)
         if radial in PAIRED_SKIES:
