@@ -70,6 +70,16 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert spec["sampler"][2] == str(tmp_path)
     assert "53" in spec["sampler"]
     assert not (work / "out").exists()
+    sys.argv.append("--adaptive-followers")
+    runner.main()
+    proposal = json.loads((work / "invocation.json").read_text())["sampler"]
+    assert "--source-window" not in proposal
+    assert proposal.index("--adaptive-followers") + 1 == proposal.index("--directed")
+    sys.argv[1] = "response"
+    with pytest.raises(SystemExit):
+        runner.main()
+    sys.argv.pop()
+    sys.argv[1] = "core"
     derivatives = tmp_path / "derivatives.npz"
     derivatives.write_bytes(b"test derivative data")
     pin = runner.digest(derivatives)

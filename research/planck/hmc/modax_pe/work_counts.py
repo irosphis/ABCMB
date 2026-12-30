@@ -18,16 +18,18 @@ def attempts(work):
     return count[..., 2].astype(np.int64)
 
 
-def floor(edges, work, step, *, first_save=None):
+def floor(edges, work, step, *, first_save=None, uncapped=0):
     """Minimum accepted steps imposed by one ceiling in log scale factor.
 
     This uses the physical interval endpoints and includes zero-duration
     intervals. Allow one floating point ulp near exact multiples.
+    The first two or all four intervals of a follower can be uncapped.
     """
     times = np.asarray(edges)
     expected = (5, *np.shape(work)[:2])
     if (
-        times.shape != expected
+        uncapped not in (0, 2, 4)
+        or times.shape != expected
         or not np.isfinite(times).all()
         or not np.isfinite(step)
         or step <= 0
@@ -48,12 +50,14 @@ def floor(edges, work, step, *, first_save=None):
         # has to fit the original ceiling.
         tail = np.ceil(np.nextafter((right - boundary) / step, -np.inf)).astype(np.int64)
         lower = np.where(boundary - left > step, 1 + tail, lower)
+    if uncapped:
+        lower[..., :uncapped] = width[..., :uncapped] > 0
     if np.any(lower > work[..., 0]):
         raise ValueError("Accepted work below the imposed minimum")
     totals = attempts(work).sum((0, 1))
     counts = lower.sum((0, 1))
     return dict(
-        ceiling=step,
+        ceiling=[None] * uncapped + [step] * (4 - uncapped) if uncapped else step,
         attempted=totals.tolist(),
         accepted=work[..., 0].sum((0, 1)).tolist(),
         mandatory=counts.tolist(),

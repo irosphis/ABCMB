@@ -105,6 +105,9 @@ def build(
         raise ValueError(
             "The compact response requires one direction per thread in log scale factor"
         )
+    scope = log["kernel"].get("ceiling_scope")
+    if scope in ("probe", "followers") or (scope == "hierarchy") != args.adaptive_followers:
+        raise ValueError("The physical trajectory and the loaded follower policy disagree")
     if projection_force is not None and args.projection != "shared":
         raise ValueError("The optical adjoint requires the shared projection")
     projected = None
@@ -167,7 +170,7 @@ def build(
             or not args.late_tau
             or args.emit_sources
             or args.quiet_tau
-            or log["kernel"].get("ceiling_scope") == "source_window"
+            or log["kernel"].get("ceiling_scope") in ("source_window", "hierarchy")
         ):
             raise ValueError("Require a local contraction and a single unanchored tau trajectory")
         # The metric always sees the full physical Jacobian. Its one-off
@@ -244,7 +247,7 @@ def build(
     opts = replace(
         settings("reduced", precision="single"),
         stage_loop=log["kernel"].get("stages") == "rolled",
-        window_control=log["kernel"].get("ceiling_scope") == "source_window",
+        window_control=log["kernel"].get("ceiling_scope") in ("source_window", "hierarchy"),
         fused=log["kernel"].get("stages") != "rolled",
         scan_phases=True,
         max_directions_per_thread=None if args.sensitivity_budget else 1,

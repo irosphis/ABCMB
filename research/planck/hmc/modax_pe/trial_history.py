@@ -69,7 +69,11 @@ def report(inputs, result, settings):
             raise ValueError("Missing independent follower counts")
         costs = work_counts.floor(edges, work[..., :3], config["max_step"])
         costs["follower"] = work_counts.floor(
-            edges, work[..., 3:6], config["max_step"], first_save=inputs["saves"][0, :, 0]
+            edges,
+            work[..., 3:6],
+            config["max_step"],
+            first_save=inputs["saves"][0, :, 0],
+            uncapped={"hierarchy": 2, "followers": 4}.get(config.get("ceiling_scope"), 0),
         )
         baseline = work[..., 2] + 3 * work[..., 5]
         skipped = work[..., 6] if settings.passive_tau else np.zeros_like(baseline)
@@ -110,9 +114,18 @@ def run(
     if describe().get("stage_storage") and not unrolled:
         raise ValueError("The direct stage solve requires --unrolled")
     if anchored:
-        if describe().get("ceiling_scope") not in ("source_window", "probe"):
+        if describe().get("ceiling_scope") not in (
+            "source_window",
+            "probe",
+            "followers",
+            "hierarchy",
+        ):
             raise ValueError("An anchor needs the adaptive prefix overlay")
         options = replace(options, window_control=True)
+    if describe().get("ceiling_scope") in ("followers", "hierarchy") and (
+        not anchored or axis != "log"
+    ):
+        raise ValueError("Adaptive followers require the four-copy physical anchor")
     if passive_tau:
         options = replace(options, passive_tau=True)
     values = tuple(packed[k] for k in FIELDS)

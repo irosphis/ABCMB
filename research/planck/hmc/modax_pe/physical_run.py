@@ -243,6 +243,11 @@ def main():
     p.add_argument("--pilot-bank", type=Path, help="Trusted response derivative file")
     p.add_argument("--bank-sha256", help="Expected digest of the derivative file")
     p.add_argument(
+        "--adaptive-followers",
+        action="store_true",
+        help="Release the pre-fluid ceiling for the three response copies",
+    )
+    p.add_argument(
         "--passive-tau",
         choices=("apply", "measure"),
         help="Skip homogeneous optical-depth directions on an anchored physical orbit",
@@ -292,8 +297,8 @@ def main():
             p.error("Pass the executable Python in the Cobaya reference environment")
     if digest(args.positions) != PILOT_SHA:
         p.error("Use the reported CLASS pilot bank. For a different bank use suite.sh directly")
-    if args.passive_tau and args.schedule not in ("optimized", "core"):
-        p.error("Choose an anchored four-direction integration with --passive-tau")
+    if (args.passive_tau or args.adaptive_followers) and args.schedule not in ("optimized", "core"):
+        p.error("Choose an anchored four-direction integration for response controls")
     if args.linear_response and args.schedule != "response":
         p.error("Use the response schedule with --linear-response")
     if args.wide_endpoint and args.pilot_bank is None:
@@ -316,6 +321,8 @@ def main():
         *flags(args.schedule, args.blocks, args.seed),
     ]
     command[command.index("--endpoint-sky") + 1] = args.endpoint_sky
+    if args.adaptive_followers:
+        command[command.index("--source-window")] = "--adaptive-followers"
     if args.passive_tau:
         command.extend(["--passive-tau", args.passive_tau])
     if args.linear_response:

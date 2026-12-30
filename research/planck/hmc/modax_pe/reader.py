@@ -109,6 +109,7 @@ def _specialization(
         prefix += "slots_" if storage_control else ""
         hook = selector(prefix + hook.__name__, columns)
         hook._abcmb_window = window_control
+        hook._abcmb_early = phase == "early"
         hook._abcmb_directed = directed_control
         if storage_control:
             hook._abcmb_storage = True

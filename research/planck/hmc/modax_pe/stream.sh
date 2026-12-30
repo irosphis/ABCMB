@@ -35,6 +35,11 @@ if [[ ${1:-} == --source-window ]]; then
     [[ $driver == modax_pe.run_split ]] || { echo "Use source windows only for internal kicks"; exit 2; }
     kernel_flags+=(--source-window)
     shift
+elif [[ ${1:-} == --adaptive-followers ]]; then
+    [[ $driver == modax_pe.run_split ]] || { echo "Use adaptive followers with --split"; exit 2; }
+    kernel_flags+=(--adaptive-followers hierarchy)
+    shift
+    set -- "$@" --adaptive-followers
 fi
 if [[ ${1:-} == --directed ]]; then
     kernel_flags+=(--directed)

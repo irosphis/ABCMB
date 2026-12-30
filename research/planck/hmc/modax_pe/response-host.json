@@ -1,0 +1,352 @@
+{
+  "base_kernel": {
+    "source_sha256": "e57fc2947a83e5720d67818e0915a3362d403ed3848c5c09e4d8b4399cea77d9",
+    "max_step": 0.03,
+    "ordering": "directed",
+    "stage_storage": "increments",
+    "saves": "selection",
+    "ceiling_scope": "source_window"
+  },
+  "inputs_sha256": {
+    "table": "a8b2500bce1bb49b2b6de31820f51d1d2a92d6569f59de6dedee311a4ed0c1e7",
+    "start": "502f983daedcc52af9871127ea6c92b00a6a42fb34758464b12acd8cf56e66a7",
+    "cut": "53561dcb02f3f8e86c6c52dbc8b6bf82640ee8a5f7d2a3bdc79b86957cbfb101",
+    "initial": "dcee1f2f2260dbef72a76701562f0d77cf9864bcac538f85c4313ba2677a029a",
+    "saves": "28f9a4b829664952f2cc7e3fd35de2c1928c38f4c758e3738ad6f06787d3bb06",
+    "k": "f0d7e17538b9bd0bc46aa6201e8781dca96df07c88f487ce5935396bd950d005"
+  },
+  "base_work": {
+    "ceiling": 0.03,
+    "attempted": [
+      103895,
+      1092,
+      62142,
+      40887
+    ],
+    "accepted": [
+      103042,
+      1092,
+      59802,
+      36769
+    ],
+    "mandatory": [
+      101160,
+      844,
+      35653,
+      25053
+    ],
+    "mandatory_total": 162710,
+    "minimum_to_attempts": 0.7821994461964464,
+    "follower": {
+      "ceiling": 0.03,
+      "attempted": [
+        61756,
+        1082,
+        62321,
+        40887
+      ],
+      "accepted": [
+        59211,
+        1082,
+        59702,
+        36769
+      ],
+      "mandatory": [
+        41377,
+        734,
+        30998,
+        25053
+      ],
+      "mandatory_total": 98162,
+      "minimum_to_attempts": 0.5911735302265637
+    },
+    "attempts_all_copies": 651021,
+    "skipped_by_phase": [
+      27677,
+      785,
+      26671,
+      0
+    ]
+  },
+  "base_options": {
+    "rate": 512,
+    "aligned": true,
+    "compact": true,
+    "drop_frozen": true,
+    "scan_phases": true,
+    "split_quotients": true,
+    "max_directions_per_thread": 1,
+    "stage_loop": false,
+    "fused": true,
+    "lu": "fp64",
+    "tighten": 1.0,
+    "max_steps": 2048,
+    "move_boundaries": true,
+    "move_saves": true,
+    "wave_tiles": 1,
+    "save_windows": [],
+    "early_system": true,
+    "sensitivity_budget": 0,
+    "quiet_prefix": [],
+    "time_axis": "log",
+    "normalize_growth": false,
+    "colour_control": false,
+    "nested_control": false,
+    "full_saves_control": false,
+    "repeat_control": false,
+    "window_control": true,
+    "directed_control": false,
+    "storage_control": false,
+    "merge_saves": true,
+    "passive_tau": true
+  },
+  "scales": [
+    5e-05,
+    0.00035,
+    0.0011,
+    0.0024,
+    0.0048,
+    0.0012
+  ],
+  "adaptive": {
+    "kernel": {
+      "source_sha256": "5752f6f9b0cba0688e972bce41ae64c3c27104683793046841c3f6d93ffbb455",
+      "max_step": 0.03,
+      "ordering": "directed",
+      "stage_storage": "increments",
+      "saves": "selection",
+      "ceiling_scope": "followers"
+    },
+    "work": {
+      "ceiling": 0.03,
+      "attempted": [
+        103895,
+        1092,
+        62142,
+        40887
+      ],
+      "accepted": [
+        103042,
+        1092,
+        59802,
+        36769
+      ],
+      "mandatory": [
+        101160,
+        844,
+        35653,
+        25053
+      ],
+      "mandatory_total": 162710,
+      "minimum_to_attempts": 0.7821994461964464,
+      "follower": {
+        "ceiling": null,
+        "attempted": [
+          39615,
+          930,
+          61325,
+          30738
+        ],
+        "accepted": [
+          36358,
+          927,
+          58668,
+          26008
+        ],
+        "mandatory": [
+          400,
+          362,
+          362,
+          196
+        ],
+        "mandatory_total": 1320
+      },
+      "attempts_all_copies": 559366,
+      "skipped_by_phase": [
+        19224,
+        643,
+        26607,
+        0
+      ]
+    },
+    "attempts_by_phase": [
+      203516,
+      3239,
+      219510,
+      133101
+    ],
+    "first_s": 464.26858650299255,
+    "compile_s": 42.27768701899913,
+    "same_status_and_primary": true,
+    "same_sky_and_scores": true,
+    "max_scaled_gradient_delta": [
+      0.0,
+      5.3627436533698614e-05,
+      4.963973638805186e-07,
+      4.116990379166019e-07,
+      0.0,
+      0.0
+    ],
+    "relative_smooth": [
+      9.403791797364641e-06,
+      7.626256824789334e-06
+    ],
+    "relative_jacobian_dl": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0002773477069934318,
+        0.00027731741972860036
+      ],
+      [
+        2.323078701393472e-07,
+        2.3211385307389275e-07
+      ],
+      [
+        1.1058866035973832e-07,
+        1.9433719629351775e-07
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "relative_histories": [
+      0.0,
+      0.0,
+      1.8791391941794575e-05,
+      3.919018805553674e-05,
+      0.023166822675596815
+    ],
+    "fraction_squared_tau_difference_on_streaming_modes": 0.9999999729350575
+  },
+  "early": {
+    "kernel": {
+      "source_sha256": "2b3a0d4e06f5e84742ea5ae5aaeb5477cb83797280a44b203853b39e45f84fc4",
+      "max_step": 0.03,
+      "ordering": "directed",
+      "stage_storage": "increments",
+      "saves": "selection",
+      "ceiling_scope": "hierarchy"
+    },
+    "work": {
+      "ceiling": 0.03,
+      "attempted": [
+        103895,
+        1092,
+        62142,
+        40887
+      ],
+      "accepted": [
+        103042,
+        1092,
+        59802,
+        36769
+      ],
+      "mandatory": [
+        101160,
+        844,
+        35653,
+        25053
+      ],
+      "mandatory_total": 162710,
+      "minimum_to_attempts": 0.7821994461964464,
+      "follower": {
+        "ceiling": [
+          null,
+          null,
+          0.03,
+          0.03
+        ],
+        "attempted": [
+          39615,
+          930,
+          62321,
+          40887
+        ],
+        "accepted": [
+          36358,
+          927,
+          59702,
+          36769
+        ],
+        "mandatory": [
+          400,
+          362,
+          30998,
+          25053
+        ],
+        "mandatory_total": 56813
+      },
+      "attempts_all_copies": 592737,
+      "skipped_by_phase": [
+        19224,
+        643,
+        26671,
+        0
+      ]
+    },
+    "attempts_by_phase": [
+      203516,
+      3239,
+      222434,
+      163548
+    ],
+    "first_s": 347.333517423016,
+    "compile_s": 42.09330066898838,
+    "same_status_and_primary": true,
+    "same_sky_and_scores": true,
+    "max_scaled_gradient_delta": [
+      0.0,
+      5.395727842172349e-05,
+      3.3721409220532905e-08,
+      1.331429908546511e-07,
+      0.0,
+      0.0
+    ],
+    "relative_smooth": [
+      9.46114665737084e-06,
+      7.700071236662242e-06
+    ],
+    "relative_jacobian_dl": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0002773650558652378,
+        0.0002773297592962509
+      ],
+      [
+        1.9619581068384638e-07,
+        1.9526003073093625e-07
+      ],
+      [
+        1.1029535039419604e-07,
+        1.9328816300496455e-07
+      ],
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "relative_histories": [
+      0.0,
+      0.0,
+      2.097879894960332e-07,
+      6.387456392346968e-10,
+      3.7757858911001304e-06
+    ],
+    "fraction_squared_tau_difference_on_streaming_modes": 0.0
+  }
+}

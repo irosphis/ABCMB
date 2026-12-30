@@ -61,8 +61,23 @@ PROBE_AT = "    WRITES, WAITS = writes, waits\n"
 PROBE = PROBE_AT + '    PREFIX = bool(getattr(plan.system.hook,"_abcmb_window",False))\n'
 
 
+HIERARCHY = PROBE + '    EARLY = bool(getattr(plan.system.hook,"_abcmb_early",False))\n'
+
+
 def ceiling(step, source_window=False):
-    """Never let an uncapped step straddle the first requested sample."""
+    """Select a controller from the tagged reader and the immutable upstream id."""
+    if source_window == "hierarchy":
+        return (
+            ceiling(step, "probe")
+            + "            if PREFIX and EARLY and rows[i, 0] % 4 != 0:\n                dt_use = dt\n"
+        )
+    if source_window == "followers":
+        # The upstream table retains the original (cosmology, copy)
+        # order, even when trajectory rows are permuted for GPU warps.
+        return (
+            ceiling(step)
+            + "            if PREFIX and rows[i, 0] % 4 != 0:\n                dt_use = dt\n"
+        )
     if source_window == "probe":
         return ceiling(step) + "            if PREFIX:\n    " + ceiling(step, True)
     limit = f"max({step}, times[1] - t)" if source_window else str(step)
@@ -102,17 +117,19 @@ def describe():
     if code.count(DIRECT.encode()) == 1:
         code = code.replace(DIRECT.encode(), JAC.encode())
         tag["jacobian"] = "abcmb_affine"
+    hierarchy = code.count(HIERARCHY.encode()) == 1
     probe = code.count(PROBE.encode()) == 1
     if probe:
-        code = code.replace(PROBE.encode(), PROBE_AT.encode())
+        code = code.replace((HIERARCHY if hierarchy else PROBE).encode(), PROBE_AT.encode())
+    variants = ("hierarchy",) if hierarchy else ("probe", "followers") if probe else (False, True)
     for step in (0.03, 0.015, 0.0075):
-        for window in ("probe",) if probe else (False, True):
+        for window in variants:
             replacement = ceiling(step, window).encode()
             if replacement in code:
                 check = code.replace(replacement, LINE.encode())
                 if sha256(check).hexdigest() == ORIGINAL:
                     if window:
-                        tag["ceiling_scope"] = "probe" if probe else "source_window"
+                        tag["ceiling_scope"] = window if probe else "source_window"
                     return {"source_sha256": digest, "max_step": step, **tag}
     if digest != ORIGINAL:
         raise ValueError("Unrecognized modax 0.9.0 generated kernel")
@@ -133,6 +150,7 @@ def build(
     stage_storage=False,
     source_window=False,
     probe_window=False,
+    adaptive_followers=False,
 ):
     current = source()
     body = current.read_text()
@@ -149,13 +167,22 @@ def build(
         raise ValueError(
             "Use the window probe only with the complete matrix or ordering comparison"
         )
+    if adaptive_followers not in (False, True, "all", "hierarchy"):
+        raise ValueError("Unknown adaptive follower schedule")
+    if adaptive_followers and (probe_window or source_window or not selected_saves or step != 0.03):
+        raise ValueError(
+            "Use adaptive followers with selected saves and the ordinary anchor ceiling"
+        )
     target = destination / "modax"
     shutil.copytree(current.parent, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    changed = body.replace(LINE, ceiling(step, "probe" if probe_window else source_window))
-    if probe_window:
+    policy = "followers" if adaptive_followers else "probe" if probe_window else source_window
+    if adaptive_followers == "hierarchy":
+        policy = "hierarchy"
+    changed = body.replace(LINE, ceiling(step, policy))
+    if probe_window or adaptive_followers:
         if changed.count(PROBE_AT) != 1:
             raise ValueError("Missing the generated system flags")
-        changed = changed.replace(PROBE_AT, PROBE)
+        changed = changed.replace(PROBE_AT, HIERARCHY if policy == "hierarchy" else PROBE)
     if affine:
         if changed.count(JAC) != 1:
             raise ValueError("Missing modax sparse Jacobian builder")
@@ -219,6 +246,12 @@ if __name__ == "__main__":
         help="Compare unrestricted prefixes only on the tagged experimental reader",
     )
     p.add_argument(
+        "--adaptive-followers",
+        choices=("all", "hierarchy"),
+        default=False,
+        help="Apply the ceiling to the primary only in tagged four-copy response problems",
+    )
+    p.add_argument(
         "--source-window",
         action="store_true",
         help="Apply the maximum step to dense output and let the embedded error control the prefix",
@@ -242,4 +275,5 @@ if __name__ == "__main__":
         stage_storage=args.stage_storage,
         source_window=args.source_window,
         probe_window=args.probe_window,
+        adaptive_followers=args.adaptive_followers,
     )
