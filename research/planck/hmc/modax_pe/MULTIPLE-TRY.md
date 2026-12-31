@@ -203,3 +203,56 @@ Owner archives with raw arrays, measured costs and command
 [Part 3 of 5](https://drive.google.com/file/d/1ToPZM4I-rVdRG_4iBITIMbHrgaIVZuRf/view) ·
 [Part 4 of 5](https://drive.google.com/file/d/1X4YOKjXTyueeQiH4htUef2fHL6IG-zqr/view) ·
 [Part 5 of 5](https://drive.google.com/file/d/15fXxWAhcxMItl1gIKXirWcTz74MEXKRz/view)
+
+## Live four-direction force, 16 chains
+
+The second comparison uses fresh physical derivatives inside each
+proposal, an FP64 moving-grid endpoint, the same 512 candidate draws
+and a conditional update at the retained sky after either HMC
+decision. The active block has nine coordinates. Each session ran
+16 chains for 512 rounds, dropping 128 and retaining 6,144 positions.
+Both use full TTTEEE, Commander TT and the original SimAll EE table.
+Reconstruction is off.
+
+| T4 measurement | [First admissible](https://github.com/irosphis/ABCMB/tree/de48b7e1bdc3355c632142bd99aba0ebf409d360) | [Multiple try](https://github.com/irosphis/ABCMB/tree/b5b0b5aa93cbeed4339ceecea9a9adffe38c32a9) |
+| --- | ---: | ---: |
+| HMC acceptance | 0.85413 | 0.85181 |
+| Foreground acceptance | 0.87354 | 0.98071 |
+| Maximum rank split R-hat | 1.00462 | 1.00408 |
+| Minimum bulk ESS, all 27 coordinates | 2,480 | 3,351 |
+| Minimum tail ESS | 1,505 | 1,900 |
+| Seconds per warm round of 16 | 9.360 | 9.075 |
+| Seconds to last forward sample | 5,893.8 | 5,798.4 |
+| Minimum bulk ESS per elapsed second | 0.421 | 0.578 |
+| Minimum tail ESS per elapsed second | 0.255 | 0.328 |
+| Peak sampled board MiB | 9,459 | 9,433 |
+
+Initial physical positions, pilot inputs, supplied covariance and
+trajectory noise agree. Each session fitted the final curvature
+independently, and the newer build also limits compile memory.
+The fitted coordinate roots differ by 1.62e-7 in relative Frobenius
+norm. The operator norm of the relative coordinate change is 5.04e-7
+and the largest origin difference is 1.89e-6 or smaller. Separate
+allocations, finite chains and these changes limit causal attribution
+of the 37.3% bulk and 28.3% tail gains. The largest mean displacement
+was 0.01451 control SD among the six cosmological coordinates and
+0.03643 SD across all 27. The Hubble means differed by 0.00663
+km/s/Mpc, with a paired chain standard error of 0.00411.
+
+Across the 128 reversed paths the largest position and log-ratio
+discrepancies were 1.45e-15 and 1.43e-5 respectively, with no SimAll
+score mismatches. Removing SimAll from the saved endpoint decisions
+would change 1,838 outcomes. A separate CPU process running Cobaya
+and clipy checked 3,136 input rows. Component differences were below
+6.60e-12. This checks the interface against the same likelihood
+implementation. See the [CLASS comparisons](../reference/PHYSICAL-PAIRS.md)
+for the separate issue of physical agreement.
+
+Owner copies of the [corner plot](https://drive.google.com/file/d/1M_ErccLP8F3WIn40Q0tl--7nfhJaMyK3/view)
+and [CLASS overlay](https://drive.google.com/file/d/1bvxV1EgQyQzPuUiIP2yAA6Ndtr4bKKA_/view)
+use the retained draws. The raw arrays and commands are in four archives.
+
+[Part 1 of 4](https://drive.google.com/file/d/1S1dWdboY7OpSzgH-UU5kup9ZJQPDHYnS/view) ·
+[Part 2 of 4](https://drive.google.com/file/d/1ALXVwA6xppyo39oki6o-BKUS4rqMyMP2/view) ·
+[Part 3 of 4](https://drive.google.com/file/d/1x3JqJ7EnQelWo4Mrc827khefI9X9_gee/view) ·
+[Part 4 of 4](https://drive.google.com/file/d/1ubC1VFPmQz2cZ38cc7JPWvDsAyqFdosc/view)
