@@ -34,6 +34,21 @@ def programs(model, schedule):
         return tuple(
             producer(model, "opacity", thermal_lu=True, parallel_saves=arm) for arm in (False, True)
         )
+    if schedule == "forward":
+        from .thermal_dense import parallel_output
+
+        panel = activate(model)
+        return tuple(
+            stages(
+                m,
+                map_recombination=True,
+                late_tau=True,
+                integral_order=4,
+                external_ode=True,
+                parallel_phases=batch,
+            )[1][0]
+            for m, batch in ((panel, False), (parallel_output(panel), True))
+        )
     if schedule != "tangents":
         raise ValueError("Unknown thermal replay")
     panel = activate(model)
@@ -88,7 +103,7 @@ def run(path, schedule, target):
     )
     functions = programs(model, schedule)
     encode, _ = interfaces(model.PE, Grid())
-    diff = schedule == "tangents"
+    diff = schedule in ("tangents", "forward")
     report = dict(
         schedule=schedule,
         pairs=len(inputs),
@@ -98,6 +113,8 @@ def run(path, schedule, target):
         versions={key: version(key) for key in ("jax", "jaxlib", "diffrax", "lineax", "hyrexy")},
         programs=["thermal_lu", "parallel_saves" if schedule == "saves" else "unroll_stages"]
         if schedule in ("saves", "stages")
+        else ["mapped_response", "parallel_hermite_response"]
+        if schedule == "forward"
         else ["control", "thermal_lu"],
         order="ABBA then BAAB, alternating",
         first_s=[],
@@ -138,7 +155,9 @@ def run(path, schedule, target):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("input", type=Path)
-    p.add_argument("schedule", choices=("native", "opacity", "tangents", "saves", "stages"))
+    p.add_argument(
+        "schedule", choices=("native", "opacity", "tangents", "saves", "stages", "forward")
+    )
     p.add_argument("output", type=Path)
     options = p.parse_args()
     run(options.input, options.schedule, options.output)

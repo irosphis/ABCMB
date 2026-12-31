@@ -39,3 +39,11 @@ def test_packed_order_and_errors():
         matched(sample(0), sample(1.0e8), np.ones(4), log)
     with pytest.raises(ArithmeticError):
         matched(sample(0), sample(np.nan), np.ones(4), log)
+
+
+def test_parallel_thermal_requires_delayed_external_force():
+    from boltzmann import stages
+
+    for options in ({}, {"external_ode": True}, {"late_tau": True}):
+        with pytest.raises(ValueError, match="Parallel thermal phases"):
+            stages(None, parallel_phases=True, **options)

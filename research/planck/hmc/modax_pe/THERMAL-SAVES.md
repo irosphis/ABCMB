@@ -94,6 +94,45 @@ The option `--thermal-batches` requires the shared-grid endpoint,
 number of rows. The endpoint record saves the width separately from
 the worker count. The unmodified pair schedule remains the default.
 
+## Fresh derivatives need a different schedule
+
+The [72-pair force test](thermal-forward-host.json) propagates three
+physical directions through recombination, restores the optical depth
+seed at reionization, and evaluates all four columns at the perturbation
+input. Amplitude and tilt first enter the later power integration.
+The 16-chain fresh-gradient sampler uses two CPU threads over two
+pairs in each four-position group.
+
+Comparing one pair at a time, the production mapped response took
+268.55 ms versus 739.34 ms for the vectorized dense response with
+local LU. The latter won 5 of 72 pairs. The paired median speed ratio
+was 0.389 (resampling interval 0.321–0.486). The maximum scaled change
+in background derivatives was $2.27\times10^{-10}$ or less. All
+start times, RSA cuts, their tangent columns and initial states
+matched. The source times including their derivatives changed by at
+most $4.98\times10^{-12}$ in the same scale.
+
+To separate two changes, a [three-way comparison](thermal-forward-cost.json)
+fixes pivoted LU, the derivative rule and all external inputs. It uses
+12 further timed pairs from the same file in six balanced orders twice.
+The worker executable is compiled ahead of the timing loop.
+This run used different CPU scheduling and contention. Compare within
+each experiment.
+
+| Recombination schedule | Warm median, ms | Compiled while operations | XLA temporary bytes |
+| --- | ---: | ---: | ---: |
+| Mapped pair | 127.89 | 24 | 37,308,496 |
+| Vectorized pair | 812.65 | 23 | 36,494,160 |
+| Vectorized pair with parallel interpolation | 237.93 | 19 | 36,938,336 |
+
+In all 12 comparisons, removing the per-step output loop sped up
+the vectorized path (paired median 3.46 times). It still lost to the
+mapped path in 11 of 12 cases. With two rows, vectorization couples
+the completion times of the adaptive loops, adds a batch axis on
+top of the forward directions and has few rows to amortize the work.
+Static loop counts and allocation estimates alone are poor predictors
+of runtime. The fresh physical force keeps the mapped path.
+
 ## Separate stage experiment
 
 [Three explicitly scheduled implicit stages](thermal_stages.py)
@@ -120,6 +159,8 @@ export JAX_PLATFORMS=cpu MODAX_TARGET=cpu JAX_ENABLE_X64=true
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 python -m modax_pe.thermal_lu_replay positions.npz saves thermal-saves-pairs.json
 python -m modax_pe.thermal_lu_replay positions.npz stages thermal-stages-host.json
+python -m modax_pe.thermal_lu_replay positions.npz forward thermal-forward-host.json
+python -m modax_pe.thermal_response_cost positions.npz thermal-forward-cost.json
 python -m modax_pe.thermal_device_replay positions.npz thermal-saves-host.json --groups 12 --compare-saves
 python -m modax_pe.thermal_workers positions.npz thermal-workers-host.json
 export JAX_PLATFORMS=cuda,cpu MODAX_TARGET=cuda

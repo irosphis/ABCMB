@@ -86,7 +86,9 @@ def host_background(background, destination):
 
 
 def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False, integral_order=0,
-           external_ode=False):
+           external_ode=False, parallel_phases=False):
+    if parallel_phases and not (external_ode and late_tau):
+        raise ValueError("Parallel thermal phases require the delayed external response")
     placement = {}
     if external_ode:
         # This producer is called with pairs on CPU0. Avoid any transfer back
@@ -120,7 +122,8 @@ def stages(m, chunk=101, skip=True, *, map_recombination=False, late_tau=False, 
             if late_tau:
                 from modax_pe.thermal import delayed
 
-                bg, dbg = delayed(m, p, short, integral_order=integral_order, tau_only=tau_only)
+                bg, dbg = delayed(m, p, short, integral_order=integral_order, tau_only=tau_only,
+                                  parallel=parallel_phases)
                 if tau_only:
                     return (bg, p), (dbg, jax.tree.map(lambda t: t[3:], short)), jax.tree.map(
                         lambda t: t[3:], dp

@@ -19,13 +19,16 @@ def inputs(p, dots):
     return short, {k: dots[k][:3] for k in short}, inactive
 
 
-def delayed(model, params, tangent, *, integral_order=0, tau_only=False):
+def delayed(model, params, tangent, *, integral_order=0, tau_only=False, parallel=False):
     """Carry three columns through expansion and HyRex, then restore all four.
 
     The two early functions receive a dictionary without tau_reion, so an explicit
     new use of that field cannot be silently differentiated as a constant.
     """
-    from abcmb.model_helpers import _recomb_mapped
+    if parallel:
+        from abcmb.model_helpers import _recomb_vmapped as recombine
+    else:
+        from abcmb.model_helpers import _recomb_mapped as recombine
 
     p, dp, valid = inputs(params, tangent)
     if integral_order:
@@ -38,7 +41,7 @@ def delayed(model, params, tangent, *, integral_order=0, tau_only=False):
         # Only a late optical-depth seed reaches this physical kick.
         # Compute actual pre-reionization histories, without their JVPs.
         pre = first(p)
-        rec = _recomb_mapped(model.RecModel, pre.recomb_inputs, p)
+        rec = recombine(model.RecModel, pre.recomb_inputs, p)
 
         def reionize(x):
             return last(x, pre, rec)
@@ -48,7 +51,7 @@ def delayed(model, params, tangent, *, integral_order=0, tau_only=False):
     else:
         pre, dpre = jvp_stage(first, (p,), (dp,))
         rec, drec = jvp_stage(
-            eqx.Partial(_recomb_mapped, model.RecModel),
+            eqx.Partial(recombine, model.RecModel),
             (pre.recomb_inputs, p),
             (dpre.recomb_inputs, dp),
         )
