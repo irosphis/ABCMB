@@ -111,3 +111,24 @@ def test_compact_consistency_audit():
     assert not audit(full, (x, status.at[0, 0, 0].set(1), work))[0]
     assert not audit(full, (x.at[0, 1, 2, 3, 4].set(jnp.nan), status, work))[0]
     assert not audit(full, (x.at[..., -1, 0].set(1), status, work))[0]
+
+
+def test_diagnose_step_count_change_without_hiding_solver_failure():
+    from .source_batch import work_delta
+
+    x = jnp.ones((1, 2, 4, 5, 5)).at[..., -1, :4].set(0.0)
+    status = jnp.zeros((2, 4, 4), jnp.int32).at[..., 3].set(5)
+    work = jnp.ones((2, 4, 4, 3), jnp.int32)
+    other = work.at[1, 3, 1:, 1].add(1)
+    ref = x, status, work
+    y = x.at[0, 1, 3, 0, 4].add(0.5)
+    row = work_delta(ref, (y, status, other))
+    assert row["complete"] and row["observer_zero"] and row["finite"]
+    assert row["changed_modes"] == 1 and row["modes"] == 8
+    np.testing.assert_array_equal(row["changed_per_phase"], [0, 1, 1, 1])
+    np.testing.assert_array_equal(row["first_changed_per_phase"], [0, 1, 0, 0])
+    np.testing.assert_array_equal(row["unchanged_work_l2"], 0)
+    assert row["changed_work_l2"][-1] > 0
+    for col in (0, 3):
+        assert not work_delta(ref, (y, status.at[0, 1, col].add(1), other))["complete"]
+    assert not work_delta(ref, (y.at[0, 0, 2, 0, 0].set(jnp.nan), status, other))["finite"]

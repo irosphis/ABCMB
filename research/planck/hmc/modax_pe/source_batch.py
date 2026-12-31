@@ -77,6 +77,69 @@ def audit(left, right):
     return valid, scaled, relative, jnp.sum(wa, axis=(0, 1))
 
 
+@jax.jit
+def work_delta(left, right):
+    """Distinguish a solver failure from a changed adaptive path."""
+    fields, a, u = left
+    alternative, b, v = right
+    complete = jnp.all(
+        (a[..., 0] == 0)
+        & (b[..., 0] == 0)
+        & (a[..., 3] == fields.shape[3])
+        & (b[..., 3] == fields.shape[3])
+    )
+    finite = jnp.all(jnp.isfinite(fields)) & jnp.all(jnp.isfinite(alternative))
+    changed = jnp.any(u != v, axis=-1)
+    same = ~jnp.any(changed, axis=-1)
+    delta = alternative - fields
+
+    def norm(group):
+        include = group[None, :, :, None, None]
+        numer = jnp.sum(jnp.where(include, delta**2, 0), axis=(0, 1, 2, 3))
+        denom = jnp.sum(fields**2, axis=(0, 1, 2, 3))
+        return jnp.sqrt(numer / denom)
+
+    return dict(
+        complete=complete,
+        finite=finite,
+        observer_zero=jnp.all(alternative[..., -1, :4] == 0),
+        modes=same.size,
+        changed_modes=jnp.sum(~same),
+        changed_per_phase=jnp.sum(changed, axis=(0, 1)),
+        first_changed_per_phase=jnp.sum(changed & (jnp.cumsum(changed, axis=-1) == 1), axis=(0, 1)),
+        direct_steps=jnp.sum(v, axis=(0, 1)),
+        unchanged_work_l2=norm(same),
+        changed_work_l2=norm(~same),
+    )
+
+
+def same_history(model, config, inputs):
+    """Run both observation formulas on exactly the same saved 25-state trajectory."""
+    pe, ss = model.PE, model.SS
+    k = pe.k_axis_perturbations
+    table, start, cut, initial, times, z, dz = inputs
+    standard = jax.jit(evolution.solve(k, len(times[0]), config))
+    raw, status, work = standard(table, start, cut, initial, times)
+    emit = jax.jit(source_tiles.emitter(pe, ss))
+    left = emit(raw, times, k, z, dz)
+
+    @jax.jit
+    def moment(h, s, cuts, bg):
+        coeff = source_moments.constants(pe, ss, s, bg)
+        return source_moments.dense(h, coeff, k, cuts)
+
+    right = moment(raw, times, cut, z)
+    valid, scaled, relative, steps = jax.device_get(
+        audit((left, status, work), (right, status, work))
+    )
+    return dict(
+        valid=bool(valid),
+        scaled=scaled.tolist(),
+        relative_l2=relative.tolist(),
+        steps=steps.tolist(),
+    )
+
+
 def stats(f, inputs):
     info = f.lower(*inputs).compile().memory_analysis()
     return dict(
@@ -87,7 +150,7 @@ def stats(f, inputs):
     )
 
 
-def run(path, out, groups, time_panels=None, matched_nodes=None):
+def run(path, out, groups, time_panels=None, matched_nodes=None, diagnose=False):
     rows, _, _, src = read(path, population=True)
     ids = np.r_[0, np.linspace(1, len(rows) - 1, groups, dtype=int)]
     if not 2 <= groups < len(rows) or groups % 2 or not jax.config.x64_enabled:
@@ -113,6 +176,8 @@ def run(path, out, groups, time_panels=None, matched_nodes=None):
         thermal="host opacity pairs with pivoted LU",
         cache=os.environ.get("ABCMB_MODAX_CACHE") == "1",
         warm=[],
+        diagnostic=diagnose,
+        qualified=True,
         channel_order=["temperature", "velocity", "dipole", "polarization", "matter"],
     )
     if device.platform == "gpu":
@@ -151,7 +216,19 @@ def run(path, out, groups, time_panels=None, matched_nodes=None):
             scaled=scaled.tolist(),
             relative_l2=relative.tolist(),
         )
-        if not valid or not np.isfinite(relative).all() or max(relative) > 1.0e-9:
+        details = jax.device_get(work_delta(result["compact"], result["direct"]))
+        info["work_delta"] = {k: np.asarray(a).tolist() for k, a in details.items()}
+        qualified = bool(valid and np.isfinite(relative).all() and max(relative) <= 1.0e-9)
+        record["qualified"] &= qualified
+        if (
+            not all(details[k] for k in ("complete", "finite", "observer_zero"))
+            or not np.isfinite(relative).all()
+            or (not qualified and not diagnose)
+        ):
+            record["stopped_at"] = j
+            if np.isfinite(relative).all():
+                record["failure"] = info
+                write(out, record)
             raise ArithmeticError(info)
         del result
         if j == 0:
@@ -171,6 +248,12 @@ def run(path, out, groups, time_panels=None, matched_nodes=None):
         faster=int(np.sum(times[:, 0] > times[:, 1])),
     )
     write(out, record)
+    if diagnose:
+        # This is a separate, untimed audit. Never feed diagnostic outputs to the score.
+        record["same_history"] = same_history(resident, config, inputs)
+        record["same_history"]["group"] = int(ids[-1])
+        write(out, record)
+        print("Same history", record["same_history"]["relative_l2"], flush=True)
     # Measure after the main experiment to keep its timers and peak allocations independent.
     if time_panels is not None:
         from .time_device import replay
@@ -186,15 +269,17 @@ def run(path, out, groups, time_panels=None, matched_nodes=None):
             if original != src:
                 raise ValueError("Position stream changed during replay")
             matched = (pairs.reshape(32, 27), resident.PE.k_axis_perturbations, matched_nodes)
+        path_name = "compact" if diagnose else "direct"
         replay(
             resident.SS,
             inputs_for,
-            arms["direct"],
+            arms[path_name],
             selected,
             ids,
             src,
             time_panels,
             matched=matched,
+            source_path=path_name,
         )
 
 
@@ -213,6 +298,11 @@ if __name__ == "__main__":
         type=Path,
         help="Also export complete primary nodes and linear potentials for the 32 held-out inputs",
     )
+    p.add_argument(
+        "--diagnose-work",
+        action="store_true",
+        help="Keep finite unqualified timings for diagnosis. Only use the compact reader in the separate optical test",
+    )
     args = p.parse_args()
     if args.matched_nodes and (
         not args.time_panels
@@ -223,4 +313,6 @@ if __name__ == "__main__":
         p.error("Supply --time-panels and a distinct .npz destination for matched nodes")
     if args.time_panels and args.time_panels.resolve() == args.out.resolve():
         p.error("Use different output files for the two experiments")
-    run(args.inputs, args.out, args.groups, args.time_panels, args.matched_nodes)
+    run(
+        args.inputs, args.out, args.groups, args.time_panels, args.matched_nodes, args.diagnose_work
+    )

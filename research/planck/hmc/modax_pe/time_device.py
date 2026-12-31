@@ -117,7 +117,7 @@ def capture(ss, inputs, solve, prepare, chi, funcs, tables, source, width, reque
     )
 
 
-def replay(ss, inputs, solve, groups, indices, source, out, *, matched=None):
+def replay(ss, inputs, solve, groups, indices, source, out, *, matched=None, source_path="direct"):
     """For each cosmology use the same fields for both arms. Exclude source generation."""
     device = jax.devices()[0]
     ast = time.perf_counter()
@@ -141,6 +141,7 @@ def replay(ss, inputs, solve, groups, indices, source, out, *, matched=None):
         device=device.device_kind,
         jax=jax.__version__,
         stream_sha256=source,
+        source_path=source_path,
         groups=indices.tolist(),
         width=len(groups[0]),
         methods=["full", "panels"],
