@@ -59,3 +59,58 @@ mapped batch. Pairs won all 12 warm groups. The 41,600 RSA switches
 matched exactly. Maximum coefficient-table discrepancy divided by one
 plus the absolute reference value was below 1.2e-11. These numbers
 measure two schedules on the CPU only.
+
+## Colab experiment on the T4
+
+[Measured iterations](thermal-t4.json) · [Two-worker comparison](workers-colab.json) ·
+[Revision](https://github.com/irosphis/ABCMB/tree/6e609309bb7c6235b6b56f21b10bcb88479e7a72) ·
+[Timing reduction](device_stages.py)
+
+This used a Tesla T4 and a two-core Intel Xeon at 2.00 GHz in the
+same Colab allocation. The isolated CPU measurement and the three-way
+comparison used separate processes with the same input groups.
+In each of 12 warm groups we timed all three paths in a balanced
+order. The timer ends with the coefficients, starts, streaming events,
+initial states and save times ready on the GPU.
+
+| Method for 16 rows | Median complete ms | Faster than CPU pairs |
+| --- | ---: | ---: |
+| Two CPU threads over eight pairs, then copy and encode | 437.35 | — |
+| One 16-row GPU map, original interpolation | 1241.83 | 0 / 12 |
+| One 16-row GPU map, parallel interpolation | 774.05 | 0 / 12 |
+
+The ordinary and parallel device programs had 25 and 21 compiled
+while operations. Their first thermal evaluations cost 100.06 and
+90.35 s. The first device encoder cost another 4.81 s for the
+ordinary program and was reusable by the parallel program.
+Compilation included different previously executed stages. XLA
+temporary estimates were 7,865,696 and 18,053,728 bytes respectively.
+Peak sampled board usage was 1,169 MiB over this thermal experiment.
+The GPU programs used the default physical backend on the device
+and returned device arrays. Compiled text contains Python custom
+call lines in both cases. These counts describe the executable,
+not the number of host calls taken during a successful evaluation.
+
+The CPU service alone took 410.42 ms at the median. Sending the row
+parameters to the CPU took 0.33 ms, copying back and unpacking took
+8.56 ms, and encoding took 17.71 ms. These are marginal medians.
+Their sum can differ from the median complete time. The device
+calculation saved little transport and added considerable serial
+work. Its faster interpolation schedule reduced the median of
+paired times by a factor of 1.60 relative to the ordinary map,
+but still took 1.77 times the CPU-pair time by the ratio of full
+medians. CPU preparation can also overlap GPU processing of another
+group in the sampler.
+
+All 41,600 mode boundaries, including the first group, retained the
+same radiation streaming cut and activation. The largest scaled
+coefficient error was below 1.69e-11 against CPU pairs for both
+device methods. These conclusions apply to this model, precision,
+width and hardware. In particular, they say nothing about a wide
+population using a different recombination method.
+
+The [second host schedule](THERMAL-SAVES.md#two-cores-on-the-colab-host)
+reduced CPU time further. Its timer stops at packing. The table above
+uses the original pair producer for the full transfer comparison.
+For reproduction add `--compare-saves` to the device command and use
+a separate CPU process for the worker comparison.

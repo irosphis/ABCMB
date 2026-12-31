@@ -135,3 +135,30 @@ Pass `--time-panels out/time-panels-t4.json` to the batch replay
 to run a second pass through the same groups and measure the
 [projected optical integral](../projection/TIME-PANELS.md). This
 preserves the separate timing and memory record for physical saves.
+
+## T4 decision
+
+Keep the compact reader for inference. The [strict replay](physical-save-stop.json)
+stopped on its first batch. All six generated images loaded from a private
+SM75 cache. A [separate diagnostic](physical-save-t4.json) repeated the
+first discrepancy, then recorded the other 12 groups. This execution
+requires `--diagnose-work`. It still aborts on incomplete integration,
+nonfinite output or a nonzero observer. It leaves the quality flag false
+and selects the **compact** reader for the independent optical benchmark.
+
+* Out of 41,600 cosmology and wave combinations including the cold group,
+  1,291 changed the adaptive step counts. First changes in the four stages
+  were 0, 0, 377 and 914. The largest relative L2 error over the five
+  channels and all groups was 1.074e-6 in velocity. The limit was 1e-9
+  with identical adaptive work.
+* Applying both readers to the **same** last compact history gives a
+  maximum relative L2 difference of 7.78e-15. This separates reading an
+  interpolant from generating it in a changed device program. It does
+  not identify a particular compiler transformation. Matching step
+  counts alone cannot establish identical accepted times.
+* The compiled temporary estimate falls from 931,734,944 to 550,968,448
+  bytes. The warm median falls from 905.76 to 870.57 ms for 16 (paired
+  ratio 1.041, 11/12 wins). This timing has different adaptive work and
+  is excluded from the stage speed figure and the sampler. No claim
+  about the Planck impact of the fused reader follows from the optical
+  experiment.

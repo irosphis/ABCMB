@@ -148,7 +148,10 @@ approximation.
 
 ## Compare execution devices with the same score calculation
 
-Use the same source overlay with the CUDA environment of
+The T4 run uses the **compact** source reader, because the experimental
+direct-save program changed adaptive work on CUDA. The option
+`--diagnose-work` keeps its failed diagnostic and selects the compact
+reader for the entire optical pass. Use the same source overlay with the CUDA environment of
 [the physical save comparison](../modax_pe/PHYSICAL-SAVES.md).
 The optional final pass uses two fresh batches of 16 rows, ordered
 exactly as in the CPU capture. It also calculates the moving low waves
@@ -160,7 +163,7 @@ excluded from both sets of stage timings.
 
 ~~~bash
 JAX_PLATFORMS=cuda,cpu MODAX_TARGET=cuda python -m modax_pe.source_batch \
-  positions.npz physical-save-t4.json --groups 12 \
+  positions.npz physical-save-t4.json --groups 12 --diagnose-work \
   --time-panels time-panels-t4.json --matched-nodes matched.npz
 JAX_PLATFORMS=cpu MODAX_TARGET=cpu python -m modax_pe.time_matched \
   capture replay time-panels-t4.json matched.npz "$DATA/baseline" time-matched-t4.json
@@ -171,3 +174,70 @@ low waves and potential fixed. The cross-execution difference includes
 changes in batch width and arithmetic on both host and device. Results
 contain rows for both optical methods. A different lowE score is
 reported even if the total score difference is small.
+
+### Host repeat with the integer recurrence
+
+With three available CPUs, the [new basis](time-gram-host.json) gave
+identical values for all 24,960 primary entries from the earlier QR
+experiment, including both methods. Warm medians were 0.748 and
+0.547 s. The [streamed replay](time-gram-stream.json) matched to
+1.69e-17 relative Frobenius error. With [one CPU](time-single-host.json)
+the corresponding times were 1.286 and 0.672 s with a
+[streamed difference](time-single-stream.json) of 6.53e-18.
+
+Use the same process affinity for cache construction and replay. Trying
+the one-CPU check against the three-CPU result failed the elementwise
+tolerance. On changing affinity, both the full and projected methods
+changed 8,320 of 12,480 entries, with relative L2 errors of 9.60e-11
+and 9.58e-11 respectively, and absolute errors below 9.8e-21. This
+is distinct from the digest of the basis itself. The strict check was
+retained. A separate [CPU comparison](time-matched-host.json) of
+the matched-row and captured routes gave maximum log-score differences
+below 3e-11.
+
+### High-wave replay on a Tesla T4
+
+[Device measurements](time-panels-t4.json) ·
+[Matched Planck values](time-matched-t4.json) ·
+[Device stages](../modax_pe/device_stages.py)
+
+Use one cold and 12 warm groups of 16. In each warm group, apply
+the two operators twice with alternating ABBA and BAAB order to one
+compact FP64 history. Synchronize before and after each call. The
+following medians use one mean time per method per group.
+
+| Measurement | Full | Projected |
+| --- | ---: | ---: |
+| High-wave reduction, warm ms | 92.91 | 39.21 |
+| First call including compilation, s | 7.50 | 4.04 |
+| XLA temporary bytes | 1,735,253,408 | 206,826,752 |
+| Radial bytes | 1,558,987,776 | 977,873,664 |
+
+The paired median speed ratio was 2.347, with 12 of 12 wins.
+The 95% interval from resampling groups was [2.319, 2.395].
+The original table took 42.74 s to build and its projection took
+3.37 s. The allocator high-water mark for the dual-table experiment
+was 5,304,511,488 bytes when measured after the optical comparison.
+Neither the cold costs nor the time for the remaining physical pipeline
+are in the speed ratio.
+
+For a separate matched set of 32 rows, the T4 computed both sets of
+transfer nodes, the moving complement and the lens potential. The
+common CPU postprocessor found the following worst lensed changes.
+
+| Spectrum | Relative vector error in D | Absolute difference in square microkelvin |
+| --- | ---: | ---: |
+| TT | 2.24e-7 | 0.002474 |
+| TE | 4.64e-7 | 7.71e-5 |
+| EE | 1.46e-7 | 1.27e-5 |
+| BB | 7.87e-8 | 8.45e-9 |
+
+The maximum absolute log-score differences were 0.000412 in Plik,
+1.35e-7 in Commander and zero in SimAll. The joint RMS was 0.000215
+and the maximum absolute total was 0.000412. Comparing T4 and CPU
+execution for a fixed operator gave maxima of 0.000247 (full) and
+0.000183 (projected). Neither comparison changed these 32 lowE values.
+This cross-execution check also changes the reader and batch layout.
+It cannot isolate roundoff on a single device. The timing and error
+measurements support trying the projected operator in a mixed-precision
+chain. They do not measure the SSS solver's total error against CLASS.

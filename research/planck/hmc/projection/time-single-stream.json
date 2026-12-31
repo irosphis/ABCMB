@@ -1,0 +1,48 @@
+{
+  "device": "cpu",
+  "backend": "cpu",
+  "jax": "0.8.1",
+  "input_sha256": "bf6c968edca3607c1acd733429831d982e027bc93fa15819a056984ae256eb53",
+  "source_sha256": "34e5ba60c96cbd6ea18b2fba3191cc051a6c9be199b1a025c15ceeafd700b6c1",
+  "count": 32,
+  "methods": [
+    "full",
+    "panels"
+  ],
+  "nodes_sha256": "1be2c626b37c71eab7ef6dfbd473d706ef290783b37d801410a624c1f32c7d4c",
+  "width": 16,
+  "audit": {
+    "table_dtype": "float32",
+    "proposals": 32,
+    "minimum": 0.9942376370309683,
+    "maximum": 1.0036031336408775,
+    "moving_fallback": 0,
+    "fallback_per_chain": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "time_projection": {
+    "rule": "legendre224",
+    "first_wave": 384,
+    "columns": 224,
+    "full": 499,
+    "basis_sha256": "c1a03744d64b6883d9e3ba014a4797a9dcae8f500bbcb90c01bfe7406a0aa260"
+  },
+  "relative_l2": 6.532042374115284e-18,
+  "max_abs": 3.2311742677852644e-27
+}

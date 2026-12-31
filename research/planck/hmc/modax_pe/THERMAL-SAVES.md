@@ -166,3 +166,19 @@ python -m modax_pe.thermal_workers positions.npz thermal-workers-host.json
 export JAX_PLATFORMS=cuda,cpu MODAX_TARGET=cuda
 python -m modax_pe.thermal_device_replay positions.npz thermal-t4.json --groups 12 --compare-saves
 ~~~
+
+## Two cores on the Colab host
+
+[Recorded trials](workers-colab.json) · [Device comparison](THERMAL-DEVICE.md#colab-experiment-on-the-t4)
+
+On the two-core Xeon the independent two-worker version reduced median
+elapsed time for a group of 16 through packing from 414.09 ms to
+274.98 ms. It won all 12 warm groups. Averaging the two repetitions
+per method in each group gave a paired median speed ratio of 1.518
+with a 95% group-resampling interval of 1.494 to 1.666. Setup increased
+from 47.60 to 63.22 seconds. All 38,400 start and RSA cut values
+matched. The maximum scaled coefficient change was 1.13e-11 or less.
+This comparison changes both batch width and dense output schedule.
+Both versions use the same local LU and opacity cells. The times
+exclude device transfers and subsequent calculation of perturbation
+inputs.
