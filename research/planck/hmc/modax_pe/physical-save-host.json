@@ -1,0 +1,227 @@
+{
+  "kernel": {
+    "source_sha256": "ba70c52895cb4e0b8147f8de27726d3b351d1d39e8b2c7440c2a03f919e88600",
+    "max_step": 0.03,
+    "physical_sources": true,
+    "saves": "selection"
+  },
+  "device": "cpu",
+  "platform": "cpu",
+  "versions": {
+    "jax": "0.8.1",
+    "jaxlib": "0.8.1",
+    "modax-solvers": "0.9.0",
+    "numba": "0.61.2",
+    "hyrexy": "0.2.0"
+  },
+  "parameters": [
+    [
+      0.0223475,
+      0.11984249999999999,
+      0.673505,
+      0.05331999999999999,
+      3.042362437723423,
+      0.96436
+    ],
+    [
+      0.022392500000000003,
+      0.1201575,
+      0.6744950000000001,
+      0.055479999999999995,
+      3.046682437723423,
+      0.96544
+    ]
+  ],
+  "options": {
+    "rate": 512,
+    "aligned": true,
+    "compact": true,
+    "drop_frozen": true,
+    "scan_phases": false,
+    "split_quotients": false,
+    "max_directions_per_thread": null,
+    "stage_loop": false,
+    "fused": true,
+    "lu": "fp64",
+    "tighten": 1.0,
+    "max_steps": 2048,
+    "move_boundaries": true,
+    "move_saves": true,
+    "wave_tiles": 1,
+    "save_windows": [],
+    "early_system": true,
+    "sensitivity_budget": 0,
+    "quiet_prefix": [],
+    "time_axis": "log",
+    "normalize_growth": false,
+    "colour_control": false,
+    "nested_control": false,
+    "full_saves_control": false,
+    "repeat_control": false,
+    "window_control": false,
+    "directed_control": false,
+    "storage_control": false,
+    "merge_saves": false,
+    "passive_tau": false
+  },
+  "setup_s": 5.361799204983981,
+  "thermal_s": 41.637628524011234,
+  "encode_s": 2.368245885008946,
+  "observer_cold_s": 1.756812195002567,
+  "trials": [
+    {
+      "solve_s": 345.21030327901826,
+      "emit_s": 6.089164308999898,
+      "direct_s": 312.502110314992
+    },
+    {
+      "direct_s": 1.3164517199911643,
+      "solve_s": 1.965733868011739,
+      "emit_s": 0.09244381097960286
+    },
+    {
+      "solve_s": 1.4761799139960203,
+      "emit_s": 0.3509932379820384,
+      "direct_s": 1.2210099679941777
+    },
+    {
+      "direct_s": 1.4306370950071141,
+      "solve_s": 2.0136545519926585,
+      "emit_s": 0.2100489889853634
+    },
+    {
+      "solve_s": 2.4724729680165183,
+      "emit_s": 0.22606023799744435,
+      "direct_s": 2.96186057900195
+    }
+  ],
+  "audit": {
+    "channels": {
+      "temperature": {
+        "absolute_max": 8.326672684688674e-17,
+        "scaled_max": 7.716900715993394e-17,
+        "relative_l2": 4.620056932721354e-16
+      },
+      "velocity": {
+        "absolute_max": 1.5585406229479126e-19,
+        "scaled_max": 1.558507522026403e-19,
+        "relative_l2": 1.7886005024644377e-16
+      },
+      "dipole": {
+        "absolute_max": 4.0072112295064244e-16,
+        "scaled_max": 3.9930377677448025e-16,
+        "relative_l2": 7.614482097778608e-15
+      },
+      "polarization": {
+        "absolute_max": 4.336808689942018e-19,
+        "scaled_max": 4.331662505564092e-19,
+        "relative_l2": 1.2296532077472278e-16
+      },
+      "matter": {
+        "absolute_max": 3.637978807091713e-11,
+        "scaled_max": 8.486267708842071e-16,
+        "relative_l2": 1.7937381335070412e-16
+      }
+    },
+    "mode_count": 400,
+    "saved": 200000,
+    "steps": [
+      [
+        103042,
+        853,
+        103895
+      ],
+      [
+        1092,
+        0,
+        1092
+      ],
+      [
+        59790,
+        2340,
+        62130
+      ],
+      [
+        36769,
+        4112,
+        40881
+      ]
+    ],
+    "same_work": true,
+    "same_status": true,
+    "history_bytes": [
+      40000000,
+      8000000
+    ]
+  },
+  "peak_bytes": null,
+  "planck": {
+    "components": [
+      "Plik",
+      "Commander",
+      "SimAll",
+      "prior"
+    ],
+    "parts": [
+      [
+        -1173.1720650048746,
+        -11.754233862348201,
+        -197.96800500051162,
+        -1.0259819664582759
+      ],
+      [
+        -1173.4419903622095,
+        -11.672979264584313,
+        -198.15765227755102,
+        -1.0259819664582759
+      ]
+    ],
+    "delta": [
+      [
+        -4.001776687800884e-11,
+        5.684341886080802e-14,
+        0.0,
+        0.0
+      ],
+      [
+        -2.773958840407431e-11,
+        -2.842170943040401e-14,
+        0.0,
+        0.0
+      ]
+    ],
+    "spectra": {
+      "TT": {
+        "absolute_max": 2.7284841053187847e-12,
+        "scaled_max": 5.3446646077901114e-15,
+        "relative_l2": 2.4217661456075517e-15
+      },
+      "EE": {
+        "absolute_max": 6.938893903907228e-18,
+        "scaled_max": 6.715870740061886e-18,
+        "relative_l2": 1.742652892415742e-16
+      },
+      "BB": {
+        "absolute_max": 4.602353518906241e-18,
+        "scaled_max": 4.602345322965862e-18,
+        "relative_l2": 1.3492735124033534e-13
+      },
+      "TE": {
+        "absolute_max": 1.6431300764452317e-14,
+        "scaled_max": 4.400678089962319e-15,
+        "relative_l2": 4.888282612525918e-15
+      }
+    },
+    "cold": [
+      {
+        "cold_sky_s": 64.086809653003,
+        "score_s": 7.081371565989684
+      },
+      {
+        "cold_sky_s": 69.4222394679964,
+        "score_s": 0.06688073798432015
+      }
+    ],
+    "lens_reconstruction": false
+  }
+}

@@ -52,6 +52,7 @@ def _specialization(
     window_control=False,
     directed_control=False,
     storage_control=False,
+    physical_sources=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -116,6 +117,24 @@ def _specialization(
     if full_saves_control:
         hook = selector(f"full_{hook.__name__}", columns)
         del hook._abcmb_selection
+    if physical_sources:
+        from modax import _generated
+
+        from .source_store import slots
+
+        if not getattr(_generated, "ABCMB_PHYSICAL_SOURCES", False):
+            raise ValueError("Load the isolated modax_pe.source_store overlay first")
+        if (
+            phase is None
+            or not compact
+            or directions
+            or time_axis != "log"
+            or normalize_growth
+            or full_saves_control
+            or modax.precision != "double"
+        ):
+            raise ValueError("Physical source saves require a reduced FP64 value system")
+        hook._abcmb_sources = slots(sub.active, sub.frozen)
     block = modax.Block(
         callback,
         method=method,
@@ -130,7 +149,7 @@ def _specialization(
         n,
         pattern,
         block.save_hook,
-        len(columns),
+        5 if physical_sources else len(columns),
         upstreams=(8 if compact else 60,),
         save_states=tuple(block.save_states),
     )
@@ -145,7 +164,7 @@ def _specialization(
     return system, options
 
 
-def launch_plan(config, directions, phase):
+def launch_plan(config, directions, phase, *, physical_sources=False):
     """One definition of the CUDA interval variant for profiling and ahead-of-time compilation."""
     from .groups import sizes
 
@@ -171,10 +190,17 @@ def launch_plan(config, directions, phase):
         config.window_control,
         config.directed_control,
         config.storage_control and tag == "early",
+        physical_sources,
     )
     params = 9 if config.compact else 3
     if tag is not None:
-        params += len(layout(tag, config.compact).frozen)
+        sub = layout(tag, config.compact)
+        if physical_sources:
+            from .source_store import frozen_inputs
+
+            params += len(frozen_inputs(sub.active, sub.frozen))
+        else:
+            params += len(sub.frozen)
     return system, options, copies, width, params * (width + 1)
 
 
@@ -268,6 +294,7 @@ def segment(
     split_quotients=False,
     separate_tau=False,
     value_ffi=None,
+    source_weights=None,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
     columns, batch, waves, states = initial.shape
@@ -295,6 +322,7 @@ def segment(
         window_control,
         directed_control,
         storage_control,
+        source_weights is not None,
     )
     if phase is not None:
         sub = layout(phase, compact)
@@ -310,6 +338,17 @@ def segment(
         initial = basis(initial, factor[..., 0])
     count = batch * waves
     table = tab.reshape(batch, tab.shape[1], -1)
+    if source_weights is not None:
+        if (
+            value_ffi is not None
+            or quiet
+            or source_weights.dtype != jnp.float64
+            or source_weights.shape != (batch, times.shape[-1] - 2, 34)
+        ):
+            raise ValueError("Expected two FP64 coefficient rows per physical sample")
+        # The forward-only Hermite cursor stops at the final integration
+        # knot. Store the observer behind it, sharing the same row per k.
+        table = jnp.concatenate((table, source_weights.reshape(batch, -1, 17)), axis=1)
     rows = jnp.tile(jnp.arange(batch, dtype=jnp.int32), waves)
     joint = initial.transpose(2, 1, 0, 3).reshape(count, -1)
     params = jnp.pad(p.transpose(1, 0, 2).reshape(count, 3), ((0, 0), (0, 3 * (columns - 1))))
@@ -319,7 +358,12 @@ def segment(
             (params.reshape(count, columns, 3), other.reshape(count, columns, 6)), -1
         ).reshape(count, -1)
     if phase is not None:
-        frozen = full[..., np.asarray(sub.frozen)].transpose(2, 1, 0, 3).reshape(count, columns, -1)
+        indices = sub.frozen
+        if source_weights is not None:
+            from .source_store import frozen_inputs
+
+            indices = frozen_inputs(sub.active, sub.frozen)
+        frozen = full[..., np.asarray(indices)].transpose(2, 1, 0, 3).reshape(count, columns, -1)
         params = jnp.concatenate([params.reshape(count, columns, -1), frozen], axis=-1).reshape(
             count, -1
         )

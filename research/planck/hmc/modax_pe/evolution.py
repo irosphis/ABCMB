@@ -164,8 +164,31 @@ def _reader(k_host, batch, opts, *, value_ffi=None):
     fac, weights = scales(k_host[::-1], batch)
     reader = phase_precision.bind(segment, value_ffi)
 
-    def evaluate(table, start, cut, initial, saves, *, tile_k=None, audit_skips=False):
+    def evaluate(
+        table, start, cut, initial, saves, *, tile_k=None, audit_skips=False, source_weights=None
+    ):
         cols = initial.shape[0]
+        direct = source_weights is not None
+        if direct and (
+            source_weights.shape != (batch, saves.shape[-1], 34)
+            or source_weights.dtype != jnp.float64
+            or saves.dtype != jnp.float64
+            or initial.dtype != jnp.float64
+            or cols != 1
+            or not (opts.compact and opts.early_system and opts.drop_frozen and opts.aligned)
+            or opts.time_axis != "log"
+            or opts.normalize_growth
+            or opts.save_windows
+            or tile_k is not None
+            or value_ffi is not None
+            or opts.quiet_prefix
+            or opts.full_saves_control
+            or opts.window_control
+            or opts.storage_control
+            or opts.directed_control
+            or opts.lu != "fp64"
+        ):
+            raise ValueError("Physical source saves require the compact FP64 value grid")
         if opts.quiet_prefix and (cols != 5 or max(opts.quiet_prefix) > len(k_host)):
             raise ValueError("Quiet rows require four physical tangents and an in-bounds prefix")
         if initial.shape[1:] != (batch, len(k_host), 103) or start.shape != initial.shape[:-1]:
@@ -195,6 +218,9 @@ def _reader(k_host, batch, opts, *, value_ffi=None):
         valid &= jnp.all(jnp.diff(saves[0], axis=-1) > 0.0, -1)[:, None]
         valid &= (saves[0, :, :1] > start[0]) & (saves[0, :, -1:] == 0.0)
         valid &= jnp.all(jnp.isfinite(tab), axis=(1, 2, 3))[:, None]
+        if direct:
+            valid &= jnp.all(source_weights[..., 0] == saves[0], axis=1)[:, None]
+            valid &= jnp.all(jnp.isfinite(source_weights), axis=(1, 2))[:, None]
         if not opts.aligned:
             if cols > 1:
                 raise ValueError("Pointwise switching is a primal-only control")
@@ -209,7 +235,7 @@ def _reader(k_host, batch, opts, *, value_ffi=None):
         total = (
             merged_saves.start(shape, y.dtype)
             if merged
-            else jnp.zeros((*shape, len(KEEP)), y.dtype)
+            else jnp.zeros((*shape, 5 if direct else len(KEEP)), y.dtype)
         )
         direction_times = saves if opts.move_saves else jnp.zeros_like(saves)
         count = jnp.zeros_like(start[0], dtype=jnp.int32)
@@ -263,6 +289,7 @@ def _reader(k_host, batch, opts, *, value_ffi=None):
                 lu=opts.lu,
                 tighten=opts.tighten,
                 max_steps=opts.max_steps,
+                **({"source_weights": source_weights} if direct else {}),
             )
             if opts.save_windows:
                 from .windows import packed
@@ -288,7 +315,7 @@ def _reader(k_host, batch, opts, *, value_ffi=None):
             y = events.translate(after, k, right, tab, opts.rate, phase, 1.0).astype(y.dtype)
             valid &= (work[..., 2] < opts.max_steps) & jnp.all(jnp.isfinite(y), axis=(0, 3))
             count += jnp.sum(active, axis=-1, dtype=jnp.int32)
-            if reduced is not None:
+            if reduced is not None and not direct:
                 history = restore_fields(history, before, reduced, opts.compact)
             if merged:
                 total = merged_saves.add(total, history, active)

@@ -1,7 +1,8 @@
 # Moving the optical boundary inside the wave loop
 
 [Implementation](source_tiles.py) · [Host replay](source-host.json) ·
-[Matched device experiment](source_profile.py) · [Thermal dispatch](stream.py)
+[Matched device experiment](source_profile.py) · [Thermal dispatch](stream.py) ·
+[Direct observation inside the ODE save](PHYSICAL-SAVES.md)
 
 ## Which information the next stage actually consumes
 

@@ -35,9 +35,11 @@ def layout(plan, meth, options):
         or plan.n2
     ):
         return None
+    channels = getattr(system.hook, "_abcmb_sources", None)
     if (
         ids != tuple(system.save_states)
-        or len(ids) != system.n_hook
+        or (5 if channels is not None else len(ids)) != system.n_hook
+        or (channels is not None and (plan.ns or len(channels) != 25))
         or ids[-1] >= plan.n
         or plan.size != (1 + plan.ns) * plan.n
     ):

@@ -100,6 +100,11 @@ def describe():
         probe_slots = TAGGED.encode() in code
         code = transform(code.decode(), undo=True, probe=probe_slots).encode()
         tag["stage_storage"] = "probe" if probe_slots else "increments"
+    if b"ABCMB_PHYSICAL_SOURCES = True" in code:
+        from .source_store import transform
+
+        code = transform(code.decode(), undo=True).encode()
+        tag["physical_sources"] = True
     if b"from modax_pe.selected_saves import" in code:
         from .selected_saves import transform
 
