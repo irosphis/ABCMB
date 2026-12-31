@@ -24,12 +24,18 @@ def endpoint_settings(*, opacity, thermal_lu):
     return dict(stages, chord="inline-pivoted-lu")
 
 
-def producer(model, name, *, thermal_lu=False):
-    """Keep the scalar HyRex evolution. Separate the rate, opacity and background changes."""
+def producer(model, name, *, thermal_lu=False, parallel=False):
+    """Keep the HyRex equations and optionally batch the independent adaptive loops."""
     if model.PE.jac_structure is not None or model.specs["bbn_type"].lower() != "":
         raise ValueError("Require a fixed-helium external perturbation model")
     if name not in ("native", "panels", "opacity", "cells"):
         raise ValueError("Unknown thermal method")
+    if parallel:
+        if name not in ("opacity", "cells"):
+            raise ValueError("The parallel producer needs the batched panel and opacity stages")
+        from abcmb.model_helpers import _recomb_vmapped as recombine
+    else:
+        recombine = _recomb_mapped
     if name != "native":
         model = activate(model)
     if thermal_lu:
@@ -53,7 +59,7 @@ def producer(model, name, *, thermal_lu=False):
             [model.add_derived_parameters(physical(row)) for row in rows], shard=False
         )[0]
         pre = first(params)
-        rec = _recomb_mapped(model.RecModel, pre.recomb_inputs, params)
+        rec = recombine(model.RecModel, pre.recomb_inputs, params)
         bg = last(params, pre, rec)
         return (bg, params), None, None
 
