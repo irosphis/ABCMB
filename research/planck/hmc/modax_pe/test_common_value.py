@@ -77,3 +77,55 @@ def test_contour_labels_distinguish_discretizations():
     for split, dtype in [(False, "float64"), (True, "float16")]:
         with pytest.raises(ValueError):
             sky_source(split, {"storage": dtype})
+
+
+def test_source_precision_is_local_and_recorded():
+    from projection.source_product import PRODUCTS
+    from .common_value import bind_products
+    from .stream_analysis import sky_source
+    from .thermal_values import endpoint_settings
+
+    def raw(*args, product=None):
+        return product
+
+    grid = dict(
+        storage="float32",
+        schedule=dict(radials=3, margin=0.06),
+        table_bytes=4,
+        master_table_bytes=8,
+    )
+    assert bind_products(raw, grid, False) is raw and "source_products" not in grid
+    local = bind_products(raw, grid, True)
+    assert local(None) is PRODUCTS["separate32"] and raw() is None
+    assert grid["source_products"] == "separate32"
+    for p in (True, False):
+        for u in (True, False):
+            grid["endpoint_thermal"] = endpoint_settings(opacity=p, thermal_lu=u)
+            label = sky_source(True, grid, "sss", "quintic")
+            assert (
+                label.endswith("-source32") and ("-opacity" in label) == p and ("-lu" in label) == u
+            )
+    audit(np.ones((1, 1, 2)), grid, 1, 2)
+    for bad in (dict(grid, storage="float64"), dict(grid, source_products="joined32")):
+        with pytest.raises(ValueError, match="source product"):
+            audit(np.ones((1, 1, 2)), bad, 1, 2)
+    for wrong in (dict(grid, storage="float64"), dict(grid, schedule=dict(radials=2))):
+        with pytest.raises(ValueError, match="FP32 radial"):
+            bind_products(raw, wrong, True)
+
+
+def test_source_products_require_shared_fp32_tables():
+    import argparse
+    from types import SimpleNamespace
+    from .endpoint_plan import check_spline
+
+    parser = argparse.ArgumentParser()
+    args = SimpleNamespace(
+        primary_spline=None, fp32_source_products=True, endpoint_sky="ordered-combined"
+    )
+    for common, storage in [(False, False), (True, False), (False, True)]:
+        args.common_grid, args.single_tables = common, storage
+        with pytest.raises(SystemExit):
+            check_spline(parser, args)
+    args.common_grid = args.single_tables = True
+    check_spline(parser, args)

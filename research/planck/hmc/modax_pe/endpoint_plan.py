@@ -78,6 +78,11 @@ class EndpointPlan:
 
 def spline_option(parser):
     parser.add_argument(
+        "--fp32-source-products",
+        action="store_true",
+        help="Use four FP32 high-wave source products on the shared grid with FP32 tables",
+    )
+    parser.add_argument(
         "--thermal-lu",
         action="store_true",
         help="Inline the FP64 scalar and two-state HyRex linear solves on CPU",
@@ -103,6 +108,10 @@ def projection_pair(variant, common):
 
 
 def check_spline(parser, args):
+    if getattr(args, "fp32_source_products", False) and not (
+        getattr(args, "common_grid", False) and getattr(args, "single_tables", False)
+    ):
+        parser.error("FP32 source products require --common-grid and --single-tables")
     if getattr(args, "thermal_lu", False) and not getattr(args, "common_grid", False):
         parser.error("The inline thermal solve requires a shared-grid endpoint")
     if getattr(args, "panel_opacity", False) and not getattr(args, "common_grid", False):

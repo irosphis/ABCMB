@@ -281,6 +281,7 @@ def build(
             target_arrays,
             shared,
             single_tables=args.single_tables,
+            fp32_source_products=getattr(args, "fp32_source_products", False),
         )
         if log.get("endpoint_thermal"):
             log["common_grid"]["endpoint_thermal"] = log["endpoint_thermal"]

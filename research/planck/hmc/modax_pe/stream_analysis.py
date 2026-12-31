@@ -114,6 +114,11 @@ def sky_source(split, grid, phase=None, spline=None):
             source += "-opacity"
         if thermal.get("chord") == "inline-pivoted-lu":
             source += "-lu"
+    if grid and grid.get("source_products") is not None:
+        from .common_value import check_products
+
+        check_products(grid)
+        source += "-source32"
     if source not in CAPTION:
         raise ValueError(f"No corner-plot caption for {source}")
     return source
@@ -229,6 +234,7 @@ def analyze(base, out, controls):
         source=source,
         primary_spline=s.get("primary_spline"),
         endpoint_thermal=thermal,
+        source_products=(s.get("common_grid") or {}).get("source_products"),
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
         column_pullback=s.get("column_pullback", False),
@@ -303,6 +309,7 @@ def analyze(base, out, controls):
         common_grid=s.get("common_grid"),
         primary_spline=s.get("primary_spline"),
         endpoint_thermal=thermal,
+        source_products=(s.get("common_grid") or {}).get("source_products"),
         radial_coverage=coverage,
         endpoint_projection=s["projection"],
         host_workers=s.get("host_workers", 1),

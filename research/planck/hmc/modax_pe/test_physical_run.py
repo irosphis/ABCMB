@@ -165,11 +165,13 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
                     ("--panel-opacity",),
                     ("--thermal-lu",),
                     ("--panel-opacity", "--thermal-lu"),
+                    ("--fp32-source-products",),
+                    ("--panel-opacity", "--thermal-lu", "--fp32-source-products"),
                 ):
                     command.extend(options)
                     runner.main()
                     probe = json.loads((work / "invocation.json").read_text())["sampler"]
-                    for flag in ("--panel-opacity", "--thermal-lu"):
+                    for flag in ("--panel-opacity", "--thermal-lu", "--fp32-source-products"):
                         assert probe.count(flag) == int(flag in options)
                     del command[-len(options) :]
             del command[-2:]

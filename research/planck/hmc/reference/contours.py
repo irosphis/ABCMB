@@ -52,6 +52,12 @@ CAPTION.update({
 })
 
 
+CAPTION.update({
+    key + "-source32": title + ", FP32 sources"
+    for key, title in CAPTION.items() if key.startswith("ABCMB-split-common-grid-table32")
+})
+
+
 def load(prefix):
     record = json.loads(prefix.with_suffix(".json").read_text())
     with np.load(prefix.with_suffix(".npz")) as f:

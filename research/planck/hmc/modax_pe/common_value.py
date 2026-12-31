@@ -28,7 +28,39 @@ def choose(ratio, margin, cached, original):
     return jnp.where(valid[:, None, None], sky, jnp.nan)
 
 
-def build(solver, decode, host, prep, rows, moving, arrays, method, *, single_tables=False):
+def bind_products(raw, info, fp32_source_products):
+    """Bind only the measured four-product path. The moving fallback stays independent."""
+    if not fp32_source_products:
+        return raw
+    from functools import partial
+    from projection.source_product import PRODUCTS
+
+    if info.get("storage") != "float32" or info["schedule"]["radials"] != 3:
+        raise ValueError("FP32 source products require three FP32 radial families")
+    info["source_products"] = "separate32"
+    return partial(raw, product=PRODUCTS["separate32"])
+
+
+def check_products(info):
+    product = info.get("source_products")
+    if product is not None and (product != "separate32" or info.get("storage") != "float32"):
+        raise ValueError("Inconsistent source product precision")
+    return product
+
+
+def build(
+    solver,
+    decode,
+    host,
+    prep,
+    rows,
+    moving,
+    arrays,
+    method,
+    *,
+    single_tables=False,
+    fp32_source_products=False,
+):
     from projection import common_grid
     from .common_endpoints import FIDUCIAL
 
@@ -50,7 +82,7 @@ def build(solver, decode, host, prep, rows, moving, arrays, method, *, single_ta
         context=arrays[1],
         single_tables=single_tables,
     )
-    shared = pipeline.projection(decode, raw, rows)
+    shared = pipeline.projection(decode, bind_products(raw, info, fp32_source_products), rows)
     margin = info["schedule"]["margin"]
     inputs = jax.block_until_ready((arrays, cache, low))
     info.update(
@@ -84,6 +116,7 @@ def audit(ratio, info, rounds, chains):
     """Cover accepted and rejected trial locations in the numerical-domain audit."""
     if ratio.shape != (rounds, 1, chains) or np.any(~np.isfinite(ratio)) or np.any(ratio <= 0):
         raise ValueError("Missing or invalid trial distance ratios")
+    check_products(info)
     storage = info["storage"]
     if storage not in ("float32", "float64") or info["schedule"]["radials"] != 3:
         raise ValueError("Expected three radial families with recorded table precision")

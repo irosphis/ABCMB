@@ -77,3 +77,66 @@ bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" regimes replay.npz --channel-p
 JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m modax_pe.primary_report \
   out "$PAIRED" "$TIGHT" comparison.json --bands-data "$DATA"
 ~~~
+
+## Same-history T4 replay
+
+[Numeric record](product-t4.json) · [Evaluated code](https://github.com/irosphis/ABCMB/tree/da76bfab38b3d145aedd84dbb14787ac52f18118)
+
+We ran 72 groups of 16 held-out physical rows. Every group used one
+SSS evolution and four projections of its history, with balanced order,
+the same fifth-degree primary interpolation and the same batched Wigner
+transform. The first 12 groups are excluded from warm timings. All
+1,152 rows contribute to the accuracy comparison. The control is the
+batched endpoint with FP32 radial tables and FP64 high-wave source
+products. The production option changes those products separately.
+
+| High-wave products | First projection, s | Warm projection and score, s | Evolution plus projection and score, s | Centered RMS difference in log likelihood from control | From tight CLASS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Separate FP64 | 28.33 | 0.39489 | 0.72116 | 0 | 0.090929 |
+| Joined FP64 | 38.69 | 0.39869 | 0.72497 | 0.00000933 | 0.090929 |
+| Separate FP32 | 32.41 | 0.36341 | 0.68968 | 0.00003249 | 0.090935 |
+| Joined FP32 | 28.97 | 0.36623 | 0.69250 | 0.00006386 | 0.090938 |
+
+The joined FP64 contraction won 19 of 60 pairs. Reducing the number
+of live fields did not reduce the mean latency. The separate FP32
+products finished faster than the control for all 60 pairs, saving
+31.47 ms per group. The median paired speed ratio was 1.086 and
+its 10th and 90th percentiles were 1.054 and 1.122. The common
+evolution time was 0.32627 s. With that cost added once per method,
+the saving is 4.36%. The first projection includes compilation and
+depends on cache state. Peak board use for the combined replay was
+8,955 MiB, and the four-arm worker ran for 799.37 s.
+
+The CPU producer took a median 0.829 s per warm group. It can overlap
+four projections in this replay. A sampler would need one projection
+per history, so host latency can hide the device saving. This run
+contains no new chain transitions. It makes no new DISCO measurement.
+
+For separate FP32 versus the control the maximum absolute log likelihood
+change was 0.000107 or less. The maximum absolute changes in $D_\ell$
+were 0.001821, 0.00004215 and 0.00000790 squared microkelvin for TT,
+TE and EE respectively. The change in the six reweighted means stayed
+below 0.00000468 reference SD. This estimates sensitivity on the
+existing population. None of the three product variants changed a
+SimAll value from the control. The tight CLASS spectrum changed that
+term on 1,012 of 1,152 rows. Its separate solver and physics settings
+are described in the [comparison protocol](../modax_pe/PRIMARY-REPLAY.md).
+A CPU Cobaya wrapper checked all 4,608 saved projection scores with
+a maximum component error below $6.83\times10^{-12}$.
+
+### Using the measured operator
+
+Add `--fp32-source-products` to a shared-grid sampler with
+`--single-tables`. The initial calculation of interpolation weights
+and the native low-wave complement keep their existing precision.
+The moving-grid fallback retains its original operator. Check
+`common_grid.source_products` for `separate32`. This is independent
+of the ODE regime precision, radial table storage, primary interpolation
+and thermal integration. The default source products remain unchanged.
+
+### Raw replay for the owner
+
+[Part 1 of 4](https://drive.google.com/file/d/1tTmXegxV3LJeDnnFsyeSZFA5wXf6uiOf/view) ·
+[Part 2 of 4](https://drive.google.com/file/d/1_O5-rX1Ns8QWnEsRuN9jNzCxbHyy7uFM/view) ·
+[Part 3 of 4](https://drive.google.com/file/d/1OWfD8T64sZUInZamOBwM9Z2Lr3Xwfek9/view) ·
+[Part 4 of 4](https://drive.google.com/file/d/1jKRa8bloIljNEmHVONhFG_3icxYqnIGX/view)
