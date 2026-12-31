@@ -249,6 +249,9 @@ For separate CPU experiments use a new work directory for each run.
   products](../projection/SOURCE-PRODUCT.md). Use it with
   `--common-grid --single-tables`. ODE arithmetic and the fallback
   projection retain their original settings.
+* `--warm-frame 64` fits a [fixed active HMC frame](ACTIVE-FRAME.md)
+  from the first 64 discarded rounds in this 384-round example.
+  It requires rolling groups without cross-block previews.
 * `--pipeline-blocks measure` uses the [paired scheduling diagnostic](ROUND-PIPELINE.md).
   Use `--pipeline-blocks apply` to prefetch across every eligible boundary.
 

@@ -145,6 +145,16 @@ def advance(
     dt = jnp.asarray(args.dt, dtype=state[1].dtype)
     scan, disabled = instrument(kernel, state, args.block)
     block_mode = getattr(args, "pipeline_blocks", None)
+    frame_rounds = getattr(args, "warm_frame", 0)
+    if frame_rounds:
+        from .active_frame import freeze, initial
+
+        if block_mode or not report.get("pipeline_rounds") or round_control is not None:
+            raise ValueError("The active frame needs a drained checkpoint between groups")
+        report["frame_rounds"] = frame_rounds
+        # Pass a dynamic PyTree with constant shapes throughout warmup
+        # and sampling. The None slot disables cross-checkpoint previews.
+        context = (*context, None, jax.device_put(initial(), device))
     if block_mode:
         from .chain_groups import block_request
 
@@ -170,6 +180,16 @@ def advance(
         )
 
     for i in range(first, args.blocks):
+        if frame_rounds and i == max(first, frame_rounds // args.block):
+            frame, report["warm_frame"] = freeze(
+                out,
+                frame_rounds,
+                args.block,
+                args.chains,
+                resume=args.resume_from if first * args.block > frame_rounds else None,
+            )
+            context = (*context[:-2], jax.device_put(frame, device), disabled)
+            print("Active frame frozen for all subsequent rounds", i * args.block, flush=True)
         before = state
         counters = report.get("host_counters", [])
         previous = [dict(d) for d in counters]

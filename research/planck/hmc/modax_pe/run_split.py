@@ -692,9 +692,10 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=2)
     p.add_argument("--lowe-secant", action="store_true")
     p.add_argument("--seed", type=int, default=600191)
-    from .endpoint_plan import TABLE_SKIES, check_spline, spline_option
+    from .endpoint_plan import TABLE_SKIES, check_frame, check_spline, frame_option, spline_option
 
     spline_option(p)
+    frame_option(p)
     p.add_argument(
         "--bounded-build",
         action="store_true",
@@ -706,6 +707,7 @@ if __name__ == "__main__":
     if args.bounded_build and (args.pilot_kicks or args.pilot_bank is not None):
         p.error("The bounded build applies to live kicks only")
     check_spline(p, args)
+    check_frame(p, args)
     if (
         not np.isfinite(args.dt)
         or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0

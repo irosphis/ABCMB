@@ -76,6 +76,33 @@ class EndpointPlan:
         )
 
 
+def frame_option(parser):
+    parser.add_argument(
+        "--warm-frame",
+        type=int,
+        default=0,
+        metavar="ROUNDS",
+        help="Freeze a nine-variable HMC covariance after this many discarded rounds",
+    )
+
+
+def check_frame(parser, args):
+    if not args.warm_frame:
+        return
+    block = getattr(args, "block", 8)
+    if (
+        args.pipeline_rounds != "apply"
+        or args.pipeline_blocks
+        or block < 1
+        or not 0 < args.warm_frame <= (block * args.blocks) // 4
+        or args.warm_frame % block
+    ):
+        parser.error(
+            "A warm frame needs --pipeline-rounds apply without block previews and a positive "
+            "whole-block prefix within the first quarter of the run"
+        )
+
+
 def spline_option(parser):
     parser.add_argument(
         "--fp32-source-products",

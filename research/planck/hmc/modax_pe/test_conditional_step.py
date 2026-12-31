@@ -23,11 +23,13 @@ from .run_stream import advance
 from .split_hmc import KICK_SCALE, grid_force, split
 
 
-@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed"))
+@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed", "frame"))
 @pytest.mark.parametrize("pool", [False, True], ids=("first", "pool"))
 def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
     """Analytic conditional with the real bounds, nonlinear transforms and a discrete score."""
-    fixed = mode == "fixed"
+    framed = mode == "frame"
+    fixed = mode in ("fixed", "frame")
+    blocks = 8 if framed else 2
     direct, separate = mode == "direct", fixed or mode == "separate"
     names = FIXTURE["names"]
     center, scale = map(np.asarray, (FIXTURE["center"], FIXTURE["scale"]))
@@ -110,10 +112,26 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
             c = sky(physical(q @ b.T)[0])
             return (*kick(q, b, c, response), c)
 
-        orbit = symmetric(jnp.asarray(origin), evaluate)
-        sampler = block(
-            None, steps=1, count=5, orbit=orbit, after=refreshed(update, kick, response)
-        )
+        if framed:
+            from .round_pipeline import block as rolling
+
+            sampler = rolling(
+                5,
+                shift,
+                jnp.asarray(origin),
+                decode,
+                score,
+                None,
+                update,
+                response,
+                None,
+                lambda x, table, *, queue: sky(x),
+            )
+        else:
+            orbit = symmetric(jnp.asarray(origin), evaluate)
+            sampler = block(
+                None, steps=1, count=5, orbit=orbit, after=refreshed(update, kick, response)
+            )
     elif separate:
         from .kick_groups import interleave
 
@@ -158,6 +176,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
         separate_foreground=separate,
         kick_scale=None if direct or fixed else KICK_SCALE,
         pilot_kicks=fixed,
+        pipeline_rounds=framed,
         start=0.0,
         amplitude=True,
         chains=n,
@@ -166,7 +185,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
         metric_sha256=digest(root),
         origin_sha256=digest(origin),
         block=5,
-        blocks=2,
+        blocks=blocks,
         seed=seed,
         dt=0.45,
         steps=1 if fixed else 2,
@@ -180,10 +199,12 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
             out=out,
             data=tmp_path,
             positions=pilot,
+            chains=n,
+            warm_frame=10 if framed else 0,
             resume_from=resume,
             seed=seed,
             block=5,
-            blocks=2,
+            blocks=blocks,
             dt=0.45,
         )
         extra = dict(template=response) if fixed else {}
@@ -192,16 +213,20 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
         save(out, "initial", z=q, force=g, value=lp, parts=parts, x=x, c=c, ld=ld, **extra)
         save(out, "metric", root=root, shift=shift, origin=origin, pilot_mean=np.zeros(27))
         info = deepcopy(template)
-        advance(args, info, state, (root,), sampler, jax.devices()[0], physical, compile_call)
+        context = (root, ()) if framed else (root,)
+        advance(args, info, state, context, sampler, jax.devices()[0], physical, compile_call)
+        if framed:
+            assert info["warm_frame"]["rounds"] == 10
+            assert not np.array_equal(info["warm_frame"]["factor"], np.eye(9))
         checked = audit(out, np.asarray([[t["start"], 0.0] for t in info["series"]]))
-        assert checked["decisions"] == checked["foreground"]["decisions"] == 40
-        assert 0 < checked["acceptances"] < 40
+        assert checked["decisions"] == checked["foreground"]["decisions"] == 5 * n * blocks
+        assert 0 < checked["acceptances"] < 5 * n * blocks
         assert checked["foreground"]["moved_after_rejection"] > 0
         assert checked["errors"]["conditional_identity"] < 1e-9
         assert info["reverse"]["max_orbit"] < 1e-10
         assert info["reverse"]["lowE_mismatches"] == 0
         if fixed:
-            for index in range(2):
+            for index in range(blocks):
                 with np.load(out / f"block_{index:04d}.npz") as path:
                     assert path["force"].shape == (5, 1, n, 27)
                     forces = jax.jit(jax.vmap(lambda z: evaluate(z, root)[3]))(path["z"])
@@ -213,7 +238,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
                 return jnp.sum(components) + jnp.sum(det)
 
             oracle = jax.jit(jax.vmap(jax.grad(objective)))
-            for index in range(2):
+            for index in range(blocks):
                 with np.load(out / f"block_{index:04d}.npz") as path:
                     assert "columns" not in path
                     np.testing.assert_allclose(
@@ -227,8 +252,8 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
 
     original, again = tmp_path / "original", tmp_path / "again"
     simulate(original)
-    assert simulate(again, original)["resumed_blocks"] == 1
-    for name in ("checkpoint", "block_0001", "sky_0001"):
+    assert simulate(again, original)["resumed_blocks"] == blocks - 1
+    for name in ("checkpoint", f"block_{blocks - 1:04d}", f"sky_{blocks - 1:04d}"):
         with np.load(original / f"{name}.npz") as old, np.load(again / f"{name}.npz") as new:
             for key in old.files:
                 np.testing.assert_array_equal(old[key], new[key])

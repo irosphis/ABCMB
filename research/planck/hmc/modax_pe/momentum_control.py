@@ -44,8 +44,12 @@ def inputs(folder, stats):
     if root.shape != (27, 27) or np.any(np.triu(root, 1)) or not np.all(np.diag(root) > 0):
         raise ValueError("Expected the frozen lower triangular whitening map")
     # At the fixed transform center, the amplitude shear has zero derivative.
-    # No response is fitted to an observed chain or a set of accepted points.
     factor = np.sin(s["dt"]) * np.array(s["scales"])[:6, None] * root[:6, :6]
+    if s.get("warm_frame"):
+        frame = s["warm_frame"]
+        if frame != run.get("warm_frame") or frame["rounds"] > stats["discarded_per_chain"]:
+            raise ValueError("Control coefficients must be fixed before production")
+        factor = factor @ np.array(frame["factor"])[:6, :6]
     data = []
     for i in range(s["blocks"]):
         with np.load(folder / f"block_{i:04d}.npz", allow_pickle=False) as b:

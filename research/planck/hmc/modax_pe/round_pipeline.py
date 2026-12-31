@@ -42,7 +42,7 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
     def select(x, offset):
         return jax.lax.dynamic_slice_in_dim(x, offset, width)
 
-    def run(state, dt, root, table, continue_block=None, *, launches=None):
+    def run(state, dt, root, table, continue_block=None, frame=None, *, launches=None):
         if len(state) != 7 or state[1].shape != shift.shape:
             raise ValueError("Expected a retained sky and foreground iteration counter")
 
@@ -77,7 +77,7 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
                     (start, parts),
                     (begins, terms),
                 )
-            y, p = propose(start, select(origin, offset), dt)
+            y, p = propose(start, select(origin, offset), dt, frame)
             x = decode(y @ root.T + select(shift, offset))[0]
             return Pending(
                 offset,
@@ -115,7 +115,7 @@ def block(count, shift, origin, decode, score, lowe, after, template, center, va
             kick = fixed_pullback(physical, score, lowe, center=center)
             projected = scored(kick, current.position, root, projection, template)
             end, history = finish(
-                current.position, current.momentum, select(origin, offset), dt, projected
+                current.position, current.momentum, select(origin, offset), dt, projected, frame
             )
             update = refreshed(partial(after, group_offset=offset), kick, template)
             r = index // 2

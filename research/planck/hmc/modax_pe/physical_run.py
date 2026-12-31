@@ -19,9 +19,25 @@ import tempfile
 import urllib.request
 
 if __package__:
-    from .endpoint_plan import SPLINE_SKIES, TABLE_SKIES, EndpointPlan, check_spline, spline_option
+    from .endpoint_plan import (
+        SPLINE_SKIES,
+        TABLE_SKIES,
+        EndpointPlan,
+        check_frame,
+        check_spline,
+        frame_option,
+        spline_option,
+    )
 else:
-    from endpoint_plan import SPLINE_SKIES, TABLE_SKIES, EndpointPlan, check_spline, spline_option
+    from endpoint_plan import (
+        SPLINE_SKIES,
+        TABLE_SKIES,
+        EndpointPlan,
+        check_frame,
+        check_spline,
+        frame_option,
+        spline_option,
+    )
 
 HERE = Path(__file__).resolve().parent
 HMC = HERE.parent
@@ -347,6 +363,7 @@ def main():
         "--prepare-only", action="store_true", help="Check inputs and write commands only"
     )
     spline_option(p)
+    frame_option(p)
     p.add_argument(
         "--bounded-build",
         action="store_true",
@@ -358,6 +375,7 @@ def main():
     if args.bounded_build and args.schedule in ("direct", "response"):
         p.error("Use --bounded-build with a live split schedule")
     check_spline(p, args)
+    check_frame(p, args)
     work = args.work.resolve()
     if (work / "out").exists() or (work / "analysis").exists():
         p.error("Use an unused run directory, including for a continuation")
@@ -462,6 +480,8 @@ def main():
         command.extend(["--pipeline-rounds", args.pipeline_rounds])
     if args.pipeline_blocks:
         command.extend(["--pipeline-blocks", args.pipeline_blocks])
+    if args.warm_frame:
+        command.extend(["--warm-frame", str(args.warm_frame)])
     if args.pilot_bank is not None:
         # The split engine joins two force groups for each physical endpoint.
         groups = plan.groups

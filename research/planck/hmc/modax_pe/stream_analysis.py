@@ -254,6 +254,8 @@ def analyze(base, out, controls):
     from .move_stats import analyze as motion
 
     stats, x = summarize(raw["x"], info)
+    if s.get("warm_frame"):
+        stats["run"]["warm_frame"] = s["warm_frame"]
     write(motion(folder, raw, stats), out / "moves.json")
     if split and not fixed_response:
         from .split_work import profile
@@ -311,6 +313,7 @@ def analyze(base, out, controls):
         endpoint_thermal=thermal,
         source_products=(s.get("common_grid") or {}).get("source_products"),
         radial_coverage=coverage,
+        warm_frame=s.get("warm_frame"),
         endpoint_projection=s["projection"],
         host_workers=s.get("host_workers", 1),
         atomic_rates=s.get("atomic_rates", False),

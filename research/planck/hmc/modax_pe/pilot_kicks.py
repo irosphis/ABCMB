@@ -62,9 +62,24 @@ def residual_kick(position, momentum, force, origin, duration):
     )
 
 
-def propose(initial, origin, dt):
+def frame_kick(q, p, g, origin, frame, duration):
+    """Translate standard normal momenta in the fitted coordinates."""
+    u = (q[:, :FIXED] - origin[:, :FIXED] - frame.center) @ frame.inverse.T
+    grad = g[:, :FIXED] @ frame.factor
+    return u, p.at[:, :FIXED].add(duration * (grad + u))
+
+
+def propose(initial, origin, dt, frame=None):
     """First half kick and rotation, before any background is requested."""
     q = initial.position
+    if frame is not None:
+        u, p = frame_kick(q, initial.momentum, initial.logdensity_grad, origin, frame, dt * 0.5)
+        c, s = jnp.cos(dt), jnp.sin(dt)
+        v = c * u + s * p[:, :FIXED]
+        velocity = c * p[:, :FIXED] - s * u
+        # Put the new position back into the original sampler basis.
+        y = v @ frame.factor.T + frame.center + origin[:, :FIXED]
+        return q.at[:, :FIXED].set(y), p.at[:, :FIXED].set(velocity)
     p = residual_kick(q, initial.momentum, initial.logdensity_grad, origin, dt * 0.5)
     return rotate_core(q, p, origin, dt)
 
@@ -75,10 +90,13 @@ def scored(kick, q, root, projection, template):
     return (*kick(q, root, projected[0], template), *projected)
 
 
-def finish(y, p, origin, dt, output):
+def finish(y, p, origin, dt, output, frame=None):
     """Complete a candidate using its own freshly integrated sky."""
     parts, ld, rows, g, c, *extra = output
-    v = residual_kick(y, p, g, origin, dt * 0.5)
+    if frame is None:
+        v = residual_kick(y, p, g, origin, dt * 0.5)
+    else:
+        _, v = frame_kick(y, p, g, origin, frame, dt * 0.5)
     state = IntegratorState(y, v, parts.sum(-1) + ld, g)
     record = dict(position=y, force=g, parts=parts, ld=ld, trial=rows, c=c)
     if extra:

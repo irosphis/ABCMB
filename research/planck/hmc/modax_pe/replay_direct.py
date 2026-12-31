@@ -27,6 +27,7 @@ def trace(
     separate_foreground=False,
     tau_kick=False,
     pilot_kicks=False,
+    warm_frame=None,
 ):
     """Use only stored forces and components, without rerunning the solver."""
     q = initial["z"]
@@ -69,6 +70,12 @@ def trace(
         errors[label] = max(errors.get(label, 0.0), err)
         np.testing.assert_allclose(actual, ref, atol=tol, rtol=1.0e-12, err_msg=label)
 
+    if warm_frame:
+        if not pilot_kicks:
+            raise ValueError("A fitted frame is only supported for endpoint kicks")
+        b = np.asarray(warm_frame["factor"])
+        center = origin[:, :active] + warm_frame["center"]
+        cov = b @ b.T
     for record in blocks:
         for i in range(len(record["p0"])):
             key, keys, start = refresh(key, jnp.asarray(q), jnp.asarray(lp), jnp.asarray(force))
@@ -93,8 +100,18 @@ def trace(
                 for key_name in ("trial", "position"):
                     fixed = record[key_name][i, :-1, :, :6].reshape(-1, inner_steps, len(q), 6)
                     np.testing.assert_array_equal(fixed, np.broadcast_to(fixed[:, :1], fixed.shape))
+            fitted = warm_frame and trials >= warm_frame["rounds"] * len(q)
             for step in range(length):
-                if origin is None:
+                if fitted:
+                    # Independent drift in the original coordinates, using
+                    # the covariance for the impulse and solving for velocity.
+                    u = y[:, :active] - center
+                    velocity = p[:, :active] @ b.T + 0.5 * dt * (u + g[:, :active] @ cov)
+                    c, s = np.cos(dt), np.sin(dt)
+                    y, p = y.copy(), p.copy()
+                    y[:, :active] = center + c * u + s * velocity
+                    p[:, :active] = np.linalg.solve(b, (c * velocity - s * u).T).T
+                elif origin is None:
                     p = p + 0.5 * dt * g
                     y = y + dt * p
                 else:
@@ -126,7 +143,10 @@ def trace(
                 check("inputs", record["trial"][i, step], x)
                 check("log_jacobian", record["ld"][i, step], ld)
                 g = record["force"][i, step]
-                if origin is None:
+                if fitted:
+                    endpoint = np.linalg.solve(b, (y[:, :active] - center).T).T
+                    p[:, :active] += 0.5 * dt * (g[:, :active] @ b + endpoint)
+                elif origin is None:
                     p = p + 0.5 * dt * g
                 elif pilot_kicks:
                     p = p + np.where(moves, 0.5 * dt * (g + y - origin), 0.0)
@@ -308,6 +328,11 @@ def audit(folder, samples):
                     raise ValueError("Recorded acceptance count differs from the scan")
                 yield data
 
+    warm_frame = None
+    if report.get("frame_rounds") or report.get("warm_frame"):
+        from .active_frame import check as check_frame
+
+        warm_frame = check_frame(folder, report, report["completed"] // 4)
     with np.load(folder / "initial.npz", allow_pickle=False) as f:
         result = trace(
             dict(f),
@@ -322,6 +347,7 @@ def audit(folder, samples):
             separate_foreground=report.get("separate_foreground", False),
             tau_kick=report.get("tau_kick", False),
             pilot_kicks=pilot_kicks,
+            warm_frame=warm_frame,
         )
     with (
         np.load(folder / "checkpoint.npz", allow_pickle=False) as ckpt,
