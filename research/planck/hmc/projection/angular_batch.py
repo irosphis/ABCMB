@@ -13,7 +13,9 @@ HERE = Path(__file__).resolve().parent
 
 def source(columns, *, attenuation="exp"):
     """The recurrences require an unbroken, ascending ell=2,... table."""
-    methods = ("exp", "ratio", "offset")
+    methods = ("exp", "ratio", "offset", "residual")
+    if attenuation == "residual" and columns != 1:
+        raise ValueError("Use the residual value kernel and its separate JAX derivative")
     if attenuation not in methods:
         raise ValueError("Unknown attenuation method")
     flag = f"#define ATTENUATION {methods.index(attenuation)}\n"

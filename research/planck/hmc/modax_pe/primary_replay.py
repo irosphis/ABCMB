@@ -127,17 +127,20 @@ def channel_layouts(solver, decode, score, chi, measure, n):
     return project, info, geometry[0].chi[0]
 
 
-def run(args, finish, *, products=False):
+def run(args, finish, *, products=False, residual=False):
     log, x, recorded, solver, k, opts, decode, cpu, prep, score = prepare_batch(
-        args, refinement=False, phase_comparison=True, population=True
+        args, refinement=False, phase_comparison=True, population=True, wide_thermal=residual
     )
     n, device = len(x[0]), solver.gpu
     (chi, measure), log["fiducial_s"] = measured(reference, solver, cpu, prep, n)
     start = time.perf_counter()
-    factory = channel_layouts if products else layouts
+    if residual:
+        from .residual_replay import residual_layouts as factory
+    else:
+        factory = channel_layouts if products else layouts
     project, info, chi0 = factory(solver, decode, score, chi, measure, n)
     log["grid_s"] = time.perf_counter() - start
-    if products:
+    if products or residual:
         launch, systems = None, {"sss": tuple(project)}
     else:
         launch, log["double_build"] = finish(n * len(k))

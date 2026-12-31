@@ -217,6 +217,18 @@ def metadata(blocks):
     )
 
 
+def recompress(cache, blocks, panels):
+    """Compare both operators on one rounded set of tables without regenerating geometry."""
+    validate(blocks)
+    change = jax.jit(radial)
+    return cache._replace(
+        tables=tuple(
+            jax.block_until_ready(change(tile, cache.chi, panels)) if lo >= START_WAVE else tile
+            for tile, (lo, *_) in zip(cache.tables, blocks, strict=True)
+        )
+    )
+
+
 def builder(ss, chi, measure, settings):
     """Construct one tile at a time and return a bound value-only contraction."""
     if chi.shape != (499,) or not np.all(np.asarray(chi) > 0):

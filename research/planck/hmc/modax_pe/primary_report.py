@@ -29,7 +29,29 @@ def check_log(folder, log, x, ids, source):
     ell = np.arange(2, 3763)
     systems = LAYOUTS
     matrices = (("cubic", 3), ("quintic", 5))
-    if "channel_products" in grid:
+    if "residual_methods" in grid:
+        from projection import time_panels
+        from .residual_replay import FRACTION, METHODS
+        from .thermal_values import endpoint_settings
+
+        expected = endpoint_settings(opacity=True, thermal_lu=True, batch_width=8)
+        if (
+            grid["residual_methods"] != list(METHODS)
+            or grid["residual_fraction"] != FRACTION
+            or grid["projected"] != time_panels.metadata(grid["tiles"])
+            or grid["method"] != "offset-batch"
+            or grid["schedule"]["radials"] != 3
+            or grid["lens_width"] != 2
+            or "double_build" in log
+            or "channel_products" in grid
+            or log.get("endpoint_thermal") != expected
+            or not grid["angular_bytes"][0] > grid["angular_bytes"][1] > 0
+            or len(set(grid["angular_weights_sha256"])) != 2
+        ):
+            raise ValueError("Changed residual replay configuration")
+        systems = {"sss": METHODS}
+        matrices = matrices[1:]
+    elif "channel_products" in grid:
         from projection.source_product import PRODUCTS
 
         if (
@@ -89,7 +111,8 @@ def check_log(folder, log, x, ids, source):
 
 def angular_cost(log):
     """Use matched, same-history projection timings. Across-process DISCO times are separate."""
-    products = log.get("common", {}).get("channel_products")
+    grid = log.get("common", {})
+    products = grid.get("channel_products") or grid.get("residual_methods")
     tags = products or ("corrected", "offset", "batch")
     x = np.asarray(
         [
@@ -135,6 +158,7 @@ def report(out, control, tight, bands_data=None):
     flat, recorded = validate_rows(x, d, ids, population=True)
     systems = check_log(folder, log, flat, ids, base["stream_sha256"])
     products = "channel_products" in log["common"]
+    residual = "residual_methods" in log["common"]
     sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
     for regime, methods in systems.items():
         for name in methods:
@@ -175,6 +199,10 @@ def report(out, control, tight, bands_data=None):
     if products:
         pairs = [("batch", name) for name in costs if name != "batch"]
         pairs.append(("separate32", "joined32"))
+    if residual:
+        from itertools import combinations
+
+        pairs = list(combinations(costs, 2))
     for a, b in pairs + [(name, "tight") for name in costs]:
         tag = a + "_to_" + b
         stats[tag] = contrast(x, terms[a], terms[b], NAMES)
@@ -191,7 +219,7 @@ def report(out, control, tight, bands_data=None):
                 k: stats[k]
                 for k in (
                     [key + "_to_tight" for key in costs]
-                    if products
+                    if products or residual
                     else ("quintic_to_tight", "corrected_to_tight", "early64_to_tight")
                 )
             },
@@ -208,6 +236,7 @@ def report(out, control, tight, bands_data=None):
         wall_s=log["end"] - log["start"],
         queue_s=log["queue"]["wall_s"],
         table=log["common"],
+        **({"endpoint_thermal": log["endpoint_thermal"]} if residual else {}),
         class_control=worker,
         costs=costs,
         conditional_disco=conditional,

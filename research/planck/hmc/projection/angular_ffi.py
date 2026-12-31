@@ -5,7 +5,7 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 
-from .angular import _response
+from .angular import _correlations, _response
 from .angular_blocks import correlations, factors
 
 HERE = Path(__file__).resolve().parent
@@ -27,7 +27,7 @@ def translation_unit(columns=1):
     return cuda_unit("angular_sum", source(columns), handler.replace("@COLUMNS@", str(columns)))
 
 
-def differentiated(launch):
+def differentiated(launch, *, residual=False):
     """The geometric tables are constants. Differentiate the same sums in JAX.
 
     Each directional input contracts its powers with the four angular
@@ -46,6 +46,16 @@ def differentiated(launch):
         def reference(p, s, g):
             def one(tile):
                 d, x, y = tile
+                if residual:
+                    from functools import partial
+
+                    return _response(
+                        partial(_correlations, correction=True),
+                        tuple(p[:, :, None]),
+                        x,
+                        y,
+                        (d, 2 * mult[:, :1]),
+                    )
                 return _response(correlations, tuple(p[:, :, None]), x, y, (d, mult))
 
             return jax.lax.map(one, (table, s, g))
@@ -53,6 +63,7 @@ def differentiated(launch):
         dot = jax.jvp(reference, (powers, sigma, shear), tangents[2:])[1]
         return evaluate(*primals), dot
 
+    evaluate.residual = residual
     return evaluate
 
 

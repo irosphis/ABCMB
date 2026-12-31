@@ -52,19 +52,7 @@ def initialize(grid):
         )
     )
     panels = jax.tree.map(jnp.asarray, time_panels.plan())
-    change = jax.jit(time_panels.radial)
-
-    def compress():
-        return cache._replace(
-            tables=tuple(
-                jax.block_until_ready(change(tile, cache.chi, panels))
-                if lo >= time_panels.START_WAVE
-                else tile
-                for tile, (lo, *_) in zip(cache.tables, blocks, strict=True)
-            )
-        )
-
-    small, cost = measure(compress)
+    small, cost = measure(lambda: time_panels.recompress(cache, blocks, panels))
 
     def base(table, fields, scales, w):
         return shared_sky.apply(

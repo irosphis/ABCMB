@@ -120,7 +120,9 @@ def checked_result(result, recorded):
     return delta.tolist()
 
 
-def prepare_batch(args, *, refinement=True, phase_comparison=False, population=False):
+def prepare_batch(
+    args, *, refinement=True, phase_comparison=False, population=False, wide_thermal=False
+):
     """Set up the same physical and thermal inputs for both numerical studies."""
     import modax
     from boltzmann import stages
@@ -171,11 +173,19 @@ def prepare_batch(args, *, refinement=True, phase_comparison=False, population=F
     k = np.asarray(pe.k_axis_perturbations)
     log["wave_sha256"] = digest(k)
     encode, decode = interfaces(pe, Grid())
-    _, (native, _, _) = stages(solver.model, map_recombination=True)
     before = time.perf_counter()
-    (cpu, unpack), log["host"] = paired_background(
-        native, x[0, :, :6], dual=False, split=True, workers=2
-    )
+    if wide_thermal:
+        from .thermal_values import endpoint_settings
+        from .thermal_workers import parallel_background
+
+        (cpu, unpack), log["host"] = parallel_background(solver.model, x[0, :, :6])
+        log["endpoint_thermal"] = endpoint_settings(opacity=True, thermal_lu=True, batch_width=8)
+    else:
+        _, (native, _, _) = stages(solver.model, map_recombination=True)
+        before = time.perf_counter()
+        (cpu, unpack), log["host"] = paired_background(
+            native, x[0, :, :6], dual=False, split=True, workers=2
+        )
     prep = pipeline.prepare_pairs(unpack, encode)
     log["prepare_s"] = time.perf_counter() - before
     return (log, x, recorded, solver, k, basic, decode, cpu, prep, score)

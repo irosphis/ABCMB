@@ -44,8 +44,11 @@ def build(
     sweep_launcher=limber_sweep.make_call,
     nodes=False,
     sweep_width=None,
+    residual=False,
 ):
     """Keep physical tangents grouped across the interpolation/lensing boundary."""
+    if residual and (dual or method != "offset"):
+        raise ValueError("The fused residual uses the batched value-only offset method")
     if method not in ANGLE_MAPS:
         raise ValueError("Unknown full-angle method")
     if sweep_width is not None and (
@@ -64,12 +67,16 @@ def build(
             # Both correlation paths construct the contiguous ell=2,... table
             # from the length of the potential, as required by the recurrence.
             binding = angular_batch.launcher(
-                7 if dual else 1, fold=2, attenuation=BATCHED_ANGLES[method]
+                7 if dual else 1,
+                fold=2,
+                attenuation="residual" if residual else BATCHED_ANGLES[method],
             )
         else:
             factory = angular_ffi.launcher if launcher is None else launcher
             binding = factory(7 if dual else 1)
-    evaluate = None if dual or binding is None else angular_ffi.differentiated(binding)
+    evaluate = (
+        None if dual or binding is None else angular_ffi.differentiated(binding, residual=residual)
+    )
 
     def project(context, primals, tangent):
         if (tangent is not None) != dual:

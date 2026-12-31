@@ -157,3 +157,60 @@ def test_time_basis_identity_and_storage():
             audit(np.ones((1, 1, 4)), bad, 1, 4)
     with pytest.raises(SystemExit):
         check_spline(argparse.ArgumentParser(), SimpleNamespace(time_panels=True))
+
+
+def test_lensing_range_and_fallback_are_distinct():
+    from types import SimpleNamespace
+    from projection import angular
+    from .common_value import check_residual, residual_context
+    from .stream_analysis import sky_source
+
+    mu, w = np.polynomial.legendre.leggauss(96)
+    ss = SimpleNamespace(
+        lensing_mus=jnp.asarray(np.r_[mu, 1.0]),
+        lensing_ws=jnp.asarray(np.r_[w, 0.0]),
+        lensing_ells=jnp.arange(2, 64),
+        l_top=63,
+    )
+    native = angular.geometry(ss, block=8)
+    info = dict(method="offset-batch", storage="float32", schedule=dict(radials=3))
+    assert residual_context(ss, native, None, info["method"]) == ((), None)
+    for fraction, tag in ((1.0, "full"), (0.125, "eighth")):
+        extra, rec = residual_context(ss, native, fraction, info["method"])
+        if fraction == 1.0:
+            assert extra == () and rec["table_bytes"] == native[0].nbytes
+        else:
+            assert extra[0].nbytes == rec["table_bytes"] < native[0].nbytes
+            assert isinstance(extra, angular.CorrectionGeometry)
+        grid = dict(info, lens_residual=rec)
+        assert check_residual(grid) == fraction
+        assert sky_source(True, grid, "sss", "quintic").endswith("-lens-" + tag)
+        for change in (dict(weighting="unknown"), dict(weights_sha256=""), dict(fraction=0.5)):
+            with pytest.raises(ValueError):
+                check_residual(dict(grid, lens_residual=dict(rec, **change)))
+    with pytest.raises(ValueError):
+        residual_context(ss, native, 0.125, "combined")
+    with pytest.raises(ValueError):
+        residual_context(ss, angular.CorrectionGeometry(*native), 1.0, "offset-batch")
+
+
+def test_lens_residual_requires_named_batch():
+    import argparse
+    from types import SimpleNamespace
+    from .endpoint_plan import check_spline
+
+    parser = argparse.ArgumentParser()
+    opts = dict(
+        primary_spline=None,
+        common_grid=True,
+        endpoint_sky="ordered-offset-batch",
+        lens_residual=1.0,
+    )
+    check_spline(parser, SimpleNamespace(**opts))
+    for patch in (
+        dict(common_grid=False),
+        dict(endpoint_sky="ordered-offset"),
+        dict(lens_residual=0.2),
+    ):
+        with pytest.raises(SystemExit):
+            check_spline(parser, SimpleNamespace(**dict(opts, **patch)))

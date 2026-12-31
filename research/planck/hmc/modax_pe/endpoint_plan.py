@@ -105,6 +105,12 @@ def check_frame(parser, args):
 
 def spline_option(parser):
     parser.add_argument(
+        "--lens-residual",
+        type=float,
+        choices=(1.0, 0.125),
+        help="Invert only the FP64 lensing correction on the full or tapered eighth angular range",
+    )
+    parser.add_argument(
         "--time-panels",
         action="store_true",
         help="Apply the experimental fixed 224-column optical time projection",
@@ -145,6 +151,14 @@ def projection_pair(variant, common):
 
 
 def check_spline(parser, args):
+    if getattr(args, "lens_residual", None) is not None and not (
+        args.lens_residual in (1.0, 0.125)
+        and getattr(args, "common_grid", False)
+        and getattr(args, "endpoint_sky", None) == "ordered-offset-batch"
+    ):
+        parser.error(
+            "The residual endpoint requires --common-grid --endpoint-sky ordered-offset-batch"
+        )
     if getattr(args, "time_panels", False) and not getattr(args, "fp32_source_products", False):
         parser.error("Time panels require --fp32-source-products on the shared grid")
     if getattr(args, "thermal_batches", False) and not (

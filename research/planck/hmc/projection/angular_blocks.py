@@ -105,10 +105,10 @@ def integrate(table, weights, values, nout):
     return jnp.stack([apply(0, xi), apply(5, cross), apply(3, plus), apply(4, minus)])
 
 
-def check(geom, raw, pp, nout):
+def check(geom, raw, pp, nout, *, residual=False):
     table, weights, ref = geom
     if (
-        isinstance(geom, CorrectionGeometry)
+        isinstance(geom, CorrectionGeometry) != residual
         or pp.ndim != 1
         or raw.shape != (3, len(pp))
         or not 0 < nout <= len(pp)
@@ -121,7 +121,8 @@ def check(geom, raw, pp, nout):
 
 def correlate(geom, raw, pp, nout, *, separate=False, response=False, kernel=None):
     """A single sky on the native Wigner grid. Batch with vmap over cosmologies."""
-    check(geom, raw, pp, nout)
+    residual = getattr(kernel, "residual", False)
+    check(geom, raw, pp, nout, residual=residual)
     if kernel is not None and not separate:
         raise ValueError("An external kernel requires both whole-grid angular transforms")
     table, weights, reference = jax.lax.stop_gradient(geom)
@@ -160,4 +161,7 @@ def correlate(geom, raw, pp, nout, *, separate=False, response=False, kernel=Non
 
         summed = jnp.sum(jax.lax.map(one, (table, weights)), axis=0)
     t, x, p, m = 2 * jnp.pi * summed
+    if residual:
+        t, x = t + raw[0, :nout], x + raw[1, :nout]
+        return t, x, (p + m) / 2 + raw[2, :nout], pp[:nout], (p - m) / 2
     return t, x, (p + m) / 2, pp[:nout], (p - m) / 2

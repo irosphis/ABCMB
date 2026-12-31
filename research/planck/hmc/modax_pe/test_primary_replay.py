@@ -117,3 +117,25 @@ def test_wave_layouts_compare_one_sss_history_in_balanced_order():
     assert len(pairs) == 6
     assert pairs["batch_over_joined32"]["median"] == 4.0
     assert pairs["separate32_over_joined32"]["improved"] == 60
+
+
+def test_residual_changes_keep_balanced_order():
+    from .primary_report import angular_cost
+    from .residual_replay import METHODS
+
+    orders = [dict(schedule(i, {"sss": METHODS}))["sss"] for i in range(WARMUP, 72)]
+    counts = Counter(pair for v in orders for pair in zip(v, v[1:]))
+    assert len(counts) == 12 and set(counts.values()) == {15}
+    log = dict(
+        common=dict(residual_methods=list(METHODS)),
+        completed=72,
+        calls={
+            str(i): {key: dict(project_score_s=4.0 - METHODS.index(key)) for key in order}
+            for i, order in enumerate(orders, WARMUP)
+        },
+    )
+    pairs = angular_cost(log)
+    assert len(pairs) == 6
+    assert pairs["separate32_over_time224"]["median"] == 4 / 3
+    assert pairs["time224_over_residual"]["improved"] == 60
+    assert pairs["residual_over_window"]["median"] == 2

@@ -474,6 +474,8 @@ def main():
             command.append("--fp32-source-products")
         if args.time_panels:
             command.append("--time-panels")
+        if getattr(args, "lens_residual", None) is not None:
+            command.extend(["--lens-residual", str(args.lens_residual)])
     if args.phase_precision:
         # A frozen response has no live derivative kernel. Build the nominal
         # value-only source for both precisions, never the force overlay.

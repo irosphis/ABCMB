@@ -124,12 +124,22 @@ def build_many(
     context=None,
     single_tables=False,
     project_time=False,
+    residual=False,
 ):
     """Bind compatible angular operators to one physical grid and one set of radial tables."""
     methods = tuple(methods)
     angular = tuple(BATCH.get(tag, tag) for tag in methods)
     if not methods or len(set(methods)) != len(methods) or set(angular) - set(ANGLE_MAPS):
         raise ValueError("Require distinct angular methods")
+    if residual:
+        from .angular import CorrectionGeometry
+
+        if (
+            methods != ("offset-batch",)
+            or context is None
+            or not isinstance(context[0], CorrectionGeometry)
+        ):
+            raise ValueError("Provide the residual geometry and the batched offset transform")
     compact = angular[0] in COMPACT_ANGLES
     if any((tag in COMPACT_ANGLES) != compact for tag in angular):
         raise ValueError("Angular operators must use the same lensing geometry")
@@ -163,6 +173,7 @@ def build_many(
                 False,
                 nodes=True,
                 sweep_width=lens_width if tag in BATCH else None,
+                residual=residual,
             ),
             lens_width=None if tag in BATCH else lens_width,
             high_wave=high_wave,

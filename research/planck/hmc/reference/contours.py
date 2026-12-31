@@ -67,6 +67,13 @@ CAPTION.update({
 })
 
 
+CAPTION.update({
+    key + suffix: title + label
+    for key, title in CAPTION.items() if key.startswith("ABCMB-split-common-grid")
+    for suffix, label in (("-lens-full", ", full residual"), ("-lens-eighth", ", 1/8 residual"))
+})
+
+
 def legend(run):
     """Keep the algorithm, numerical options and sample counts on distinct lines."""
     method, _, details = CAPTION[run["source"]].partition(", ")

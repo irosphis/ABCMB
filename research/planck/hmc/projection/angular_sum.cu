@@ -37,8 +37,16 @@ __device__ __forceinline__ void piece(
     const int stride = nl*width;
     const double* a = angles+lane;
     const double s=a[0];
-    const auto g=load(a,width,1), gg=load(a,width,2), e=load(a,width,3);
-    const auto gg1=load(a,width,4), e2=load(a,width,5), gg2=load(a,width,6);
+    const auto g=load(a,width,1), gg=load(a,width,2);
+    const auto gg1=load(a,width,4), gg2=load(a,width,6);
+#if ATTENUATION == 3
+    // Form the change to the unlensed power before summing over ell.
+    // The factors multiplying shear or its square retain their full values.
+    const double e=expm1(s), e2=expm1(2.*s), base=0.;
+#else
+    const auto e=load(a,width,3), e2=load(a,width,5);
+    const double base=1.;
+#endif
     const auto g73=load(a,width,7), gg3=load(a,width,8), g43=load(a,width,9);
     const auto g103=load(a,width,10), gg5=load(a,width,11);
     const auto g23=load(a,width,12), g53=load(a,width,13);
@@ -49,8 +57,12 @@ __device__ __forceinline__ void piece(
     double atten = exp(-m[12*start]*s);
     double ratio = exp(-(start+3.)*s);
     const double step = exp(-s);
-#elif ATTENUATION == 2
+#elif ATTENUATION == 2 || ATTENUATION == 3
+#if ATTENUATION == 3
+    double change = expm1(-m[12*start]*s);
+#else
     double atten = exp(-m[12*start]*s);
+#endif
     double offset = expm1(-(start+3.)*s);
     const double step = expm1(-s);
 #endif
@@ -63,13 +75,19 @@ __device__ __forceinline__ void piece(
 #endif
         const auto common = e2+z[3]*gg2;
         const auto conv = z[5]*gg3, uu=z[2]*gg1;
-        const auto t = q[0]*(1.+z[1]*gg)+q[2*stride]*(z[0]*g)+q[4*stride]*uu;
+        const auto t = q[0]*(base+z[1]*gg)+q[2*stride]*(z[0]*g)+q[4*stride]*uu;
         const auto p = q[3*stride]*common+q[6*stride]*(z[4]*g73)+q[9*stride]*conv;
         const auto n = q[4*stride]*common+q[2*stride]*(z[6]*g43)+q[8*stride]*(z[7]*g103)
                      + 0.5*q[0]*uu+q[11*stride]*(z[8]*gg5);
         const auto x = q[5*stride]*(e+z[11]*gg1)+q[stride]*(z[9]*g23)
                      + q[7*stride]*(z[10]*g53)+0.5*q[10*stride]*conv;
-#if COLUMNS == 1
+#if ATTENUATION == 3
+        const double atten = 1.+change, pol = spectra[2*nl+i];
+        sum[0][0] += spectra[i]*fma(atten,t,change*q[0]);
+        sum[0][1] += pol*fma(atten,p,change*q[3*stride]);
+        sum[0][2] += pol*fma(atten,n,change*q[4*stride]);
+        sum[0][3] += spectra[nl+i]*fma(atten,x,change*q[5*stride]);
+#elif COLUMNS == 1
         const double pol = spectra[2*nl+i]*atten;
         sum[0][0] += (spectra[i]*atten)*t;
         sum[0][1] += pol*p;
@@ -96,6 +114,9 @@ __device__ __forceinline__ void piece(
 #if ATTENUATION == 1
         atten *= ratio;
         ratio *= step;
+#elif ATTENUATION == 3
+        change = fma(1.+change, offset, change);
+        offset = fma(1.+offset, step, offset);
 #elif ATTENUATION == 2
         // Store the small difference from unity until the fused update.
         atten = fma(atten, offset, atten);
