@@ -65,6 +65,30 @@ These two evaluations test a change of representation at fixed
 physics. Their scope excludes posterior convergence and independent
 accuracy relative to CLASS.
 
+## Held-out batches on CPU
+
+The [16-row host replay](physical-batch-host.json) reconstructs the
+same five outputs with both arms. It uses the 72-group position file
+from [the optical comparison](PRIMARY-REPLAY.md). The first group
+includes compilation. A further 12 groups alternate the execution
+order. Both arms solve the same 200 modes and 500 saves per row.
+All phase work counts and validity checks matched for the 208 rows,
+with maximum relative channel error below $7.69\times10^{-15}$.
+
+| FP64 evolution through sources on AMD EPYC 9V74 | Compact then observe | Direct |
+| --- | ---: | ---: |
+| First call including compilation, s | 355.77 | 279.24 |
+| Median of 12 warm groups, s | 13.975 | 12.187 |
+| XLA temporary estimate, bytes | 1,283,397,968 | 261,564,352 |
+| XLA result, bytes | 64,204,824 | 64,204,824 |
+
+The paired median speed ratio is 1.155 with 10 wins in 12 groups.
+Resampling pairs with replacement 10,000 times (NumPy seed 20519)
+gives a percentile interval of 1.089–1.377. The host was shared with
+other compilation jobs. The figures describe the measured workload
+and scheduling variability. Temporary estimates exclude external
+allocations. Device execution requires separate measurement.
+
 ## GPU code generation
 
 The [offline compiler](source_images.py) builds FP64 images for
