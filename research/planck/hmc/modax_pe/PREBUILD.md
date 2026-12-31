@@ -72,3 +72,33 @@ the installed GPU and writes the build records to `out/compile_*.json`.
 ```bash
 bash "$HMC/modax_pe/suite.sh" "$DATA" "$WORK/upstream" pipeline "$WORK/positions.npz" 4 0 6 single off off off off off bessel bounded panels response off float32 selected reduce isolated
 ```
+
+## Reuse across 32-chain value runs
+
+The selected-save SSS endpoint uses a different generator from the ordering
+probe. Start with the same locked CPU-hosted CUDA compiler as above and a
+fresh private directory, then run
+
+```bash
+python -m modax_pe.step_limit staged-sss --step 0.03 --selected-saves
+export MODAX_TARGET=cuda ABCMB_MODAX_CACHE=1 JAX_PLATFORMS=cpu
+export PYTHONPATH="$PWD/staged-sss:$PYTHONPATH"
+export NUMBA_CACHE_DIR="$(mktemp -d)"
+python -m modax_pe.prebuild endpoint-sss sss-new.json --offline-sm75
+python -m modax_pe.prebuild endpoint-sss sss-reuse.json --offline-sm75
+```
+
+With this source digest, the three offline phase builds on the CPU host
+took 119.252, 45.761 and 11.203 s (176.217 s in total, excluding Python
+setup). The CLI recovered all three identical CUDA image hashes in
+1.361 s. Compare [cold records](sss-cold.json) with
+[CLI reuse](sss-prebuild.json). These numbers measure compilation or
+cache lookup only. They do not measure ODE execution, JAX compilation,
+or an improvement to the solver algorithm.
+
+Use `ABCMB_KERNEL_CACHE_DIR` to point the GPU launcher at the same private
+cache on a compatible T4 installation. Set `NUMBA_DEBUG_CACHE=1` to check
+actual hits. The JAX computations still compile on the device host.
+This cache can execute arbitrary code. Only use your own locally generated
+files, transferred privately with integrity checks. Never consume a
+third-party cache. The repository contains only the records.

@@ -1,0 +1,53 @@
+{
+  "variant": "endpoint-sss",
+  "kernel": {
+    "source_sha256": "0a95384a5a8fc494957bd361eec1f17f88fe1f0181d7ff799279fc10e0892581",
+    "max_step": 0.03,
+    "saves": "selection"
+  },
+  "precision": "single",
+  "target": [
+    7,
+    5
+  ],
+  "images": [
+    {
+      "phase": 0,
+      "states": 100,
+      "params": 11,
+      "copies": 1,
+      "threads": 32,
+      "sha256": "4d2559fb4195159cadb0ee43b5213bcbdc466ba1ba79ee5d4c7aaa31ea1fd4fa",
+      "size_bytes": 594664,
+      "cache_hits": 1,
+      "cache_misses": 0,
+      "elapsed_s": 1.134959433984477
+    },
+    {
+      "phase": 2,
+      "states": 34,
+      "params": 18,
+      "copies": 1,
+      "threads": 32,
+      "sha256": "5ab86ed046592f425b96b692292eb415ad558311c1c67c18a316b684978cfa25",
+      "size_bytes": 265960,
+      "cache_hits": 1,
+      "cache_misses": 0,
+      "elapsed_s": 0.12117495102575049
+    },
+    {
+      "phase": 3,
+      "states": 7,
+      "params": 18,
+      "copies": 1,
+      "threads": 32,
+      "sha256": "39c860f7f7ed9670c735ed83e33eee69b2616caef221a3f0a6e8c9106bd21074",
+      "size_bytes": 112744,
+      "cache_hits": 1,
+      "cache_misses": 0,
+      "elapsed_s": 0.1050703949877061
+    }
+  ],
+  "elapsed_s": 1.3612532219849527,
+  "max_rss_KiB": 424332
+}

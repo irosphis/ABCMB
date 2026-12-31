@@ -28,6 +28,34 @@ def variants():
     }
 
 
+def configuration(label, source):
+    """The deployed SSS value reader uses the unmodified selected-save overlay."""
+    if label == "endpoint-sss":
+        from .evolution import Options
+
+        if source != dict(
+            source_sha256="0a95384a5a8fc494957bd361eec1f17f88fe1f0181d7ff799279fc10e0892581",
+            max_step=0.03,
+            saves="selection",
+        ):
+            raise ValueError("Use the nominal selected-save overlay for SSS")
+        return Options(
+            compact=True,
+            early_system=True,
+            drop_frozen=True,
+            scan_phases=True,
+            lu="fp32",
+            split_quotients=True,
+        ), 0
+    if (
+        source.get("max_step") != 0.03
+        or source.get("saves") != "selection"
+        or any(source.get(k) != "probe" for k in ("ordering", "stage_storage", "ceiling_scope"))
+    ):
+        raise ValueError("Use the isolated ordering and stage-storage overlay")
+    return variants()[label]
+
+
 def compile_family(label):
     """Release compiler and LLVM state between variants. Keep the library's own cache ABI."""
     import modax
@@ -45,13 +73,7 @@ def compile_family(label):
         raise RuntimeError("Use the CUDA modax compiler with an explicit private kernel cache")
     modax.set_precision("single")
     source = describe()
-    if (
-        source.get("max_step") != 0.03
-        or source.get("saves") != "selection"
-        or any(source.get(k) != "probe" for k in ("ordering", "stage_storage", "ceiling_scope"))
-    ):
-        raise ValueError("Use the isolated ordering and stage-storage overlay")
-    config, directions = variants()[label]
+    config, directions = configuration(label, source)
     start = time.perf_counter()
     data = dict(
         variant=label,

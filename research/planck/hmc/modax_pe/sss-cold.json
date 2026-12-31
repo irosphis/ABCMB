@@ -1,0 +1,44 @@
+{
+  "target": [
+    7,
+    5
+  ],
+  "kernel": {
+    "source_sha256": "0a95384a5a8fc494957bd361eec1f17f88fe1f0181d7ff799279fc10e0892581",
+    "max_step": 0.03,
+    "saves": "selection"
+  },
+  "precision": "single",
+  "images": [
+    {
+      "phase": 0,
+      "parameters": 11,
+      "outputs": 22,
+      "threads": 32,
+      "elapsed_s": 119.25187617400661,
+      "cache_hits": 0,
+      "cache_misses": 1,
+      "cubin_sha256": "4d2559fb4195159cadb0ee43b5213bcbdc466ba1ba79ee5d4c7aaa31ea1fd4fa"
+    },
+    {
+      "phase": 2,
+      "parameters": 18,
+      "outputs": 16,
+      "threads": 32,
+      "elapsed_s": 45.76137776300311,
+      "cache_hits": 0,
+      "cache_misses": 1,
+      "cubin_sha256": "5ab86ed046592f425b96b692292eb415ad558311c1c67c18a316b684978cfa25"
+    },
+    {
+      "phase": 3,
+      "parameters": 18,
+      "outputs": 7,
+      "threads": 32,
+      "elapsed_s": 11.20345161302248,
+      "cache_hits": 0,
+      "cache_misses": 1,
+      "cubin_sha256": "39c860f7f7ed9670c735ed83e33eee69b2616caef221a3f0a6e8c9106bd21074"
+    }
+  ]
+}

@@ -50,3 +50,23 @@ def test_unstaged_abi():
 
     system, _, copies, width, params = launch_plan(Options(), 4, None)
     assert system.n == 103 and copies == 1 and width == 4 and params == 15
+
+
+def test_endpoint_prebuild_matches_the_value_abi():
+    from .prebuild import configuration
+    import pytest
+
+    s = dict(
+        max_step=0.03,
+        saves="selection",
+        source_sha256="0a95384a5a8fc494957bd361eec1f17f88fe1f0181d7ff799279fc10e0892581",
+    )
+    opts, width = configuration("endpoint-sss", s)
+    assert width == 0 and opts.lu == "fp32" and opts.split_quotients
+    assert opts.compact and opts.early_system and opts.drop_frozen and opts.scan_phases
+    for phase, size, n in zip((0, 2, 3), (22, 16, 7), (11, 18, 18), strict=True):
+        system, _, copies, directions, params = launch_plan(opts, 0, phase)
+        assert system.n_hook == size and params == n and copies == 1 and directions == 0
+    for extra in (dict(saves="all"), dict(physical_sources=True), dict(source_sha256="bad")):
+        with pytest.raises(ValueError, match="nominal"):
+            configuration("endpoint-sss", {**s, **extra})
