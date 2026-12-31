@@ -53,6 +53,11 @@ def validator(seed, chains):
         check("conditional_fixed_position", candidate[:, :FIXED], q[:, :FIXED])
         check("conditional_low", trial[:, 1:3], parts[:, 1:3], 1e-8)
         n = log["fg_count"][i]
+        if "fg_mean" in log:
+            mean = log["fg_mean"][i]
+            if mean.shape != old[:, FIXED:].shape or not np.isfinite(mean).all():
+                raise ValueError("Invalid foreground means")
+            np.testing.assert_allclose(mean[n == 0], old[n == 0, FIXED:], atol=1.0e-9, rtol=1.0e-11)
         if not log["fg_valid"][i].all() or (n < 0).any():
             raise ArithmeticError("Invalid conditional draw")
         check("conditional_empty", np.where((n > 0)[:, None], q, candidate), q)
@@ -94,6 +99,8 @@ def check_sky(folder, block, data, skies, report):
     np.testing.assert_array_equal(skies["c"][-1], expected)
     np.testing.assert_array_equal(skies["parts"][-1], data["fg_raw"][0])
     np.testing.assert_array_equal(skies["trial"][-1], data["fg_y"][0])
+    if ("fg_mean" in data) != report.get("foreground_means", False):
+        raise ValueError("Missing or unexpected foreground means")
     if ("fg_pool" in data) != report.get("multiple_try", False):
         raise ValueError("Missing or unexpected conditional pool data")
     if np.any(data["fg_count"] > report["foreground"]):

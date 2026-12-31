@@ -58,14 +58,28 @@ def build(
     *,
     refresh=None,
     multiple_try=False,
+    record_means=False,
 ):
     """Build the fixed Plik design once, outside the sampler scan."""
     prepare, lo, hi, columns = conditional(data, names, center, spec)
     from .multiple_try import select
 
+    if record_means:
+        from functools import partial
+
+        if not multiple_try:
+            raise ValueError("Foreground means require a multiple-try pool")
+        select = partial(select, record_means=True)
     propose = kernel(prepare, lo, hi, score, count, selector=select if multiple_try else None)
     return bind(
-        propose, seed, shift, encode, decode, refresh=refresh, multiple_try=multiple_try
+        propose,
+        seed,
+        shift,
+        encode,
+        decode,
+        refresh=refresh,
+        multiple_try=multiple_try,
+        record_means=record_means,
     ), columns
 
 
@@ -73,6 +87,7 @@ def for_stream(args, report, names, center, spec, score, shift, encode, decode, 
     """Bind one retained-sky update for either split HMC or full Verlet."""
     if args.foreground <= 0:
         raise ValueError("Require positive --foreground for a conditional step")
+    record_means = getattr(args, "foreground_means", False)
     update, columns = build(
         args.data,
         names,
@@ -86,10 +101,12 @@ def for_stream(args, report, names, center, spec, score, shift, encode, decode, 
         decode,
         refresh=refresh,
         multiple_try=args.multiple_try,
+        record_means=record_means,
     )
     report.update(
         foreground=args.foreground,
         multiple_try=args.multiple_try,
+        foreground_means=record_means,
         template_columns=columns,
         retained_columns=refresh is not None,
         spectra="first orbit per block plus one conditional foreground sky",
@@ -97,7 +114,9 @@ def for_stream(args, report, names, center, spec, score, shift, encode, decode, 
     return update
 
 
-def bind(propose, seed, shift, encode, decode, *, refresh=None, multiple_try=False):
+def bind(
+    propose, seed, shift, encode, decode, *, refresh=None, multiple_try=False, record_means=False
+):
     """Compose a conditional independence MH move after each physical transition."""
 
     def after(
@@ -132,7 +151,9 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None, multiple_try=Fal
             if len(aux) != int(multiple_try):
                 raise ValueError("Unexpected conditional selection metadata")
             if multiple_try:
-                valid &= jnp.all(jnp.isfinite(aux[0]) & (aux[0] >= 0), axis=-1)
+                valid &= jnp.all(jnp.isfinite(aux[0]), axis=-1) & jnp.all(
+                    aux[0][:, :2] >= 0, axis=-1
+                )
             # Since the upper-right block is exactly zero, solve only
             # for the new nuisance coordinates. Each chain has its own local_shift.
             rhs = encode(y, jnp)[:, FIXED:] - local_shift[:, FIXED:]
@@ -163,7 +184,8 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None, multiple_try=Fal
             flag = jnp.zeros_like(accepted)
             zero = jnp.zeros_like(lp)
             count = zero.astype(jnp.int32)
-            aux = (jnp.zeros_like(x[:, :2]),) if multiple_try else ()
+            width = 2 + (x.shape[1] - FIXED if record_means else 0)
+            aux = (jnp.zeros_like(x[:, :width]),) if multiple_try else ()
             return x, parts, flag, zero, zero, count, count, jnp.zeros_like(x[:, :3]), z, ld, *aux
 
         y, trial, take, delta, ratio, number, code, residual, candidate, new_ld, *aux = (
@@ -186,7 +208,9 @@ def bind(propose, seed, shift, encode, decode, *, refresh=None, multiple_try=Fal
             fg_residual=residual,
         )
         if multiple_try:
-            extra["fg_pool"] = aux[0]
+            extra["fg_pool"] = aux[0][:, :2]
+            if record_means:
+                extra["fg_mean"] = aux[0][:, 2:]
         retained = cube, iteration + 1
         if columns is not None:
             from score import pullback

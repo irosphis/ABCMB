@@ -640,6 +640,11 @@ if __name__ == "__main__":
         help="Rescaled high-wave quadrature, native long waves and per-row moving fallback",
     )
     p.add_argument(
+        "--foreground-means",
+        action="store_true",
+        help="Save symmetrized means for the 18 Plik foreground amplitudes with --multiple-try",
+    )
+    p.add_argument(
         "--multiple-try",
         action="store_true",
         help="Use the whole independent Plik candidate pool and its reverse MH correction",
@@ -726,6 +731,8 @@ if __name__ == "__main__":
         p.error("Cell quadrature for the force requires --late-tau")
     if args.sensitivity_budget < 0 or args.sensitivity_budget == 1:
         p.error("The state budget must be zero or at least two")
+    if args.foreground_means and not args.multiple_try:
+        p.error("Use --foreground-means with --multiple-try")
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
     if args.phase_precision and not (

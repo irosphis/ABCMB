@@ -293,6 +293,11 @@ def main():
         help="Rescaled high-wave quadrature, native long waves and per-row moving fallback",
     )
     p.add_argument(
+        "--foreground-means",
+        action="store_true",
+        help="Save symmetrized means for the 18 Plik foreground amplitudes with --multiple-try",
+    )
+    p.add_argument(
         "--multiple-try",
         action="store_true",
         help="Use the whole independent Plik candidate pool and its reverse MH correction",
@@ -458,8 +463,12 @@ def main():
         command.extend(["--passive-tau", args.passive_tau])
     if args.linear_response:
         command.append("--linear-response")
+    if args.foreground_means and not args.multiple_try:
+        raise ValueError("Use --foreground-means with --multiple-try")
     if args.multiple_try:
         command.append("--multiple-try")
+    if args.foreground_means:
+        command.append("--foreground-means")
     if args.common_grid:
         command.append("--common-grid")
         if args.panel_opacity:

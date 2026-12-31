@@ -82,6 +82,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
     from score import make_force
 
     policy = SimpleNamespace(data=tmp_path, foreground=candidates, seed=seed, multiple_try=pool)
+    policy.foreground_means = pool and (direct or framed)
     report = {}
     monkeypatch.setattr(conditional_step, "conditional", lambda *_: (prepare, lo, hi, 18))
     update = conditional_step.for_stream(
@@ -261,6 +262,10 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
     with np.load(again / "block_0001.npz") as f:
         damaged = dict(f)
     assert ("fg_pool" in damaged) is pool
+    assert ("fg_mean" in damaged) is policy.foreground_means
+    if policy.foreground_means:
+        assert damaged["fg_mean"].shape == (5, n, 18)
+        assert np.isfinite(damaged["fg_mean"]).all()
     damaged["fg_accept"][0, 0] ^= True
     np.savez(again / "block_0001.npz", **damaged)
     with pytest.raises(ValueError, match="Conditional diagnostics"):

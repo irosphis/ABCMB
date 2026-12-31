@@ -434,6 +434,11 @@ if __name__ == "__main__":
         help="Apply the moving-output derivative after combining the aligned intervals",
     )
     p.add_argument(
+        "--foreground-means",
+        action="store_true",
+        help="Save symmetrized means for the 18 Plik foreground amplitudes with --multiple-try",
+    )
+    p.add_argument(
         "--multiple-try",
         action="store_true",
         help="Use the whole independent Plik candidate pool and its reverse MH correction",
@@ -472,6 +477,8 @@ if __name__ == "__main__":
     spline_option(p)
     args = p.parse_args()
     check_spline(p, args)
+    if args.foreground_means and not args.multiple_try:
+        p.error("Use --foreground-means with --multiple-try")
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
     if args.foreground < 0 or (

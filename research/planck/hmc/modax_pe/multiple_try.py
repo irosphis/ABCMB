@@ -31,6 +31,14 @@ def choose(old, values, support, pick):
     return y, support.sum(), balance, jnp.stack((mass, left))
 
 
-def select(key, draw_key, old, mean, chol, lo, hi, count):
+def select(key, draw_key, old, mean, chol, lo, hi, count, *, record_means=False):
     values, valid = candidates(draw_key, mean, chol, lo, hi, count)
-    return choose(old, values, valid, pick_uniform(key))
+    proposal = choose(old, values, valid, pick_uniform(key))
+    if not record_means:
+        return proposal
+
+    from .foreground_pool import average
+
+    # Reuse both the support mask and the draws without touching the MH keys.
+    y, number, balance, audit = proposal
+    return y, number, balance, jnp.concatenate((audit, average(old, values, valid)))
