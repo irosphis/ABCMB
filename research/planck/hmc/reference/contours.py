@@ -51,6 +51,10 @@ CAPTION.update({
                           ("-opacity-lu", ", opacity cells, local LU"))
 })
 
+CAPTION.update({
+    key + "-batched": title + ", batched CPU saves"
+    for key, title in CAPTION.items() if key.endswith("-opacity-lu")
+})
 
 CAPTION.update({
     key + "-source32": title + ", FP32 sources"

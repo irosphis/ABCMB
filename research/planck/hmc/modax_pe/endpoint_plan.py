@@ -110,6 +110,11 @@ def spline_option(parser):
         help="Use four FP32 high-wave source products on the shared grid with FP32 tables",
     )
     parser.add_argument(
+        "--thermal-batches",
+        action="store_true",
+        help="Split endpoint histories into vector batches with parallel HyRex output on CPU",
+    )
+    parser.add_argument(
         "--thermal-lu",
         action="store_true",
         help="Inline the FP64 scalar and two-state HyRex linear solves on CPU",
@@ -135,6 +140,10 @@ def projection_pair(variant, common):
 
 
 def check_spline(parser, args):
+    if getattr(args, "thermal_batches", False) and not (
+        getattr(args, "thermal_lu", False) and getattr(args, "panel_opacity", False)
+    ):
+        parser.error("Batched thermal output requires --panel-opacity and --thermal-lu")
     if getattr(args, "fp32_source_products", False) and not (
         getattr(args, "common_grid", False) and getattr(args, "single_tables", False)
     ):

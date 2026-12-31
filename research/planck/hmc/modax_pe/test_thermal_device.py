@@ -43,3 +43,55 @@ def test_thermal_errors_and_switches():
     assert errors["cuts"] == dict(size=6, changed=2, scaled=0.55, max_abs=1.1, activation_changes=1)
     with pytest.raises(ArithmeticError):
         compare(errors, "cuts", a, np.full_like(a, np.nan))
+
+
+def test_balanced_three_way_comparison():
+    from itertools import permutations
+    from .thermal_device_replay import order, run
+
+    assert order(0, True) == (0, 1, 2)
+    assert sorted(order(i, True) for i in range(1, 13)) == sorted(list(permutations(range(3))) * 2)
+    with pytest.raises(ValueError, match="complete cycles"):
+        run(None, None, groups=7, compare_saves=True)
+
+
+def test_vector_workers_keep_the_packed_pair_order():
+    from .thermal_workers import split_groups
+
+    x = jnp.arange(16 * 6, dtype=jnp.float64).reshape(16, 6)
+
+    def batch(rows):
+        return rows.reshape(-1, 2, 6), {"tau": rows[:, 3].reshape(-1, 2)}, None
+
+    result = split_groups(batch, 16, 2)(x)
+    np.testing.assert_array_equal(result[0].reshape(-1, 6), x)
+    np.testing.assert_array_equal(result[1]["tau"].reshape(-1), x[:, 3])
+    assert result[2] is None
+    with pytest.raises(ValueError):
+        split_groups(batch, 16, 3)
+    with pytest.raises(ValueError):
+        split_groups(batch, 16, 2)(x[:8])
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_full_callback_supplies_the_original_layout(monkeypatch, bounded):
+    from . import thermal_device, thermal_workers
+
+    def build(model, width, *, parallel_saves):
+        assert width == 8 and parallel_saves
+        return grouped(lambda x, diff: ((x, x[:, 1].astype(jnp.int32)), None, None), width)
+
+    monkeypatch.setattr(thermal_device, "build", build)
+    x = jnp.arange(16 * 6, dtype=jnp.float64).reshape(16, 6)
+    callback, layout = thermal_workers.parallel_background(None, x, split=False, bounded=bounded)
+
+    # Invoke the same pure callback twice inside one compiled program.
+    def body(_, q):
+        (u, v), a, b = callback(q)
+        assert a is None and b is None
+        return None, (u.reshape(-1, 6), v.reshape(-1))
+
+    (u, v) = jax.jit(lambda z: jax.lax.scan(body, None, z)[1])(jnp.stack((x, x + 7.0)))
+    np.testing.assert_array_equal(u, jnp.stack((x, x + 7.0)))
+    np.testing.assert_array_equal(v, u[:, :, 1])
+    assert layout["buffers"] == 2 and layout["leaves"] == 2

@@ -20,6 +20,9 @@ def grouped(native, rows):
     return evaluate
 
 
-def build(model, rows):
+def build(model, rows, *, parallel_saves=False):
     """Keep the original expansion clock, Saha panels, opacity cells and tiny LU."""
-    return grouped(producer(model, "opacity", thermal_lu=True, parallel=True), rows)
+    return grouped(
+        producer(model, "opacity", thermal_lu=True, parallel=True, parallel_saves=parallel_saves),
+        rows,
+    )

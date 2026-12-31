@@ -26,6 +26,14 @@ from .thermal_values import producer
 def programs(model, schedule):
     if schedule in ("native", "opacity"):
         return tuple(producer(model, schedule, thermal_lu=use) for use in (False, True))
+    if schedule == "stages":
+        return tuple(
+            producer(model, "opacity", thermal_lu=True, unroll_stages=arm) for arm in (False, True)
+        )
+    if schedule == "saves":
+        return tuple(
+            producer(model, "opacity", thermal_lu=True, parallel_saves=arm) for arm in (False, True)
+        )
     if schedule != "tangents":
         raise ValueError("Unknown thermal replay")
     panel = activate(model)
@@ -88,7 +96,9 @@ def run(path, schedule, target):
         input_sha256=hashlib.sha256(inputs.tobytes()).hexdigest(),
         cpu=platform.machine(),
         versions={key: version(key) for key in ("jax", "jaxlib", "diffrax", "lineax", "hyrexy")},
-        programs=["control", "thermal_lu"],
+        programs=["thermal_lu", "parallel_saves" if schedule == "saves" else "unroll_stages"]
+        if schedule in ("saves", "stages")
+        else ["control", "thermal_lu"],
         order="ABBA then BAAB, alternating",
         first_s=[],
         errors={},
@@ -128,7 +138,7 @@ def run(path, schedule, target):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("input", type=Path)
-    p.add_argument("schedule", choices=("native", "opacity", "tangents"))
+    p.add_argument("schedule", choices=("native", "opacity", "tangents", "saves", "stages"))
     p.add_argument("output", type=Path)
     options = p.parse_args()
     run(options.input, options.schedule, options.output)

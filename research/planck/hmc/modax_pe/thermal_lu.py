@@ -99,12 +99,18 @@ class LocalChemistry(Recombination):
         super().__init__(original)
         self.panels = type(original) is RecombinationPanels
 
+    def solver(self):
+        return method()
+
+    def species(self):
+        return (_PanelHelium, _PanelHydrogen) if self.panels else (_Helium, _Hydrogen)
+
     def get_history(self, args, *unused, **kwargs):
-        he, h = (_PanelHelium, _PanelHydrogen) if self.panels else (_Helium, _Hydrogen)
+        he, h = self.species()
         early = self.lna_axis_full[self.idx_4He_equil]
         xe, t = he(early, adjoint=self.adjoint)(args)
         return h(xe, t, -jnp.log(1 + self.z1), t.lastval, self.twog_redshift, adjoint=self.adjoint)(
-            args, solver=method()
+            args, solver=self.solver()
         )
 
 

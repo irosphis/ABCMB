@@ -112,8 +112,7 @@ def build(
         raise ValueError("The optical adjoint requires the shared projection")
     projected = None
     pe, ss = solver.model.PE, solver.model.SS
-    # Keep the acceptance path on the original background integrators.
-    # Only the physical proposal can change the chemistry schedule.
+    # Select endpoint chemistry independently of the response used for kicks.
     offline = getattr(args, "pilot_bank", None) is not None
     if offline and not (args.saha_panels and args.pilot_kicks and args.modax_endpoint):
         raise ValueError(
@@ -132,6 +131,9 @@ def build(
     mode = getattr(args, "phase_precision", None)
     if mode and not (offline and getattr(solver, "external_ode", False)):
         raise ValueError("Phase trials require the external value reader and a stored pilot")
+    batched_thermal = getattr(args, "thermal_batches", False)
+    if batched_thermal and not getattr(solver, "external_ode", False):
+        raise ValueError("Batched thermal output requires the external endpoint")
     if getattr(solver, "external_ode", False):
         if not offline or (double_compiler is None and mode != "sss"):
             raise ValueError(
@@ -139,7 +141,10 @@ def build(
             )
         opacity = getattr(args, "panel_opacity", False)
         thermal_lu = getattr(args, "thermal_lu", False)
-        if opacity or thermal_lu:
+        if batched_thermal:
+            if not (opacity and thermal_lu and args.common_grid):
+                raise ValueError("Batched thermal output needs the opacity and LU shared endpoint")
+        elif opacity or thermal_lu:
             from .thermal_values import endpoint_settings, producer
 
             with jax.default_device(jax.devices("cpu")[0]):
@@ -173,13 +178,29 @@ def build(
     if ahead is not None:
         log["host_counters"] = ahead.counters
     bounded = getattr(args, "bounded_build", False)
-    if bounded:
-        from .bounded_build import retain_pair
+    if batched_thermal:
+        from .thermal_values import endpoint_settings
+        from .thermal_workers import parallel_background
 
-        endpoint_background = retain_pair(endpoint_background, value_example, False)
-    value_host, log["value_host"] = paired_background(
-        endpoint_background, value_example, dual=False, workers=args.host_workers, ahead=ahead
-    )
+        value_host, log["value_host"] = parallel_background(
+            solver.model,
+            value_example,
+            split=False,
+            workers=args.host_workers,
+            ahead=ahead,
+            bounded=bounded,
+        )
+        log["endpoint_thermal"] = endpoint_settings(
+            opacity=True, thermal_lu=True, batch_width=len(value_example) // args.host_workers
+        )
+    else:
+        if bounded:
+            from .bounded_build import retain_pair
+
+            endpoint_background = retain_pair(endpoint_background, value_example, False)
+        value_host, log["value_host"] = paired_background(
+            endpoint_background, value_example, dual=False, workers=args.host_workers, ahead=ahead
+        )
     tau_only = args.tau_kick
     pilot_host = None
     force_native = native
@@ -200,7 +221,9 @@ def build(
             native, example, workers=args.host_workers
         )
         force_native = partial(native, tau_only=True)
-    if bounded:
+    if bounded and not offline:
+        from .bounded_build import retain_pair
+
         force_native = retain_pair(native, example, True, tau_only=tau_only)
     if not offline:
         force_host, log["force_host"] = paired_background(

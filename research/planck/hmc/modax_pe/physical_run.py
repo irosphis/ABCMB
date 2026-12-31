@@ -466,6 +466,8 @@ def main():
             command.append("--panel-opacity")
         if args.thermal_lu:
             command.append("--thermal-lu")
+        if getattr(args, "thermal_batches", False):
+            command.append("--thermal-batches")
         if args.single_tables:
             command.append("--single-tables")
         if args.fp32_source_products:

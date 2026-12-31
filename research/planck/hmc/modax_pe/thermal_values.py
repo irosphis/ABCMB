@@ -12,8 +12,23 @@ from .saha import activate
 OPACITY = dict(expansion="native", saha="panels", opacity="gauss", order=4, rsa="first-hit")
 
 
-def endpoint_settings(*, opacity, thermal_lu):
+def endpoint_settings(*, opacity, thermal_lu, batch_width=None):
     """Keep physical opacity and local linear algebra as independent choices."""
+    if batch_width is not None:
+        if not (
+            opacity
+            and thermal_lu
+            and type(batch_width) is int
+            and batch_width >= 2
+            and batch_width % 2 == 0
+        ):
+            raise ValueError("Require an even worker batch with Saha panels, opacity and LU")
+        return dict(
+            OPACITY,
+            chord="inline-pivoted-lu",
+            output="parallel-hermite",
+            rows_per_worker=batch_width,
+        )
     if not thermal_lu:
         return dict(OPACITY) if opacity else None
     stages = (
@@ -24,7 +39,9 @@ def endpoint_settings(*, opacity, thermal_lu):
     return dict(stages, chord="inline-pivoted-lu")
 
 
-def producer(model, name, *, thermal_lu=False, parallel=False):
+def producer(
+    model, name, *, thermal_lu=False, parallel=False, parallel_saves=False, unroll_stages=False
+):
     """Keep the HyRex equations and optionally batch the independent adaptive loops."""
     if model.PE.jac_structure is not None or model.specs["bbn_type"].lower() != "":
         raise ValueError("Require a fixed-helium external perturbation model")
@@ -38,7 +55,19 @@ def producer(model, name, *, thermal_lu=False, parallel=False):
         recombine = _recomb_mapped
     if name != "native":
         model = activate(model)
-    if thermal_lu:
+    if unroll_stages:
+        if not thermal_lu or name != "opacity" or parallel_saves:
+            raise ValueError("Use local stages only for the opacity and thermal LU value case")
+        from .thermal_stages import unroll
+
+        model = unroll(model)
+    elif parallel_saves:
+        if not thermal_lu or name != "opacity":
+            raise ValueError("Parallel HyRex output requires the opacity and thermal LU path")
+        from .thermal_dense import parallel_output
+
+        model = parallel_output(model)
+    elif thermal_lu:
         from .thermal_lu import inline_lu
 
         model = inline_lu(model)

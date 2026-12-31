@@ -116,3 +116,27 @@ def test_lu_is_separate_from_opacity(opacity):
         )
     with pytest.raises(SystemExit):
         check_spline(argparse.ArgumentParser(), SimpleNamespace(thermal_lu=True, common_grid=False))
+
+
+def test_thermal_worker_provenance():
+    settings = thermal_values.endpoint_settings(opacity=True, thermal_lu=True, batch_width=8)
+    grid = dict(storage="float32", endpoint_thermal=settings)
+    report = dict(
+        common_grid=grid,
+        endpoint_thermal=settings,
+        external_ode=True,
+        pilot_bank={"loaded": True},
+        value_group_size=16,
+        host_workers=2,
+    )
+    assert thermal_contract(report) == settings
+    assert sky_source(True, grid, "sss", "quintic").endswith("-opacity-lu-batched")
+    for n in (0, 1, 3, 4):
+        with pytest.raises(ValueError):
+            thermal_contract(dict(report, host_workers=n))
+    with pytest.raises(ValueError):
+        thermal_values.endpoint_settings(opacity=True, thermal_lu=True, batch_width=3)
+    with pytest.raises(SystemExit):
+        check_spline(
+            argparse.ArgumentParser(), SimpleNamespace(thermal_batches=True, thermal_lu=True)
+        )

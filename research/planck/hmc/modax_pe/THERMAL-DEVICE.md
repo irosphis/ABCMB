@@ -1,7 +1,8 @@
 # Can a device batch replace overlapped host histories?
 
 [Device stage](thermal_device.py) · [Measurement](thermal_device_replay.py) ·
-[CPU replay](thermal-device-host.json) · [Linear solver](THERMAL-LU.md)
+[CPU replay](thermal-device-host.json) · [Linear solver](THERMAL-LU.md) ·
+[Parallel output and two worker batches](THERMAL-SAVES.md)
 
 ## Execution order
 

@@ -86,6 +86,20 @@ def thermal_contract(report):
             endpoint_settings(opacity=p, thermal_lu=u)
             for p, u in ((True, False), (False, True), (True, True))
         ]
+        if isinstance(thermal, dict) and thermal.get("output") == "parallel-hermite":
+            n = report.get("value_group_size", 0)
+            workers = report.get("host_workers", 0)
+            if (
+                type(n) is not int
+                or type(workers) is not int
+                or workers < 1
+                or n <= 0
+                or n % (2 * workers)
+            ):
+                raise ValueError("Missing or inconsistent CPU worker layout")
+            allowed.append(
+                endpoint_settings(opacity=True, thermal_lu=True, batch_width=n // workers)
+            )
         if thermal not in allowed or not report.get("external_ode") or not report.get("pilot_bank"):
             raise ValueError("Unsupported thermal history at the physical endpoint")
     return thermal
@@ -114,6 +128,8 @@ def sky_source(split, grid, phase=None, spline=None):
             source += "-opacity"
         if thermal.get("chord") == "inline-pivoted-lu":
             source += "-lu"
+        if thermal.get("output") == "parallel-hermite":
+            source += "-batched"
     if grid and grid.get("source_products") is not None:
         from .common_value import check_products
 
