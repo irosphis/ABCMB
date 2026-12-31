@@ -67,6 +67,16 @@ CAPTION.update({
 })
 
 
+def legend(run):
+    """Keep the algorithm, numerical options and sample counts on distinct lines."""
+    method, _, details = CAPTION[run["source"]].partition(", ")
+    if run.get("warm_frame"):
+        method = method.replace("HMC   /   ", "HMC   /   fitted metric, ")
+    options = (details.replace("opacity cells", "opacity").replace("local LU", "LU")
+               .replace("batched CPU saves", "CPU batches").replace("224 time columns", "224 times"))
+    return method, options
+
+
 def load(prefix):
     record = json.loads(prefix.with_suffix(".json").read_text())
     with np.load(prefix.with_suffix(".npz")) as f:
@@ -176,14 +186,17 @@ def plot(first, second, filename, draft):
     fig.add_artist(Line2D([.087, .973], [.912, .912], transform=fig.transFigure, color=LINE))
     left = .547
     for m, r in enumerate(records):
-        y = .866-.046*m
+        y = .889-.058*m
+        method, details = legend(r["run"])
         diag = r["cosmology"]
         fig.add_artist(Line2D([left, left+.038], [y+.005, y+.005], transform=fig.transFigure,
                               color=COLORS[m], lw=2.6, ls="-" if not m else (0, (4, 2))))
-        fig.text(left+.048, y, CAPTION[r["run"]["source"]], color=COLORS[m], size=12, weight="bold")
+        fig.text(left+.048, y, method, color=COLORS[m], size=11.5, weight="bold")
+        if details:
+            fig.text(left+.048, y-.0165, details, color=COLORS[m], size=9.6)
         count = f"{r['run']['chains']} × {r['kept_per_chain']:,} kept"
         fig.text(.966, y, count, color=MUTED, ha="right", size=10.5)
-        fig.text(left+.048, y-.017, r"Max $\hat R$ "+f"{diag['max_rhat']:.3f}"
+        fig.text(left+.048, y-(.033 if details else .017), r"Max $\hat R$ "+f"{diag['max_rhat']:.3f}"
                  +f"      Min ESS   {diag['min_ess_bulk']:.0f} bulk   /   {diag['min_ess_tail']:.0f} tail",
                  size=10, color=MUTED)
     fig.text(left, .767, "Marginal means and standard deviations", weight="bold", size=12.5)
