@@ -32,10 +32,31 @@ The 499 by 224 matrix retains time indices [0,80) and [320,384)
 individually, covering narrow recombination and reionization structure.
 Split [80,320) into seven contiguous panels and [384,499) into three
 using NumPy array_split. Each panel contributes eight orthonormal
-discrete Legendre columns obtained by QR on uniform **index**
-coordinates. Only its own times enter each moment. The rule was
-chosen by inspecting two exploratory rows and frozen for the replay.
-It is independent of sampled parameters and has no fitted weights.
+discrete polynomial columns on uniform **index** coordinates. Only
+its own times enter each moment. The rule was chosen by inspecting
+two exploratory rows and frozen for the replay. It is independent
+of sampled parameters and has no fitted weights.
+
+### Reproducible time basis
+
+The first host replay used reduced QR of Legendre columns. Forcing
+the Haswell and SkylakeX OpenBLAS implementations on the same host
+gave different byte digests for Q. That is a problem for restart
+checks even when two bases span the same space. For a panel of length
+$n$, take $x_i=2i+1-n$ for $i=0,\ldots,n-1$. Evaluate the discrete
+Gram polynomials using integer arithmetic before column normalization.
+
+$$
+G_0=1,\quad G_1=x,\quad
+G_{j+1}=(2j+1)x G_j-j^2(n^2-j^2)G_{j-1}.
+$$
+
+Dividing $G_j$ by $(2j-1)!!$ gives the monic three-term recurrence
+with coefficient $j^2(n^2-j^2)/(4j^2-1)$. Each squared norm is
+accumulated exactly before forming its FP64 square root. The new
+digest was identical with both OpenBLAS implementations. Tests
+compare the projectors, independent of column sign, at lengths
+34, 35, 38 and 39. No basis is learned from sky data.
 
 Temperature uses three projected radial families. For E polarization
 the factor $\chi^{-2}$ must be **inside** the time projection. Cache
@@ -124,3 +145,29 @@ fallback remains active when the absolute distance shift exceeds
 0.06. Keep this opt-in until broader numerical and sampling checks
 are available. No posterior result in the host replay uses this
 approximation.
+
+## Compare execution devices with the same score calculation
+
+Use the same source overlay with the CUDA environment of
+[the physical save comparison](../modax_pe/PHYSICAL-SAVES.md).
+The optional final pass uses two fresh batches of 16 rows, ordered
+exactly as in the CPU capture. It also calculates the moving low waves
+and linear lensing potential on the execution device. The separate
+postprocessor verifies the row identities, grid and hashes. It uses
+one CPU implementation of the angular sum and Planck likelihood to
+isolate differences upstream of that point. The final pass is
+excluded from both sets of stage timings.
+
+~~~bash
+JAX_PLATFORMS=cuda,cpu MODAX_TARGET=cuda python -m modax_pe.source_batch \
+  positions.npz physical-save-t4.json --groups 12 \
+  --time-panels time-panels-t4.json --matched-nodes matched.npz
+JAX_PLATFORMS=cpu MODAX_TARGET=cpu python -m modax_pe.time_matched \
+  capture replay time-panels-t4.json matched.npz "$DATA/baseline" time-matched-t4.json
+~~~
+
+The primary difference within an allocation keeps the ODE output,
+low waves and potential fixed. The cross-execution difference includes
+changes in batch width and arithmetic on both host and device. Results
+contain rows for both optical methods. A different lowE score is
+reported even if the total score difference is small.

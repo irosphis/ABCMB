@@ -87,7 +87,7 @@ def stats(f, inputs):
     )
 
 
-def run(path, out, groups, time_panels=None):
+def run(path, out, groups, time_panels=None, matched_nodes=None):
     rows, _, _, src = read(path, population=True)
     ids = np.r_[0, np.linspace(1, len(rows) - 1, groups, dtype=int)]
     if not 2 <= groups < len(rows) or groups % 2 or not jax.config.x64_enabled:
@@ -178,7 +178,24 @@ def run(path, out, groups, time_panels=None):
         def inputs_for(rows):
             return prepare(jax.device_put(callback(rows), device))
 
-        replay(resident.SS, inputs_for, arms["direct"], selected, ids, src, time_panels)
+        matched = None
+        if matched_nodes is not None:
+            from .time_inputs import selected_groups
+
+            pairs, _, _, original = selected_groups(path, 16)
+            if original != src:
+                raise ValueError("Position stream changed during replay")
+            matched = (pairs.reshape(32, 27), resident.PE.k_axis_perturbations, matched_nodes)
+        replay(
+            resident.SS,
+            inputs_for,
+            arms["direct"],
+            selected,
+            ids,
+            src,
+            time_panels,
+            matched=matched,
+        )
 
 
 if __name__ == "__main__":
@@ -191,7 +208,19 @@ if __name__ == "__main__":
         type=Path,
         help="Write a second, high-wave-only comparison after the source replay",
     )
+    p.add_argument(
+        "--matched-nodes",
+        type=Path,
+        help="Also export complete primary nodes and linear potentials for the 32 held-out inputs",
+    )
     args = p.parse_args()
+    if args.matched_nodes and (
+        not args.time_panels
+        or args.matched_nodes.suffix != ".npz"
+        or args.matched_nodes.resolve()
+        in {x.resolve() for x in (args.inputs, args.out, args.time_panels)}
+    ):
+        p.error("Supply --time-panels and a distinct .npz destination for matched nodes")
     if args.time_panels and args.time_panels.resolve() == args.out.resolve():
         p.error("Use different output files for the two experiments")
-    run(args.inputs, args.out, args.groups, args.time_panels)
+    run(args.inputs, args.out, args.groups, args.time_panels, args.matched_nodes)

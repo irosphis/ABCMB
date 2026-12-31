@@ -25,6 +25,30 @@ class Panels(NamedTuple):
     q: np.ndarray
 
 
+def gram(n):
+    """Eight discrete orthonormal polynomials on n equally spaced samples.
+
+    Integer numerators remove BLAS-dependent last bits in a QR factorization.
+    The norm is formed once per column using exact integer accumulation.
+    """
+    from math import sqrt
+
+    if n < 8:
+        raise ValueError("A time panel must contain at least eight distinct samples")
+    x = [2 * i + 1 - n for i in range(n)]
+    columns = [[1] * n, x]
+    for j in range(1, 7):
+        a, b = 2 * j + 1, j**2 * (n**2 - j**2)
+        columns.append(
+            [a * v * q - b * p for v, q, p in zip(x, columns[-1], columns[-2], strict=True)]
+        )
+    result = np.empty((n, 8), np.float64)
+    for j, col in enumerate(columns):
+        norm = sqrt(sum(k * k for k in col))
+        result[:, j] = [k / norm for k in col]
+    return result
+
+
 def plan():
     """Retain two resolved windows and eight discrete polynomial moments per panel."""
     keep = np.r_[0:80, 320:384]
@@ -33,10 +57,8 @@ def plan():
     ids = np.zeros((len(parts), longest), dtype=np.int32)
     q = np.zeros((*ids.shape, 8), np.float64)
     for i, indices in enumerate(parts):
-        t = np.linspace(-1, 1, len(indices))
         ids[i, : len(indices)] = indices
-        columns = np.polynomial.legendre.legvander(t, 7)
-        q[i, : len(indices)] = np.linalg.qr(columns, mode="reduced")[0]
+        q[i, : len(indices)] = gram(len(indices))
     return Panels(keep.astype(np.int32), ids, q)
 
 

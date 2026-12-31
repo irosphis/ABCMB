@@ -72,3 +72,20 @@ def test_linear_transpose_and_moving_source():
     (back,) = jax.linear_transpose(op, x)(y)
     np.testing.assert_allclose(dot, op(x**2), rtol=0, atol=2e-15)
     np.testing.assert_allclose(value @ y, x @ back, rtol=1e-13, atol=1e-13)
+
+
+def test_integer_basis_matches_discrete_legendre_space():
+    import hashlib
+
+    digest = hashlib.sha256()
+    for item in tp.plan():
+        digest.update(item.tobytes())
+    assert digest.hexdigest() == "c1a03744d64b6883d9e3ba014a4797a9dcae8f500bbcb90c01bfe7406a0aa260"
+    for length in (34, 35, 38, 39):
+        z = np.linspace(-1, 1, length)
+        q = np.linalg.qr(np.polynomial.legendre.legvander(z, 7), mode="reduced")[0]
+        p = tp.gram(length)
+        np.testing.assert_allclose(p.T @ p, np.eye(8), rtol=0, atol=2e-15)
+        np.testing.assert_allclose(p @ p.T, q @ q.T, rtol=0, atol=2e-15)
+    with pytest.raises(ValueError):
+        tp.gram(7)

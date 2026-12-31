@@ -87,7 +87,19 @@ def initialize(grid):
     funcs = [jax.jit(base), jax.jit(compact)]
     tables = [cache, small]
     sizes = [sum(x.nbytes for x in jax.tree.leaves(t.tables)) for t in tables]
-    return funcs, tables, dict(build_s=cold, project_tables_s=cost, table_bytes=sizes)
+    record = time_panels.metadata(blocks)
+    if sizes != [record["master_table_bytes"] // 2, record["table_bytes"]]:
+        raise ValueError("Mismatched radial table layouts")
+    return (
+        funcs,
+        tables,
+        dict(
+            build_s=cold,
+            project_tables_s=cost,
+            table_bytes=sizes,
+            time_projection=record["time_projection"],
+        ),
+    )
 
 
 def report_error(x, y):
@@ -243,8 +255,6 @@ def streamed(folder, out):
 
 
 def score(folder, out, data):
-    from target import build_target
-
     meta, x, grid = read(folder)
     report = stats(meta)
     r = json.loads((out / "radial.json").read_text())
@@ -256,6 +266,14 @@ def score(folder, out, data):
     with np.load(out / "nodes.npz", allow_pickle=False) as f:
         np.testing.assert_array_equal(f["rows"], x["rows"])
         raw = f["raw"]
+    score_pair(report, x, grid, raw, r["nodes_sha256"], data)
+    (out / "scores.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+
+
+def score_pair(report, x, grid, raw, node_hash, data):
+    """Apply one lensing, unit and likelihood convention to two primary skies."""
+    from target import build_target
+
     ss = setup(jnp.asarray(x["rows"][:2, :6])).SS
     np.testing.assert_array_equal(ss.lensing_ells_indices, grid["idx"])
     np.testing.assert_array_equal(ss.lensing_ells, grid["angle"])
@@ -296,7 +314,7 @@ def score(folder, out, data):
     np.testing.assert_array_equal(delta[:, 3], 0)
     report.update(
         geometry_s=setup_s,
-        nodes_sha256=r["nodes_sha256"],
+        nodes_sha256=node_hash,
         order=["TT", "EE", "BB", "TE"],
         lensed_cl=report_error(a, b),
         lensed_D=report_error(a * ell * (ell + 1) / (2 * np.pi), b * ell * (ell + 1) / (2 * np.pi)),
@@ -309,7 +327,6 @@ def score(folder, out, data):
         rms_total=float(np.sqrt(np.mean(delta.sum(1) ** 2))),
         lowe_changed_scores=int(np.count_nonzero(delta[:, 2])),
     )
-    (out / "scores.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     print("Planck", report["max_abs_delta"], report["rms_total"], flush=True)
 
 

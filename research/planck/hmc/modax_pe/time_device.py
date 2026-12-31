@@ -36,7 +36,88 @@ def data_for_projection(ss, chi, measure):
     return prepare
 
 
-def replay(ss, inputs, solve, groups, indices, source, out):
+def complement(ss, modes, chi):
+    """Native low waves and linear lensing. Bound scratch to two skies at a time."""
+    from projection import long_waves
+    from .source_tiles import decoder
+
+    spec = shared_sky.Schedule(bounded=True, reduce_waves=True)
+    aux, low = long_waves.make(ss, chi, spec, width=128, cuda=False)
+    decode = decoder(modes)
+
+    def pair(inputs):
+        raw, t, z, s = inputs
+        pt, _ = decode(raw[None], t[None], z, None)
+        pp = jax.lax.map(lambda a: ss.lensing_Cl(ss.lensing_ells, *a), (pt, *z))
+        weights = wave_sum.weights(ss, s, None, z[1], None, 128, tail=True)
+        native = low(aux, z, None, pt, None)
+        return wave_sum.integrate(native, weights)[0], pp
+
+    @jax.jit
+    def observe(raw, t, z, s):
+        pairs = jax.tree.map(lambda a: a.reshape(-1, 2, *a.shape[1:]), (raw[0], t[0], z, s))
+        return jax.tree.map(lambda a: a.reshape(len(s), *a.shape[2:]), jax.lax.map(pair, pairs))
+
+    return observe
+
+
+def capture(ss, inputs, solve, prepare, chi, funcs, tables, source, width, request):
+    """Export both primary predictions and a fresh potential for the host score audit."""
+    import hashlib
+
+    rows, modes, dest = request
+    if rows.shape != (32, 27) or width != 16 or modes.shape != (200,):
+        raise ValueError("Use the 16 held-out physical pairs on the pinned grid")
+    observe = complement(ss, modes, chi)
+    collected = []
+    for i in (0, 16):
+        state, z = inputs(rows[i : i + width, :6])
+        h, status, _ = jax.block_until_ready(solve(*state, z[0], None))
+        if not bool(jnp.all((status[..., 0] == 0) & (status[..., 3] == h.shape[3]))):
+            raise ArithmeticError("Incomplete matched physical solve")
+        args = jax.block_until_ready(prepare(h, state[-1], z[0]))
+        if not bool(jnp.all(jnp.abs(args[1] - 1) <= 0.06)):
+            raise ArithmeticError("Matched position requires a moving fallback")
+        high = jnp.stack([fn(t, *args)[0] for fn, t in zip(funcs, tables, strict=True)])
+        low, pp = observe(h, state[-1], z[0], args[1])
+        if high.shape != (2, width, 3, 130) or low.shape != (width, 3, 36):
+            raise ValueError("Incorrect high or low wave node layout")
+        both = high.at[..., : low.shape[-1]].add(low[None])
+        collected.append(jax.device_get((both, pp, low, args[1])))
+        print("Matched physical positions", i + width, flush=True)
+    raw, pp, low, scales = (
+        np.concatenate(v, axis=1 if i == 0 else 0)
+        for i, v in enumerate(zip(*collected, strict=True))
+    )
+    if pp.shape != (32, len(ss.lensing_ells)) or not all(
+        np.isfinite(v).all() for v in (raw, pp, low, scales)
+    ):
+        raise ArithmeticError("Invalid matched spectra")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".part")
+    with tmp.open("wb") as f:
+        np.savez(
+            f,
+            raw=raw,
+            rows=rows,
+            pp=pp,
+            low=low,
+            scales=scales,
+            idx=ss.lensing_ells_indices,
+            angle=ss.lensing_ells,
+            out=ss.ells,
+        )
+    tmp.replace(dest)
+    return dict(
+        stream_sha256=source,
+        count=len(rows),
+        width=width,
+        input_sha256=hashlib.sha256(rows.tobytes()).hexdigest(),
+        nodes_sha256=hashlib.sha256(dest.read_bytes()).hexdigest(),
+    )
+
+
+def replay(ss, inputs, solve, groups, indices, source, out, *, matched=None):
     """For each cosmology use the same fields for both arms. Exclude source generation."""
     device = jax.devices()[0]
     ast = time.perf_counter()
@@ -111,3 +192,8 @@ def replay(ss, inputs, solve, groups, indices, source, out):
         faster=int(np.sum(t[:, 0] > t[:, 1])),
     )
     write(out, base)
+    if matched is not None:
+        base["matched"] = capture(
+            ss, inputs, solve, prepare, chi, funcs, tables, source, len(groups[0]), matched
+        )
+        write(out, base)

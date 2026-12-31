@@ -44,3 +44,64 @@ def test_direct_history_projection():
     np.testing.assert_allclose(w, ref, rtol=32 * np.finfo(float).eps, atol=1.0e-30)
     with pytest.raises(ValueError, match="observer"):
         f(jnp.asarray(raw[:, :, :184]), times, inputs)
+
+
+def test_matched_digests_and_contrast(tmp_path):
+    from .time_matched import contrast, verified
+    import hashlib
+
+    path = tmp_path / "nodes.npz"
+    v = np.arange(12)
+    np.savez(path, x=v)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    np.testing.assert_array_equal(verified(path, digest)["x"], v)
+    path.write_bytes(path.read_bytes()[:-1])
+    with pytest.raises(ValueError, match="Mismatch"):
+        verified(path, digest)
+
+    row = np.zeros((32, 4))
+    ref = dict(
+        parts=row,
+        delta=row,
+        methods=["full", "panels"],
+        components=["Plik", "Commander", "SimAll", "prior"],
+        input_sha256="ref",
+        reconstruction=False,
+    )
+    for_ref = row.copy()
+    for_ref[8, 0] = 1.0
+    added = row.copy()
+    added[8, 2] = -2.0
+    b = dict(ref, parts=for_ref, delta=added)
+    q = contrast(ref, b)
+    assert q["lowe_changed_scores"] == [0, 1]
+    assert q["max_abs_total"] == [1.0, 1.0]
+    assert q["max_abs_component"][1] == [1.0, 0.0, 2.0, 0.0]
+    with pytest.raises(ValueError, match="Incompatible"):
+        contrast(ref, dict(b, methods=["panels", "full"]))
+    added[8, 3] = 1e-10
+    with pytest.raises(ArithmeticError, match="prior"):
+        contrast(ref, b)
+
+
+def test_native_complement_and_node_shapes():
+    from .time_matched import validate
+
+    x = np.arange(32 * 27).reshape(32, 27)
+    ref = {"rows": x}
+    grid = dict(idx=np.arange(130), angle=np.arange(3761), out=np.arange(2507))
+    trial = dict(
+        **ref,
+        **grid,
+        raw=np.zeros((2, 32, 3, 130)),
+        low=np.ones((32, 3, 36)),
+        pp=np.zeros((32, 3761)),
+        scales=np.ones(32),
+    )
+    validate(trial, trial, ref, grid)
+    with pytest.raises(AssertionError):
+        validate(dict(trial, rows=x[::-1]), trial, ref, grid)
+    with pytest.raises(ValueError, match="grid"):
+        validate(dict(trial, scales=trial["scales"] * 1.08), trial, ref, grid)
+    with pytest.raises(ValueError, match="Nonfinite"):
+        validate(dict(trial, pp=trial["pp"] * np.nan), trial, ref, grid)
