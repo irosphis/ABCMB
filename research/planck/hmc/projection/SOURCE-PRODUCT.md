@@ -140,3 +140,7 @@ and thermal integration. The default source products remain unchanged.
 [Part 2 of 4](https://drive.google.com/file/d/1_O5-rX1Ns8QWnEsRuN9jNzCxbHyy7uFM/view) ·
 [Part 3 of 4](https://drive.google.com/file/d/1OWfD8T64sZUInZamOBwM9Z2Lr3Xwfek9/view) ·
 [Part 4 of 4](https://drive.google.com/file/d/1jKRa8bloIljNEmHVONhFG_3icxYqnIGX/view)
+
+A separate [time projection](TIME-PANELS.md) changes the order of the
+optical contraction before the four separate FP32 products. It has
+its own error budget and opt-in switch.

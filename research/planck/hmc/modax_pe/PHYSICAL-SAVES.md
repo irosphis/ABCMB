@@ -130,3 +130,8 @@ python -m modax_pe.source_batch positions.npz physical-batch-host.json --groups 
 MODAX_TARGET=cuda python -m modax_pe.source_images source-sm75.json
 JAX_PLATFORMS=cuda,cpu MODAX_TARGET=cuda python -m modax_pe.source_batch positions.npz physical-save-t4.json --groups 12
 ~~~
+
+Pass `--time-panels out/time-panels-t4.json` to the batch replay
+to run a second pass through the same groups and measure the
+[projected optical integral](../projection/TIME-PANELS.md). This
+preserves the separate timing and memory record for physical saves.

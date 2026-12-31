@@ -166,6 +166,7 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
                     ("--thermal-lu",),
                     ("--panel-opacity", "--thermal-lu"),
                     ("--fp32-source-products",),
+                    ("--fp32-source-products", "--time-panels"),
                     ("--panel-opacity", "--thermal-lu", "--fp32-source-products"),
                     (
                         "--panel-opacity",
@@ -182,6 +183,7 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
                         "--thermal-lu",
                         "--thermal-batches",
                         "--fp32-source-products",
+                        "--time-panels",
                     ):
                         assert probe.count(flag) == int(flag in options)
                     del command[-len(options) :]

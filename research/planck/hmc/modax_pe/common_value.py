@@ -31,6 +31,8 @@ def choose(ratio, margin, cached, original):
 def bind_products(raw, info, fp32_source_products):
     """Bind only the measured four-product path. The moving fallback stays independent."""
     if not fp32_source_products:
+        if info.get("time_projection") is not None:
+            raise ValueError("Time panels require FP32 source products")
         return raw
     from functools import partial
     from projection.source_product import PRODUCTS
@@ -45,6 +47,13 @@ def check_products(info):
     product = info.get("source_products")
     if product is not None and (product != "separate32" or info.get("storage") != "float32"):
         raise ValueError("Inconsistent source product precision")
+    if info.get("time_projection") is not None:
+        from projection.time_panels import metadata
+
+        if product != "separate32" or any(
+            info.get(k) != v for k, v in metadata(info.get("tiles", ())).items()
+        ):
+            raise ValueError("Invalid time basis or projected radial layout")
     return product
 
 
@@ -60,6 +69,7 @@ def build(
     *,
     single_tables=False,
     fp32_source_products=False,
+    project_time=False,
 ):
     from projection import common_grid
     from .common_endpoints import FIDUCIAL
@@ -81,6 +91,7 @@ def build(
         radials=3,
         context=arrays[1],
         single_tables=single_tables,
+        project_time=project_time,
     )
     shared = pipeline.projection(decode, bind_products(raw, info, fp32_source_products), rows)
     margin = info["schedule"]["margin"]
@@ -120,8 +131,12 @@ def audit(ratio, info, rounds, chains):
     storage = info["storage"]
     if storage not in ("float32", "float64") or info["schedule"]["radials"] != 3:
         raise ValueError("Expected three radial families with recorded table precision")
-    if storage == "float32" and (
-        not info.get("table_bytes") or 2 * info["table_bytes"] != info.get("master_table_bytes")
+    if (
+        storage == "float32"
+        and info.get("time_projection") is None
+        and (
+            not info.get("table_bytes") or 2 * info["table_bytes"] != info.get("master_table_bytes")
+        )
     ):
         raise ValueError("Missing or inconsistent FP32 radial table size")
     margin = info["schedule"]["margin"]

@@ -19,7 +19,9 @@ from .options import ANGLE_MAPS, BATCHED_ANGLES, COMPACT_ANGLES
 BATCH = {key + "-batch": key for key in BATCHED_ANGLES}
 
 
-def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params, *, product=None):
+def reduce_nodes(
+    ss, cache, blocks, settings, fields, scales, native, params, *, product=None, high_wave=None
+):
     """Accumulate the physical wave integral in two overlapping coordinate systems."""
     if (
         fields.dtype != jnp.float64
@@ -36,14 +38,21 @@ def reduce_nodes(ss, cache, blocks, settings, fields, scales, native, params, *,
         raise ValueError("Require one native pair of T and E per cosmology")
     count = native.shape[-1]
     w = wave_sum.weights(ss, scales, None, params, None, count)
-    high = shared_sky.apply(
-        ss, cache, blocks, settings, fields[None], scales, None, quadrature=w, product=product
-    )
+    if high_wave is None:
+        high = shared_sky.apply(
+            ss, cache, blocks, settings, fields[None], scales, None, quadrature=w, product=product
+        )
+    else:
+        from .source_product import PRODUCTS
+
+        if product is not PRODUCTS["separate32"]:
+            raise ValueError("Time panels require the four FP32 source products")
+        high = high_wave(cache, fields, scales, w)
     low = wave_sum.weights(ss, scales, None, params, None, count, tail=True)
     return wave_sum.add_native(high, native, low)[0]
 
 
-def projector(ss, blocks, settings, low, angular, *, lens_width=2):
+def projector(ss, blocks, settings, low, angular, *, lens_width=2, high_wave=None):
     """Use a single transfer contraction across the batch and an independent angular map."""
 
     def project(cache, z, dz, dp, pt, dpt, context, small, *, product=None):
@@ -57,7 +66,16 @@ def projector(ss, blocks, settings, low, angular, *, lens_width=2):
         fields, scales = jax.vmap(source)(pt, *z)
         native = low(small, z, None, pt, None)
         nodes = reduce_nodes(
-            ss, cache, blocks, settings, fields, scales, native, z[1], product=product
+            ss,
+            cache,
+            blocks,
+            settings,
+            fields,
+            scales,
+            native,
+            z[1],
+            product=product,
+            high_wave=high_wave,
         )
 
         def lens(q):
@@ -105,6 +123,7 @@ def build_many(
     long_count=128,
     context=None,
     single_tables=False,
+    project_time=False,
 ):
     """Bind compatible angular operators to one physical grid and one set of radial tables."""
     methods = tuple(methods)
@@ -117,9 +136,18 @@ def build_many(
     if chi.shape != measure.shape or chi.ndim != 1 or not np.all(np.diff(np.asarray(chi)) < 0):
         raise ValueError("Require decreasing reference distances and their quadrature weights")
     settings = shared_sky.Schedule(radials=radials, bounded=True, reduce_waves=True, order=order)
-    blocks, cache = shared_sky.build(
-        ss, chi, measure, settings, dtype=jnp.float64, store_single=single_tables
-    )
+    high_wave = None
+    if project_time:
+        from . import time_panels
+
+        if not single_tables or order != 6 or radials != 3 or long_count != 128:
+            raise ValueError("Use the pinned three-family FP32 optical grid")
+        blocks, cache, storage, high_wave = time_panels.builder(ss, chi, measure, settings)
+    else:
+        blocks, cache = shared_sky.build(
+            ss, chi, measure, settings, dtype=jnp.float64, store_single=single_tables
+        )
+        storage = storage_info(cache, single_tables)
     auxiliary, low = long_waves.make(ss, cache.chi, settings, width=long_count)
     if context is None:
         context = (geometry, lens_map.build(ss, compact=compact))
@@ -137,6 +165,7 @@ def build_many(
                 sweep_width=lens_width if tag in BATCH else None,
             ),
             lens_width=None if tag in BATCH else lens_width,
+            high_wave=high_wave,
         )
         for tag in methods
     }
@@ -146,7 +175,7 @@ def build_many(
         lens_width=lens_width,
         long_count=long_count,
         tiles=blocks,
-        **storage_info(cache, single_tables),
+        **storage,
         coordinate_system="rescaled and moving",
     )
     return calls, (cache, context, auxiliary), info

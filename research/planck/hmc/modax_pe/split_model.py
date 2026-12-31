@@ -305,6 +305,7 @@ def build(
             shared,
             single_tables=args.single_tables,
             fp32_source_products=getattr(args, "fp32_source_products", False),
+            project_time=getattr(args, "time_panels", False),
         )
         if log.get("endpoint_thermal"):
             log["common_grid"]["endpoint_thermal"] = log["endpoint_thermal"]

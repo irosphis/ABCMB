@@ -472,6 +472,8 @@ def main():
             command.append("--single-tables")
         if args.fp32_source_products:
             command.append("--fp32-source-products")
+        if args.time_panels:
+            command.append("--time-panels")
     if args.phase_precision:
         # A frozen response has no live derivative kernel. Build the nominal
         # value-only source for both precisions, never the force overlay.

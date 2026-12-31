@@ -61,6 +61,11 @@ CAPTION.update({
     for key, title in CAPTION.items() if key.startswith("ABCMB-split-common-grid-table32")
 })
 
+CAPTION.update({
+    key + "-time224": title + ", 224 time columns"
+    for key, title in CAPTION.items() if key.endswith("-source32")
+})
+
 
 def load(prefix):
     record = json.loads(prefix.with_suffix(".json").read_text())

@@ -135,6 +135,11 @@ def sky_source(split, grid, phase=None, spline=None):
 
         check_products(grid)
         source += "-source32"
+    if grid and grid.get("time_projection") is not None:
+        from .common_value import check_products
+
+        check_products(grid)
+        source += "-time224"
     if source not in CAPTION:
         raise ValueError(f"No corner-plot caption for {source}")
     return source
@@ -251,6 +256,7 @@ def analyze(base, out, controls):
         primary_spline=s.get("primary_spline"),
         endpoint_thermal=thermal,
         source_products=(s.get("common_grid") or {}).get("source_products"),
+        time_projection=(s.get("common_grid") or {}).get("time_projection"),
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
         column_pullback=s.get("column_pullback", False),
@@ -328,6 +334,7 @@ def analyze(base, out, controls):
         primary_spline=s.get("primary_spline"),
         endpoint_thermal=thermal,
         source_products=(s.get("common_grid") or {}).get("source_products"),
+        time_projection=(s.get("common_grid") or {}).get("time_projection"),
         radial_coverage=coverage,
         warm_frame=s.get("warm_frame"),
         endpoint_projection=s["projection"],

@@ -87,7 +87,7 @@ def stats(f, inputs):
     )
 
 
-def run(path, out, groups):
+def run(path, out, groups, time_panels=None):
     rows, _, _, src = read(path, population=True)
     ids = np.r_[0, np.linspace(1, len(rows) - 1, groups, dtype=int)]
     if not 2 <= groups < len(rows) or groups % 2 or not jax.config.x64_enabled:
@@ -171,6 +171,14 @@ def run(path, out, groups):
         faster=int(np.sum(times[:, 0] > times[:, 1])),
     )
     write(out, record)
+    # Measure after the main experiment to keep its timers and peak allocations independent.
+    if time_panels is not None:
+        from .time_device import replay
+
+        def inputs_for(rows):
+            return prepare(jax.device_put(callback(rows), device))
+
+        replay(resident.SS, inputs_for, arms["direct"], selected, ids, src, time_panels)
 
 
 if __name__ == "__main__":
@@ -178,5 +186,12 @@ if __name__ == "__main__":
     p.add_argument("inputs", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--groups", type=int, default=12)
+    p.add_argument(
+        "--time-panels",
+        type=Path,
+        help="Write a second, high-wave-only comparison after the source replay",
+    )
     args = p.parse_args()
-    run(args.inputs, args.out, args.groups)
+    if args.time_panels and args.time_panels.resolve() == args.out.resolve():
+        p.error("Use different output files for the two experiments")
+    run(args.inputs, args.out, args.groups, args.time_panels)

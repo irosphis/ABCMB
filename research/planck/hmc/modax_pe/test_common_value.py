@@ -129,3 +129,31 @@ def test_source_products_require_shared_fp32_tables():
             check_spline(parser, args)
     args.common_grid = args.single_tables = True
     check_spline(parser, args)
+
+
+def test_time_basis_identity_and_storage():
+    from projection import time_panels
+    from .stream_analysis import sky_source
+    from .common_value import bind_products
+    from .endpoint_plan import check_spline
+    import argparse
+    from types import SimpleNamespace
+
+    blocks = [(192 * i, 192 * (i + 1), 0 if i < 2 else 122, 184, 130) for i in range(13)]
+    info = dict(time_panels.metadata(blocks), tiles=blocks, schedule=dict(margin=0.06, radials=3))
+    with pytest.raises(ValueError):
+        bind_products(lambda: None, info, False)
+    bind_products(lambda: None, info, True)
+    assert sky_source(True, info, "sss", "quintic").endswith("-source32-time224")
+    assert audit(np.ones((1, 1, 4)), info, 1, 4)["proposals"] == 4
+    for bad in (
+        dict(info, time_projection=None),
+        dict(info, time_projection=dict(info["time_projection"], columns=100)),
+        dict(info, table_bytes=info["table_bytes"] + 4),
+        dict(info, tiles=blocks[1:]),
+        dict(info, source_products=None),
+    ):
+        with pytest.raises(ValueError):
+            audit(np.ones((1, 1, 4)), bad, 1, 4)
+    with pytest.raises(SystemExit):
+        check_spline(argparse.ArgumentParser(), SimpleNamespace(time_panels=True))

@@ -109,7 +109,9 @@ def build_tile(indices, k, chi, *, dtype, chunk=8, radials=3):
     return jax.lax.map(part, k.reshape(-1, chunk)).reshape(len(k), len(indices), radials, len(chi))
 
 
-def build(ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32, store_single=False):
+def build(
+    ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32, store_single=False, transform=None
+):
     """Freeze before the first proposal, from one explicitly recorded reference input."""
     if not ss.use_bessel_tables or ss.ksets is None or not jax.config.x64_enabled:
         raise ValueError("Expected the sparse tabulated ABCMB x64 path")
@@ -141,7 +143,10 @@ def build(ss, chi, measure, settings=Schedule(), *, dtype=jnp.float32, store_sin
             )
         )
         if store_single:
-            return jax.block_until_ready(master.astype(jnp.float32))
+            table = jax.block_until_ready(master.astype(jnp.float32))
+            return table if transform is None else transform(lo, table)
+        if transform is not None:
+            raise ValueError("Tile transformations require post-cast single-precision tables")
         return master
 
     tables = tuple(tile(lo, hi, nl) for lo, hi, _, _, nl in chunks)
