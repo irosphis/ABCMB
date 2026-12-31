@@ -45,8 +45,10 @@ CAPTION.update({
 })
 
 CAPTION.update({
-    key + "-opacity": title + ", opacity cells"
+    key + suffix: title + label
     for key, title in CAPTION.items() if key.startswith("ABCMB-split-common-grid")
+    for suffix, label in (("-opacity", ", opacity cells"), ("-lu", ", local LU"),
+                          ("-opacity-lu", ", opacity cells, local LU"))
 })
 
 

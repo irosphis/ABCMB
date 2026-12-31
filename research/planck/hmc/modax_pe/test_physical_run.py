@@ -161,11 +161,17 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
             assert paired[paired.index("--primary-spline") + 1] == "quintic"
             assert paired[paired.index("--endpoint-sky") + 1] == endpoint
             if endpoint == "ordered-offset-batch":
-                command.append("--panel-opacity")
-                runner.main()
-                probe = json.loads((work / "invocation.json").read_text())["sampler"]
-                assert "--panel-opacity" in probe
-                command.pop()
+                for options in (
+                    ("--panel-opacity",),
+                    ("--thermal-lu",),
+                    ("--panel-opacity", "--thermal-lu"),
+                ):
+                    command.extend(options)
+                    runner.main()
+                    probe = json.loads((work / "invocation.json").read_text())["sampler"]
+                    for flag in ("--panel-opacity", "--thermal-lu"):
+                        assert probe.count(flag) == int(flag in options)
+                    del command[-len(options) :]
             del command[-2:]
         command[command.index("--endpoint-sky") + 1] = "ordered-combined"
         assert not set(("--source-window", "--stage-storage", "--directed")).intersection(recipe)

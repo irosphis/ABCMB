@@ -446,6 +446,8 @@ def main():
         command.append("--common-grid")
         if args.panel_opacity:
             command.append("--panel-opacity")
+        if args.thermal_lu:
+            command.append("--thermal-lu")
         if args.single_tables:
             command.append("--single-tables")
     if args.phase_precision:

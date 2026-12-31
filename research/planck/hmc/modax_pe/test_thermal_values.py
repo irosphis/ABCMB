@@ -92,3 +92,27 @@ def test_opacity_labels_are_validated():
         check_spline(parser, args)
     args.common_grid = True
     check_spline(parser, args)
+
+
+@pytest.mark.parametrize("opacity", [False, True])
+def test_lu_is_separate_from_opacity(opacity):
+    settings = thermal_values.endpoint_settings(opacity=opacity, thermal_lu=True)
+    assert (settings["opacity"] == "gauss") == opacity
+    assert (settings["saha"] == "panels") == opacity
+    grid = dict(storage="float32", endpoint_thermal=settings)
+    report = dict(
+        common_grid=grid, endpoint_thermal=settings, external_ode=True, pilot_bank={"loaded": True}
+    )
+    assert thermal_contract(report) == settings
+    suffix = "-opacity-lu" if opacity else "-lu"
+    assert (
+        sky_source(True, grid, "sss", "quintic")
+        == "ABCMB-split-common-grid-table32-sss-quintic" + suffix
+    )
+    invalid = dict(settings, chord="unpivoted")
+    with pytest.raises(ValueError, match="Unsupported thermal"):
+        thermal_contract(
+            dict(report, common_grid=dict(grid, endpoint_thermal=invalid), endpoint_thermal=invalid)
+        )
+    with pytest.raises(SystemExit):
+        check_spline(argparse.ArgumentParser(), SimpleNamespace(thermal_lu=True, common_grid=False))

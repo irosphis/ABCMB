@@ -80,9 +80,13 @@ def thermal_contract(report):
     if grid.get("endpoint_thermal") != thermal:
         raise ValueError("Conflicting thermal histories for radial grid and physical target")
     if thermal is not None:
-        from .thermal_values import OPACITY
+        from .thermal_values import endpoint_settings
 
-        if thermal != OPACITY or not report.get("external_ode") or not report.get("pilot_bank"):
+        allowed = [
+            endpoint_settings(opacity=p, thermal_lu=u)
+            for p, u in ((True, False), (False, True), (True, True))
+        ]
+        if thermal not in allowed or not report.get("external_ode") or not report.get("pilot_bank"):
             raise ValueError("Unsupported thermal history at the physical endpoint")
     return thermal
 
@@ -105,7 +109,11 @@ def sky_source(split, grid, phase=None, spline=None):
             raise ValueError("Unsupported primary spline target")
         source += "-" + spline
     if grid and grid.get("endpoint_thermal"):
-        source += "-opacity"
+        thermal = grid["endpoint_thermal"]
+        if thermal["opacity"] == "gauss":
+            source += "-opacity"
+        if thermal.get("chord") == "inline-pivoted-lu":
+            source += "-lu"
     if source not in CAPTION:
         raise ValueError(f"No corner-plot caption for {source}")
     return source

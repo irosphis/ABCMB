@@ -12,7 +12,19 @@ from .saha import activate
 OPACITY = dict(expansion="native", saha="panels", opacity="gauss", order=4, rsa="first-hit")
 
 
-def producer(model, name):
+def endpoint_settings(*, opacity, thermal_lu):
+    """Keep physical opacity and local linear algebra as independent choices."""
+    if not thermal_lu:
+        return dict(OPACITY) if opacity else None
+    stages = (
+        OPACITY
+        if opacity
+        else dict(expansion="native", saha="serial", opacity="native", rsa="first-hit")
+    )
+    return dict(stages, chord="inline-pivoted-lu")
+
+
+def producer(model, name, *, thermal_lu=False):
     """Keep the scalar HyRex evolution. Separate the rate, opacity and background changes."""
     if model.PE.jac_structure is not None or model.specs["bbn_type"].lower() != "":
         raise ValueError("Require a fixed-helium external perturbation model")
@@ -20,6 +32,10 @@ def producer(model, name):
         raise ValueError("Unknown thermal method")
     if name != "native":
         model = activate(model)
+    if thermal_lu:
+        from .thermal_lu import inline_lu
+
+        model = inline_lu(model)
     if name in ("native", "panels"):
         return stages(model, map_recombination=True, external_ode=True)[1][0]
 

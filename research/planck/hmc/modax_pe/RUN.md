@@ -215,6 +215,40 @@ for precision in dss sss; do
 done
 ~~~
 
+### Batched quintic projection and the CPU producer
+
+The [batched lensing run](BATCHED-CHAINS.md) used the following options.
+Use the same positions, response bank and digest as above. These runs
+use the affine physical response for proposals. Every endpoint has
+a fresh ABCMB spectrum, the original lowE table and an MH decision.
+
+~~~bash
+batch=(--positions "$POSITIONS" --data "$DATA" --pilot-bank pilot.npz
+       --bank-sha256 "$PIN" --chains 32 --blocks 48 --seed 728391
+       --linear-response --wide-endpoint --pipeline-rounds apply
+       --endpoint-sky ordered-offset-batch --primary-spline quintic
+       --multiple-try --common-grid --single-tables --phase-precision sss)
+
+python -m modax_pe.physical_run response "$WORK/offset" "${batch[@]}" --install
+~~~
+
+For separate CPU experiments use a new work directory for each run.
+
+* `--panel-opacity` selects [Saha panels and opacity cells](THERMAL-VALUES.md)
+  and retains the original expansion clock.
+* `--thermal-lu` selects the [inline FP64 linear solves](THERMAL-LU.md)
+  inside HyRex. It can be used alone or with `--panel-opacity`.
+  These switches require a shared-grid endpoint and a verified bank.
+  Neither flag changes the pilot used by the orbit.
+* `--pipeline-blocks measure` uses the [paired scheduling diagnostic](ROUND-PIPELINE.md).
+  Use `--pipeline-blocks apply` to prefetch across every eligible boundary.
+
+Replace `--install` with `--prepare-only` to inspect the generated
+arguments without launching a GPU run. The timing and precision reports
+apply to their own named configurations only.
+
+### Physical gradients at every drift
+
 For fresh physical spectrum derivatives at **every** drift, run the
 eight-chain control with the [two-sky angular operator](../projection/ANGULAR-BATCH.md).
 

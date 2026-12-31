@@ -137,12 +137,16 @@ def build(
             raise ValueError(
                 "The external reader requires a stored pilot and a compatible modax endpoint"
             )
-        if getattr(args, "panel_opacity", False):
-            from .thermal_values import producer, OPACITY
+        opacity = getattr(args, "panel_opacity", False)
+        thermal_lu = getattr(args, "thermal_lu", False)
+        if opacity or thermal_lu:
+            from .thermal_values import endpoint_settings, producer
 
             with jax.default_device(jax.devices("cpu")[0]):
-                endpoint_background = producer(solver.model, "opacity")
-            log["endpoint_thermal"] = dict(OPACITY)
+                endpoint_background = producer(
+                    solver.model, "opacity" if opacity else "native", thermal_lu=thermal_lu
+                )
+            log["endpoint_thermal"] = endpoint_settings(opacity=opacity, thermal_lu=thermal_lu)
         else:
             endpoint_background = solver.host_values
     else:
