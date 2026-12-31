@@ -139,3 +139,49 @@ def test_residual_changes_keep_balanced_order():
     assert pairs["separate32_over_time224"]["median"] == 4 / 3
     assert pairs["time224_over_residual"]["improved"] == 60
     assert pairs["residual_over_window"]["median"] == 2
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_batch_producer_and_ode_ownership(monkeypatch, tmp_path, wide):
+    """Exercise the replay entry point through the choice of thermal producer."""
+    import endpoint
+    import modax
+    import target
+    import boltzmann
+    from research.planck.hmc.operator.device import stages
+    from . import endpoint_batch as batch, step_limit, thermal_workers
+
+    inputs = np.ones((1, 16, 27))
+    args = SimpleNamespace(out=tmp_path, data=tmp_path, inputs=None)
+    model = SimpleNamespace(PE=SimpleNamespace(k_axis_perturbations=np.arange(200)))
+    monkeypatch.setattr(modax, "set_precision", lambda value: None)
+    monkeypatch.setattr(batch, "begin", lambda *args: {})
+    monkeypatch.setattr(batch, "read", lambda *a, **kw: (inputs, None, np.arange(1), "sample"))
+    monkeypatch.setattr(batch, "snapshot", lambda *args: None)
+    monkeypatch.setattr(target, "build_target", lambda *args: ([], None, None, None, None))
+    monkeypatch.setattr(step_limit, "describe", lambda: dict(max_step=0.03, saves="selection"))
+    monkeypatch.setattr(stages, "interfaces", lambda *a: (None, None))
+    monkeypatch.setattr(batch.pipeline, "prepare_pairs", lambda *a: None)
+    monkeypatch.setattr(boltzmann, "stages", lambda *a, **k: (None, (None, None, None)))
+
+    def construct(rows, *args, **kwargs):
+        assert rows.shape == (2, 6) and kwargs["atomic_rates"]
+        external = kwargs.get("external_ode", False)
+        model.PE.jac_structure = None if external else object()
+        return SimpleNamespace(model=model, external_ode=external)
+
+    def parallel(m, rows):
+        assert m.PE.jac_structure is None
+        assert rows.shape == (16, 6)
+        return ("wide", None), {}
+
+    monkeypatch.setattr(endpoint, "Endpoint", construct)
+    monkeypatch.setattr(thermal_workers, "parallel_background", parallel)
+    monkeypatch.setattr(batch, "paired_background", lambda *a, **k: (("pairs", None), {}))
+    r = batch.prepare_batch(
+        args, refinement=False, phase_comparison=True, population=True, wide_thermal=wide
+    )
+    assert r[0]["external_ode"] == wide
+    assert r[7] == ("wide" if wide else "pairs")
+    if wide:
+        assert r[0]["endpoint_thermal"]["rows_per_worker"] == 8

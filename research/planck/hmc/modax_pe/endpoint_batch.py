@@ -166,9 +166,13 @@ def prepare_batch(
         log["options"]["refined"] = asdict(fine)
     snapshot(args.out, log)
     model = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
+    # The two-worker producer feeds the external modax solver and requires
+    # the same unprobed perturbation model as the split sampler.
     solver, log["model_s"] = measured(
-        lambda y: Endpoint(y, 512, model, atomic_rates=True), jnp.asarray(x[0, :2, :6])
+        lambda y: Endpoint(y, 512, model, atomic_rates=True, external_ode=wide_thermal),
+        jnp.asarray(x[0, :2, :6]),
     )
+    log["external_ode"] = solver.external_ode
     pe = solver.model.PE
     k = np.asarray(pe.k_axis_perturbations)
     log["wave_sha256"] = digest(k)
