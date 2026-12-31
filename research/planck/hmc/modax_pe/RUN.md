@@ -115,6 +115,11 @@ and release pilot and preflight caches before compiling the scan.
 Use an isolated worker because the cache operations are process-wide.
 The direct and response presets have different build schedules.
 
+For a [matched live-gradient run](LIVE-GRADIENTS.md), use the
+`optimized` preset with `--endpoint-sky ordered-combined`,
+`--adaptive-followers --sweep-limber --passive-tau apply --bounded-build`.
+It uses four physical ODE directions at every slow midpoint.
+
 The [nested path](TIMESCALE.md) reuses one spectral Jacobian.
 The optimized, core and response presets use the [three internal integration
 changes](ORDERING.md). The [core orbit](CORE.md) moves nine
