@@ -1,7 +1,10 @@
 # ABCMB and Planck in a compiled Metropolis loop
 
-For the current GPU work, start with the [ABCMB, modax and Enzyme study](hmc/modax_pe/README.md)
-and [comparison to CLASS](hmc/reference/README.md). The five-round Metropolis
+The [32-chain Planck analysis](hmc/modax_pe/PLANCK-CHAINS.md) uses direct
+ABCMB solves, BlackJAX components and a fixed-length split HMC kernel.
+See the [run guide](hmc/modax_pe/RUN.md), [measured scheduling limits](hmc/modax_pe/BOTTLENECKS.md),
+[ABCMB, modax and Enzyme study](hmc/modax_pe/README.md) and
+[comparison to CLASS](hmc/reference/README.md). The five-round Metropolis
 example below is an earlier integration test. The [four-chain CUDA analysis](hmc/reference/MIXED.md)
 uses full Planck 2018 TTTEEE, Commander and SimAll with 27 sampled parameters.
 

@@ -5,6 +5,10 @@
 [Physical replay](PRIMARY-REPLAY.md) · [Moving quintic control](PRIMARY-CHAINS.md) ·
 [Evaluated revision](https://github.com/irosphis/ABCMB/tree/d838bec182ad030abbeb18ebe42e5da0dbbeff2c)
 
+The [follow-up runs](PLANCK-CHAINS.md) reuse this control and include
+the CPU schedule, time projection and a fitted HMC metric. The figures
+below refer to the first batched transform (`offset`).
+
 ## What executes in a round
 
 The Tesla T4 runs 32 independent transitions, each with 27 parameters.

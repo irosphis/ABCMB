@@ -1,0 +1,58 @@
+{
+  "fg_count": {
+    "changed": 445,
+    "round": 1,
+    "chain": 25,
+    "counts": [
+      16,
+      17
+    ],
+    "slots": [
+      235,
+      235
+    ],
+    "max_proposal_change": 0.03621138734634144
+  },
+  "slot": {
+    "changed": 327,
+    "round": 4,
+    "chain": 15,
+    "counts": [
+      21,
+      22
+    ],
+    "slots": [
+      215,
+      222
+    ],
+    "max_proposal_change": 70.5699565974499
+  },
+  "fg_accept": {
+    "changed": 9,
+    "round": 5,
+    "chain": 15,
+    "counts": [
+      24,
+      15
+    ],
+    "slots": [
+      284,
+      291
+    ],
+    "max_proposal_change": 50.346904744895255
+  },
+  "accepted": {
+    "changed": 35,
+    "round": 16,
+    "chain": 9,
+    "counts": [
+      25,
+      22
+    ],
+    "slots": [
+      0,
+      65
+    ],
+    "max_proposal_change": 18.637786261061848
+  }
+}

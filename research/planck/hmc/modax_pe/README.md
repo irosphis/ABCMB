@@ -1,6 +1,12 @@
 # ABCMB perturbations with modax and Enzyme
 
-[Run full Planck HMC](RUN.md) · [Fresh spectral gradients](LIVE-GRADIENTS.md) ·
+[Run full Planck HMC](RUN.md) · [CPU–GPU scheduling limits](BOTTLENECKS.md) ·
+[32-chain T4 results](PLANCK-CHAINS.md) · [Foreground mean estimators](FOREGROUND-MEANS.md) · [Frozen HMC coordinates](ACTIVE-FRAME.md) ·
+[Live gradients and foreground updates](MULTIPLE-TRY.md#live-four-direction-force-16-chains) ·
+[CPU and device thermal histories](THERMAL-DEVICE.md) ·
+[Direct optical and matter saves](PHYSICAL-SAVES.md) ·
+[Time projection before wave expansion](../projection/TIME-PANELS.md) ·
+[Fresh spectral gradients](LIVE-GRADIENTS.md) ·
 [Inline thermal solves](THERMAL-LU.md) · [One warp per mode](WARP.md) · [32-chain moving run](ROUND-PIPELINE.md) ·
 [Thermal scheduling at acceptance](THERMAL-VALUES.md) ·
 [32-chain quintic vs cubic](PRIMARY-CHAINS.md) · [Batch angular transforms](PRIMARY-REPLAY.md) ·
@@ -19,10 +25,15 @@ same two Planck input rows, the same 200 physical wavenumbers, 103 evolved
 components, 500 moving save times, 25 retained fields and a common double
 precision projector. There is no surrogate for a theory evaluation.
 
-[Batched lensing with 32 chains](BATCHED-CHAINS.md) reached 16.43 physical
-proposals per second after warmup on a T4. This uses an affine guide,
-single-precision ODE kernels and the quintic primary projection.
+The [fitted 32-chain sampler](PLANCK-CHAINS.md) reached 20.02 physical
+proposals per second after warmup on a T4, up from 16.43 for the
+[batched angular transform](BATCHED-CHAINS.md). It uses a fixed affine
+force, a direct mixed-precision endpoint, two thermal workers and a
+projected time integral. With first-use costs the minimum bulk and
+tail ESS rates across 27 parameters were 3.45 and 2.71 per second.
 [Moving-grid quintic chains](PRIMARY-CHAINS.md) give the FP64 control.
+The [four-way angular replay](../projection/ANGULAR-RESIDUAL.md) tests
+an additional optical approximation outside the sampling run.
 
 [Run the physical HMC schedules](RUN.md) with an isolated environment,
 verified ESA data and CPU analysis.

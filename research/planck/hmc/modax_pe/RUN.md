@@ -235,9 +235,22 @@ batch=(--positions "$POSITIONS" --data "$DATA" --pilot-bank pilot.npz
        --multiple-try --common-grid --single-tables --phase-precision sss)
 
 python -m modax_pe.physical_run response "$WORK/offset" "${batch[@]}" --install
+python -m modax_pe.physical_run response "$WORK/opacity" "${batch[@]}" --panel-opacity --install
+
+joint=(--panel-opacity --thermal-lu --thermal-batches --fp32-source-products --time-panels)
+python -m modax_pe.physical_run response "$WORK/combined" "${batch[@]}" "${joint[@]}" --install
+python -m modax_pe.physical_run response "$WORK/frame" "${batch[@]}" "${joint[@]}" --warm-frame 64 --install
 ~~~
 
-For separate CPU experiments use a new work directory for each run.
+Run only the desired command after defining the input arrays. The
+last two recorded runs used [three privately prebuilt kernels](PREBUILD.md)
+with a separate offline build charge. A fresh run can also compile
+them in the job. Keep the CUDA target, solver revision and precision
+matched if reusing a cache. Each chain still receives one physical
+solve per round.
+
+These options separate the calculation of the background, the optical
+integral and the HMC proposal. Keep a new work directory per experiment.
 
 * `--panel-opacity` selects [Saha panels and opacity cells](THERMAL-VALUES.md)
   and retains the original expansion clock.
@@ -245,10 +258,26 @@ For separate CPU experiments use a new work directory for each run.
   inside HyRex. It can be used alone or with `--panel-opacity`.
   These switches require a shared-grid endpoint and a verified bank.
   Neither flag changes the pilot used by the orbit.
+* `--thermal-batches` lets two CPU threads prepare eight histories
+  apiece in each group of sixteen. It uses [parallel Hermite output](THERMAL-SAVES.md)
+  with `--panel-opacity --thermal-lu`. The 32 positions still have
+  independent backgrounds and the same two-buffer interface.
 * `--fp32-source-products` activates [four separate high-wave FP32
   products](../projection/SOURCE-PRODUCT.md). Use it with
   `--common-grid --single-tables`. ODE arithmetic and the fallback
   projection retain their original settings.
+* `--time-panels` applies the [224-column time projection](../projection/TIME-PANELS.md)
+  before the high-wave products. This extra approximation requires
+  `--fp32-source-products`. It has its own restart signature and can
+  be tested separately from a change in sampler.
+* `--lens-residual 1.0` or `--lens-residual 0.125` uses the
+  [batched lensing change](../projection/ANGULAR-RESIDUAL.md) with
+  complete or tapered angular support. None of the four sampler
+  commands above enables this option.
+* `--foreground-means` with `--multiple-try` saves the [weighted
+  foreground means](FOREGROUND-MEANS.md) as `fg_mean` alongside
+  every forward transition. It leaves the acceptance formula intact.
+  The 32-chain timing runs predate this logging option.
 * `--warm-frame 64` fits a [fixed active HMC frame](ACTIVE-FRAME.md)
   from the first 64 discarded rounds in this 384-round example.
   It requires rolling groups without cross-block previews.

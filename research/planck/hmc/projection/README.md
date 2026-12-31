@@ -1,6 +1,7 @@
 # Reusing ABCMB line-of-sight radial functions
 
-[GPU results](measurements.json) · [CPU checks](cpu.json) · [Native HMC endpoints](INTERIOR.md)
+[32-chain Planck analysis](../modax_pe/PLANCK-CHAINS.md) · [Time projection](TIME-PANELS.md) ·
+[Four-way T4 replay](ANGULAR-RESIDUAL.md) · [GPU results](measurements.json) · [CPU checks](cpu.json) · [Native HMC endpoints](INTERIOR.md)
 
 For two cosmologies on one Tesla T4, a cached radial table reduced the
 time for ABCMB projection and lensing from **3.042 to 0.380 s** for a

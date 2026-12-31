@@ -62,8 +62,10 @@ same chain and round keys as the original implementation. Selection
 uses a separate fold-in domain.
 
 Only the competing mass and the mass below the selected slot are added
-to the per-chain trace. The saved trace alone cannot reconstruct every
-discarded Gaussian vector. The raw proposal count, all Metropolis
+to the per-chain trace. With the original simulation seeds and pinned Plik design the
+[foreground replay](FOREGROUND-MEANS.md) recovers every nonempty
+pool and compares its supported slots. Empty pools retain the original
+state in both mean estimators. The raw proposal count, all Metropolis
 scores, coordinate transforms and subsequent retained states remain
 auditable. Candidate generation never reads other chains. The initial
 pilot, HMC motion, lensing algorithm, true lowE table and number of
