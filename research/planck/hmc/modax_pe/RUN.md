@@ -25,9 +25,13 @@ The profile, checkout, likelihood data and physical kernel remain fixed.
 If the original run has already finished, keep its draws as one run.
 A restored chain shares its prefix with the interrupted session.
 
-The notebook code includes a small local failure test. A full Drive recovery
-test on Colab is pending. Notebook file transfers can overlap sampling and
-affect wall time. The timing tables in this repository predate the notebook.
+The notebook includes a local transfer failure test. The Review cells,
+all eight sampling commands with `--prepare-only`, and a local mirror of
+the 48 [direct164 blocks](OBSERVER.md) passed with the pinned checkout.
+The local mirror copied all three members of each block and rebuilt the
+completion record. A Drive remount and resume on Colab remains untested.
+The measured runs used the CLI. Notebook transfers can overlap sampling
+and affect wall time.
 
 ## Inputs
 
