@@ -1,5 +1,6 @@
 # ABCMB perturbations with modax and Enzyme
 
+[Observer-only Planck run](OBSERVER.md) · [Matched DISCO comparison](SHARED-STEPS.md) ·
 [Five-field Planck inference](INFERENCE.md) · [Eight-chain live gradients](BAND-HMC.md) · [Banded 164-mode Planck chains](BANDED-CHAINS.md) · [Compact optical profiles](../projection/COMPACT.md) · [Run full Planck HMC](RUN.md) · [CPU–GPU scheduling limits](BOTTLENECKS.md) ·
 [32-chain T4 results](PLANCK-CHAINS.md) · [Foreground mean estimators](FOREGROUND-MEANS.md) · [Frozen HMC coordinates](ACTIVE-FRAME.md) ·
 [Live gradients and foreground updates](MULTIPLE-TRY.md#live-four-direction-force-16-chains) ·

@@ -94,15 +94,17 @@ CAPTION.update({
 
 
 CAPTION.update({
-    key + "-combined164": title.split(", ")[0] + ", 164 modes, growth cap, five fields"
+    key + "-" + profile: title.split(", ")[0] + f", 164 modes, {cap}, five fields"
     for key, title in CAPTION.items() if key.endswith("-disco")
+    for profile, cap in (("combined164", "growth cap"), ("direct164", "standard cap"))
 })
 
 
 CAPTION.update({
-    key + suffix: title.split(", ")[0] + ", 164 modes, five fields, " + method
+    key + suffix: title + ", " + method
     for key, title in CAPTION.items()
-    if key.endswith("-opacity-lu-batched-source32-disco-combined164")
+    if key.endswith(("-opacity-lu-batched-source32-disco-combined164",
+                     "-opacity-lu-batched-source32-disco-direct164"))
     for suffix, method in (
         ("-rodas", "Rodas5P chemistry"),
         ("-hydrogen", "Rodas5P hydrogen"),
@@ -114,7 +116,9 @@ CAPTION.update({
 def legend(run):
     """Keep the algorithm, numerical options and sample counts on distinct lines."""
     method, _, details = CAPTION[run["source"]].partition(", ")
-    if run.get("warm_frame"):
+    if run["source"].startswith("ABCMB-split-") and "-disco-" in run["source"]:
+        method = "ABCMB   /   split HMC"
+    elif run.get("warm_frame"):
         method = method.replace("HMC   /   ", "HMC   /   fitted metric, ")
     options = (details.replace("opacity cells", "opacity").replace("local LU", "LU")
                .replace("batched CPU saves", "CPU batches").replace("224 time columns", "224 times"))

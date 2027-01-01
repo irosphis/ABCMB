@@ -7,8 +7,8 @@
 Use `combined164` with Kvaerno3 to reproduce the measured split sampler.
 It gives 35.05 warm proposals per second on a T4. Use `direct164` to
 isolate the storage saving while keeping the more restrictive time-step
-rule. It has a measured value replay and a new sampling entry point.
-Its end-to-end sampling cost is still unknown. The [live-gradient run](BAND-HMC.md)
+rule. Its [32-chain test](OBSERVER.md) gave 31.90 warm proposals per
+second, up from 30.17 with 25 fields. The [live-gradient run](BAND-HMC.md)
 uses three physical force evaluations and a different transition.
 
 ## Where the remaining cost lies

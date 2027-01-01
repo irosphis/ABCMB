@@ -1,6 +1,6 @@
 # Split-HMC inference with the five-field observer
 
-[Five matched sessions](combined-chains.json) · [Sampler](SPLIT.md) · [Full live gradients](BAND-HMC.md) · [Run instructions](RUN.md)
+[Observer-only comparison](OBSERVER.md) · [Five matched sessions](combined-chains.json) · [Sampler](SPLIT.md) · [Full live gradients](BAND-HMC.md) · [Run instructions](RUN.md)
 
 | Host chemistry | Posterior | CLASS overlay | All retained draws |
 |---|---|---|---|
