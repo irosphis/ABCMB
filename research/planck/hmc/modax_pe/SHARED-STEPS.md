@@ -87,3 +87,41 @@ every returned history bit on the device, including signed zero, along
 with status words and counters. Changed work or a changed bit disqualifies
 the layout from selection as an equivalent optimization. A shorter
 write span alone is insufficient to justify using this option.
+
+
+## Consecutive programs on a single T4
+
+The comparison scripts use the [DISCO lock and grid](DISCO.md).
+Prepare the matched six groups of eight rows using the original FP64
+inputs. Keep `out/gpu_samples.csv` running across both programs and
+use a single work directory. The isolated ABCMB overlays and private
+compiler cache must not propagate into the DISCO process.
+
+~~~bash
+JAX_PLATFORMS=cpu JAX_ENABLE_X64=true python -m modax_pe.disco_inputs \
+  "$BASE/out/forcesdouble" paired
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" lane-force "$POSITIONS"
+unset ABCMB_KERNEL_CACHE_DIR
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" disco-dual paired
+~~~
+
+The second command line for the GPU runs only the native DISCO
+gradient measurement. This saves rebuilding a value-only specialization
+and repeating the unused 200-mode probe. The measured call still includes
+the DISCO background and perturbation computation, CMB projection and
+Planck evaluation. The physical input uses a supplied reionization
+midpoint and its four derivatives. The interval clocks start with
+already prepared device arrays. Report the ABCMB CPU and transfer times
+separately. Record the cold call. Exclude the first two calls from
+each warm stage summary. The two programs execute consecutively and
+can see different device clocks.
+
+After [rescoring the saved spectra](BAND-FORCE.md), run
+`python -m modax_pe.band_force_report out "$OLD/out" "$BASE/out/forcesdouble" report.json`.
+The separate `same_board` section in the [report](same_board.py) requires
+a continuous hardware trace, identical parameter rows, matching
+likelihood and prior metadata and DISCO-CMB 1.1.0. It includes the
+clock distribution of the timed sections and rejects a gap over
+30 seconds. Paired ratios use matched cosmologies. The ABCMB
+projection is reused between methods only if the corresponding
+history checks pass. Hardware memory samples may miss short peaks.

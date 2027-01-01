@@ -192,6 +192,10 @@ def report(root, old, reference):
         extra["paired_response"] = check(
             root, log, inputs(folder, "original"), columns, fp64, scales
         )
+        if (root / "disco/summary.json").is_file():
+            from . import same_board
+
+            extra["same_board"] = same_board.check(root, log, extra["paired_response"])
     return dict(
         **extra,
         positions=N * SIZE,

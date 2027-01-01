@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from itertools import permutations
+import time
 
 import jax
 import numpy as np
@@ -79,9 +80,11 @@ def work_sums(work):
 def evaluate(methods, physical, index):
     """Measure only synchronized device evolution and keep both numerical targets."""
     order = schedule(index, "lanes" in methods)
-    result, elapsed = {}, {}
+    result, elapsed, windows = {}, {}, {}
     for name in order:
+        start = time.time()
         result[name], elapsed[name] = measured(methods[name], *physical)
+        windows[name] = (start, time.time())
     original, reduced, shared = (result[k] for k in ("all", "passive", "shared"))
     work = {k: np.asarray(v[2]) for k, v in result.items()}
     counts = passive_work(work["all"], work["passive"])
@@ -93,6 +96,7 @@ def evaluate(methods, physical, index):
     report = dict(
         order=order,
         seconds=elapsed,
+        windows=windows,
         bitwise_changes_by_column=bits.tolist(),
         counters={k: work_sums(w) for k, w in work.items()},
         **counts,
@@ -106,7 +110,9 @@ def write_control(root, index, columns, rows, state, clock, bg, geometry, record
     from .band_force import validate
 
     history, status, work = state
+    start = time.time()
     (c, parts, grad, jac), dt = measured(columns, rows, history, clock, bg, geometry)
+    end = time.time()
     validate(*jax.device_get((c, parts, grad, status)))
     save(
         root,
@@ -121,4 +127,4 @@ def write_control(root, index, columns, rows, state, clock, bg, geometry, record
     )
     if not index:
         save(root, "original_columns", jac=jac)
-    return dt
+    return dt, (start, end)

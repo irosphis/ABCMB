@@ -226,7 +226,10 @@ def run(args):
         return pullback(*guide.kick(x, c), jac)
 
     log["projection_batch"] = {"value": 8, "dual": 8 if args.wide_projection else 2}
-    for dual in (False, True):
+    dual_only = getattr(args, "dual_only", False)
+    if dual_only:
+        log["scope"] = "native response only"
+    for dual in (True,) if dual_only else (False, True):
         label = "dual" if dual else "value"
         length = n if dual else len(abc["forwards"]) // 2
         stage = log["calls"][label] = []
@@ -288,6 +291,9 @@ def run(args):
     log["end"] = time.time()
     snapshot(args.out, log)
 
+    if dual_only:
+        return
+
     # Same wave inputs as ABCMB. These extra source arrays do not feed the native projector.
     @jax.jit
     def matched(point, dirs):
@@ -321,5 +327,10 @@ if __name__ == "__main__":
     p.add_argument("data", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--wide-projection", action="store_true")
+    p.add_argument(
+        "--dual-only",
+        action="store_true",
+        help="Skip value-only calls and the unused 200-wave control for a same-device gradient comparison",
+    )
     p.add_argument("--split", action="store_true")
     run(p.parse_args())

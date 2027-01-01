@@ -146,14 +146,16 @@ case "${3:-full}" in
         run disco 3000 python -m modax_pe.disco_values "$payload" "$PLANCK_DATA" out/disco
         exit "$(cat disco.exit)"
         ;;
-    disco)
+    disco|disco-dual)
         # Run in a separate process with the unmodified installed library.
         payload=$(realpath "${4:?Supply a matched DISCO input record}")
         export PYTHONPATH="$hmc/forward:$PYTHONPATH"
         export JAX_COMPILATION_CACHE_DIR="$root/jit-disco"
         export NUMBA_CACHE_DIR="$root/cache-disco"
         export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
-        run disco 3000 python -m modax_pe.disco_planck "$payload" "$PLANCK_DATA" out/disco
+        mode=()
+        if [[ $3 == disco-dual ]]; then mode=(--dual-only); fi
+        run disco 3000 python -m modax_pe.disco_planck "$payload" "$PLANCK_DATA" out/disco "${mode[@]}"
         exit "$(cat disco.exit)"
         ;;
     stream) source "$here/stream.sh"; exit $? ;;
@@ -165,7 +167,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, band-hmc, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, shared-force, lane-force, band-hmc, disco-dual, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2

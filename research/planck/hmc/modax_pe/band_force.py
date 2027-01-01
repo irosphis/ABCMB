@@ -231,7 +231,9 @@ def run(args):
                 )
 
             if index % 2:
-                response_cost["original_columns_s"] = control_columns()
+                response_cost["original_columns_s"], response_cost["original_window"] = (
+                    control_columns()
+                )
         else:
             state, flags, work, ode_s = evolution(host)
             prep_s = time.perf_counter() - before - ode_s
@@ -250,7 +252,10 @@ def run(args):
                 if key == "columns"
                 else (transpose, (*state, geometry, y))
             )
+            start = time.time()
             result[key], cost[key + "_s"] = measured(f, *arguments)
+            if compare_steps and key == "columns":
+                response_cost["shared_window"] = (start, time.time())
             if index == 0:
                 memory = f.lower(*arguments).compile().memory_analysis()
                 log.setdefault("optical_bytes", {})[key] = {
@@ -260,7 +265,9 @@ def run(args):
                 print("First optical call", key, cost[key + "_s"], flush=True)
         if compare_steps:
             if index % 2 == 0:
-                response_cost["original_columns_s"] = control_columns()
+                response_cost["original_columns_s"], response_cost["original_window"] = (
+                    control_columns()
+                )
             cost["response_comparison"] = response_cost
         c, parts, grad, jac = result["columns"]
         ct, pt, gt = result["transpose"]
