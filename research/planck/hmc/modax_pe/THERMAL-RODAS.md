@@ -163,3 +163,63 @@ new work directory and the two [verified inputs](RUN.md#selectable-32-chain-sett
 bash research/planck/hmc/modax_pe/planck2018.sh combined164 "$INPUTS" "$WORK" \
   --thermal-rodas hydrogen --install
 ~~~
+
+
+
+## Planck replay on the Colab CPU and one Tesla T4
+
+The [replay revision](https://github.com/irosphis/ABCMB/commit/208527b8b86adc91a18c57fcbdae903744cfcd4a)
+ran all three variants on the same 1,152 post-foreground inputs with
+the same 164-mode, five-field observer. The first 12 of 72 groups
+are excluded from timing. Each host time averages the two mirrored
+orders. Projection includes the score, with the original SimAll lookup.
+The full replay took 481.73 s. Sampled peak memory was 4,845 MiB.
+[Recorded results](thermal-sky-t4.json) include all timings, parameter
+shifts, spectral diagnostics and comparisons to the tight CLASS run.
+
+| Chemistry | Host ms | Transfer and preparation ms | Perturbations ms | Projection ms | Serial sum ms |
+|---|---:|---:|---:|---:|---:|
+| Original Kvaerno3 | 301.7 | 25.5 | 164.0 | 68.2 | 559.4 |
+| Rodas5P throughout | 228.0 | 29.7 | 175.5 | 69.2 | 502.3 |
+| Rodas5P for hydrogen | 231.2 | 26.3 | 165.5 | 68.4 | 491.4 |
+
+Hydrogen-only Rodas5P was faster than Kvaerno3 for every timed group
+on the host and for the serial sum. The median paired ratios were 1.299
+and 1.131. Sorting the paired ratios puts the 10th and 90th percentiles
+at 1.177 and 1.460 for the host, 1.073 and 1.223 for the sum. The
+few milliseconds gained on the host by switching helium are small next
+to the derivative discrepancies above. The hydrogen-only variant
+preserves the helium solver. A queued sampler overlaps these stages,
+so the change in throughput must be measured separately.
+
+| Difference relative to Kvaerno3 | Centered RMS of total log likelihood | Maximum absolute difference | Changed SimAll scores |
+|---|---:|---:|---:|
+| Rodas5P throughout | 0.002685 | 0.009656 | 3 / 1,152 |
+| Rodas5P for hydrogen | 0.002389 | 0.012114 | 4 / 1,152 |
+
+The maximum absolute changes in TT, TE and EE bandpower from switching
+hydrogen alone were 0.05622, 0.001764 and 0.000450 square microkelvin.
+The largest paired importance estimate of a mean shift over all 27
+parameters was 0.000173 posterior standard deviations or less. For
+$n_s$ the shift was $-0.000070$ with estimated error $0.000077$ in these
+units. The centered log likelihood RMS relative to the tight CLASS
+run changed from 0.07136 to 0.07149. This indicates that changing the
+hydrogen integrator has a small effect compared with the remaining
+difference between the two theory pipelines. These paired estimates
+use a single bank of draws and cannot establish convergence of a new
+Markov chain.
+
+
+
+An independent Cobaya process with the same clipy implementation
+rescored all 3,456 spectra. The maximum absolute component difference
+was $5.69\times 10^{-12}$ or less. The private archive includes
+the input bank, three independent reference geometries and the
+reproduction command. Re-extracting all three parts verified 234
+manifest entries and reproduced the comparison JSON byte for byte.
+
+| Archive | MB | SHA-256 |
+|---|---:|---|
+| [Part 1](https://drive.google.com/file/d/1wsoO6xPAH05q3dt1gfpkaHy79Nj1SKws/view) | 89.29 | `5ef0f42173e3dc2a2e157a40dcf9f7d298ea401aa8444113520d38599d56a0d6` |
+| [Part 2](https://drive.google.com/file/d/1zo-dFhP6n0Mn4SkeP_xP6KiiYtFYm4qv/view) | 89.00 | `33bc93287243b278fa0c42b996e6d53eb5539de176c2d1370e9f1ec6cd691ebe` |
+| [Part 3](https://drive.google.com/file/d/1uHvIhuiyKpGVKaQHrHDPWOPn8odnUssR/view) | 89.04 | `9f52248712d6c83820aa57fbc8db755a5b1080306f4692e96f275e066f4fcfc0` |
