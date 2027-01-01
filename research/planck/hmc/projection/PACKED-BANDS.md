@@ -143,3 +143,27 @@ three physical finite-difference radii, absolute TE errors, table-bin
 changes and gradient discrepancies. Repeated calls must agree within
 each method. Keep the original operator until measured costs and these
 checks support switching.
+
+## Recompute the paired comparison
+
+Use both GPU outputs from one session. For the five-field trial replace
+`standard packed` with `packed sources`. The unmodified lowE table enters
+the three saved likelihood components. The independent CPU process
+also checks that the joint prior was counted once.
+
+~~~bash
+for arm in standard packed; do
+    CLIPY_NOJAX=1 "$CPU_PYTHON" -m reference.verify_saved "$DATA" \
+      "$arm-cobaya.json" out/packed/"$arm"_*.npz
+done
+JAX_ENABLE_X64=true JAX_PLATFORMS=cpu MODAX_TARGET=cpu \
+  python -m modax_pe.packed_results out . optical.json
+~~~
+
+The [reader](../modax_pe/packed_results.py) recomputes differences from
+the complete physical arrays, compares work counters, checks observation
+and parameter order, reconstructs the warm paired timings, and records
+sampled device peaks separately from JAX temporary allocations. It
+checks the analytic gradient of the first row against the recorded
+finite-difference summary. Repeating the perturbed solves requires
+rerunning the GPU trial. No gradient of the SimAll lookup is used.
