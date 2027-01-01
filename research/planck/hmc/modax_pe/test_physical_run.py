@@ -95,15 +95,16 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     runner.main()
     live = json.loads((work / "invocation.json").read_text())
     assert live["sampler"][-2:] == ["--passive-tau", "measure"]
-    sys.argv.extend(["--shared-steps", "--thermal-rodas", "hydrogen"])
+    sys.argv.extend(["--drift-queue", "measure", "--shared-steps", "--thermal-rodas", "hydrogen"])
     runner.main()
     hybrid = json.loads((work / "invocation.json").read_text())["sampler"]
-    assert hybrid.count("--shared-steps") == 1
+    assert hybrid.count("--shared-steps") == hybrid.count("--drift-queue") == 1
     assert hybrid[hybrid.index("--thermal-rodas") + 1] == "hydrogen"
     sys.argv[-1] = "all"
     with pytest.raises(SystemExit):
         runner.main()
-    del sys.argv[-3:]
+    assert hybrid[hybrid.index("--drift-queue") + 1] == "measure"
+    del sys.argv[-5:]
     sys.argv[-3] = "8"
     with pytest.raises(SystemExit):
         runner.main()

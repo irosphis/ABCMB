@@ -145,14 +145,16 @@ def build(
         live_band=signature,
     )
 
+    def device(buffers, data):
+        physical, bg = prep(buffers)
+        history, status, _ = evolve(*physical)
+        c, jac = jacobian(history, physical[-1], bg, data)
+        distance, _ = pipeline.geometry(solver.model.SS, bg[0], physical[-1])
+        return checked(c, jac, status, distance[:, 0] / data[0].chi[0], margin)
+
     def joint(y, data):
-        def device(_, buffers):
-            physical, bg = prep(buffers)
-            history, status, _ = evolve(*physical)
-            c, jac = jacobian(history, physical[-1], bg, data)
-            distance, _ = pipeline.geometry(solver.model.SS, bg[0], physical[-1])
-            return checked(c, jac, status, distance[:, 0] / data[0].chi[0], margin)
+        return grouped(
+            y, host, lambda _, buffers: device(buffers, data), width, prefetch=ahead is not None
+        )
 
-        return grouped(y, host, device, width, prefetch=ahead is not None)
-
-    return solver, joint, (geometry,)
+    return solver, joint, (geometry,), (host, device)

@@ -448,6 +448,19 @@ def analyze(base, out, controls):
     if s.get("live_band") and s["chains"] > 8:
         from .chain_groups import live_work
 
+        if s.get("drift_queue"):
+            perf["drift_queue"] = True
+            if "drift_comparison" in s:
+                diagnostic = s["drift_comparison"]
+                if len(diagnostic["pairs"]) != 2 or any(
+                    p["differences"]["decisions"] != s["chains"] * s["block"]
+                    for p in diagnostic["pairs"]
+                ):
+                    raise ValueError("Incomplete paired drift audit")
+                perf.update(
+                    drift_comparison=diagnostic,
+                    session_with_controls_s=diagnostic["end"] - first_start,
+                )
         perf.update(
             chain_groups=s["chain_groups"],
             group_size=s["group_size"],

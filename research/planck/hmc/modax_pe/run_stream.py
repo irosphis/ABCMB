@@ -81,6 +81,7 @@ def sample(
     after=None,
     ahead=None,
     pilot_rows=None,
+    drift_services=None,
 ):
     """Include all spectra in the compiled computation. Copy selected skies to disk."""
     out = args.out
@@ -137,8 +138,24 @@ def sample(
         if len(columns) != 1:
             raise ValueError("Need the six current columns before conditional updates")
         state = (*state, c, jnp.asarray(0, jnp.int32), columns[0])
-    kernel = block(fn, steps=args.steps, count=args.block, after=after)
-    advance(args, report, state, context, kernel, device, physical, compile_call)
+    control = None
+    if getattr(args, "drift_queue", False):
+        from .drift_queue import trajectory
+
+        if ahead is None or drift_services is None or after is None:
+            raise ValueError("Cross-drift overlap requires grouped direct derivatives")
+        travel = trajectory(
+            *drift_services, decode, shift, score, lowe=lowe, width=report["group_size"]
+        )
+        kernel = block(None, steps=args.steps, count=args.block, after=after, drift_queue=travel)
+        report["drift_queue"] = True
+        if args.drift_queue == "measure":
+            control = block(fn, steps=args.steps, count=args.block, after=after)
+    else:
+        kernel = block(fn, steps=args.steps, count=args.block, after=after)
+    advance(
+        args, report, state, context, kernel, device, physical, compile_call, round_control=control
+    )
 
 
 def advance(
@@ -254,7 +271,10 @@ def advance(
     if round_control is not None:
         from .round_pipeline import compare
 
-        report["round_comparison"] = compare(
+        schedule = None
+        if report.get("drift_queue"):
+            schedule = (report["chain_groups"], args.steps, report["prefetch"])
+        report["drift_comparison" if schedule else "round_comparison"] = compare(
             runner,
             round_control,
             args.block,
@@ -264,6 +284,7 @@ def advance(
             context,
             compile_call,
             report["host_counters"],
+            drift=schedule,
         )
         snapshot(out, report)
 
@@ -369,9 +390,10 @@ def _run(args, ahead=None):
     if r["kernel"]["max_step"] != 0.03:
         raise ValueError("Expected the isolated 0.03 ceiling")
     snapshot(out, r)
+    drift_services = None
     if getattr(args, "live_band", False):
         begin_host = time.perf_counter()
-        solver, joint, context = live_band.build(
+        solver, joint, context, drift_services = live_band.build(
             rows[:, :6],
             opts,
             out,
@@ -460,6 +482,7 @@ def _run(args, ahead=None):
         after=after,
         ahead=ahead,
         pilot_rows=pilot_rows,
+        drift_services=drift_services,
     )
 
 
@@ -480,6 +503,11 @@ if __name__ == "__main__":
         action="store_true",
         default=argparse.SUPPRESS,
         help="Solve the 164-mode mixed-precision equations and six columns at every drift",
+    )
+    p.add_argument(
+        "--drift-queue",
+        choices=("apply", "measure"),
+        help="Overlap a grouped live background across consecutive Verlet drifts",
     )
     p.add_argument(
         "--shared-steps",
@@ -552,6 +580,12 @@ if __name__ == "__main__":
     banded = getattr(args, "live_band", False)
     if (args.shared_steps or args.thermal_rodas) and not banded:
         p.error("Shared steps and hydrogen chemistry require live banded derivatives")
+    if args.drift_queue and not (
+        banded and args.chains > 8 and args.steps >= 2 and args.foreground
+    ):
+        p.error(
+            "Use --drift-queue with grouped live HMC, foreground updates and two or more drifts"
+        )
     if args.passive_tau and not banded:
         p.error("Use --live-band for the passive optical-depth direction")
     if args.chains > 8 and not banded:

@@ -123,7 +123,7 @@ def complete(key, keys, start, end, history, parts, root, after, tail, enabled, 
     return new, trace
 
 
-def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
+def block(evaluate, *, steps, count, interior=None, orbit=None, after=None, drift_queue=None):
     """Batch chains along the leading axis and advance time sequentially.
 
     Optionally use a second deterministic force only on internal points.
@@ -131,7 +131,12 @@ def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
     same sequence of force policies applies on the reversed orbit.
     Alternatively, an explicit orbit can supply the full reversible map.
     """
-    if (orbit is None) == (evaluate is None) or (orbit is not None and interior is not None):
+    if drift_queue is not None:
+        if evaluate is not None or orbit is not None or after is None or interior is not None:
+            raise ValueError(
+                "Queued direct trajectories require conditional updates and a single integrator"
+            )
+    elif (orbit is None) == (evaluate is None) or (orbit is not None and interior is not None):
         raise ValueError("Choose the Verlet force path or a single explicit orbit")
     if after is not None and interior is not None:
         raise ValueError("Use a split orbit or a direct trajectory with retained columns")
@@ -142,7 +147,7 @@ def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
         raise ValueError("A separate interior force needs at least two drifts")
 
     def run(state, dt, root, *context, launches=None):
-        if orbit is None:
+        if orbit is None and drift_queue is None:
             step = verlet(lambda y: evaluate(y, root, *context))
         if interior is not None:
             inner = verlet(lambda y: interior(y, root, *context))
@@ -161,7 +166,11 @@ def block(evaluate, *, steps, count, interior=None, orbit=None, after=None):
                     (initial, components),
                 )
             columns = None
-            if orbit is not None:
+            if drift_queue is not None:
+                if len(carry) != 8 or len(context) != 1:
+                    raise ValueError("Expected optical arrays and retained derivatives")
+                end, history, columns = drift_queue(start, dt, steps, root, context[0], carry[7])
+            elif orbit is not None:
                 end, history = orbit(start, dt, steps, root, *context)
             elif after is not None:
                 if len(carry) != 8:

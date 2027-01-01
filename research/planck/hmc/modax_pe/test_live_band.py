@@ -158,6 +158,12 @@ def test_physical_groups_queue_per_drift(groups):
             series=[dict(host=[stats])],
         )
         assert live_work(report)["force"]["calls"] == 6 * groups
+        report["drift_queue"] = True
+        with pytest.raises(ValueError):
+            live_work(report)
+        stats["queued"] += 4
+        stats["crossing"] = 4
+        assert live_work(report)["force"]["queued"] == 6 * groups - 2
         stats["queued"] -= 1
         with pytest.raises(ValueError):
             live_work(report)

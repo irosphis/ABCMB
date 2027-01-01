@@ -313,14 +313,16 @@ def live_work(report):
     ):
         raise ValueError("Expected the physical live gradient scheduling pilot")
 
-    def check(stats, drifts, enabled):
+    def check(stats, drifts, enabled, *, cross=False):
         n = drifts * groups
-        q = drifts * (groups - 1) if enabled else 0
+        extra = count * (steps - 1) if enabled and cross else 0
+        q = drifts * (groups - 1) + extra if enabled else 0
         if (
             stats["calls"] != n
             or stats["queued"] != q
             or not 0 <= stats["ready"] <= q
-            or stats["crossing"] != 0
+            or stats["crossing"] != extra
+            or not 0 <= stats.get("crossing_ready", 0) <= extra
             or not np.isfinite(
                 [stats["visible_s"], stats["producer_s"], stats["queued_wait_s"]]
             ).all()
@@ -347,7 +349,7 @@ def live_work(report):
         enabled = bool(stats["queued"])
         if not report.get("resumed_blocks", 0) and enabled != pilot["used"]:
             raise ValueError("The producer diverged from its timing decision")
-        check(stats, count * steps, enabled)
+        check(stats, count * steps, enabled, cross=report.get("drift_queue", False))
         blocks += int(enabled)
         for k, v in stats.items():
             totals[k] = totals.get(k, 0) + v

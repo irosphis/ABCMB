@@ -201,7 +201,19 @@ def differences(reference, candidate):
     )
 
 
-def compare(runner, control, count, first, last, dt, context, compile_call, clocks):
+def queue_counts(count, enabled, drift=None):
+    """Return total, prefetched, and boundary-crossing thermal solves per block."""
+    if drift is None:
+        return 2 * count, (2 * count - 1 if enabled else count), (count - 1 if enabled else 0)
+    groups, steps, producer = drift
+    if groups < 2 or steps < 2 or count < 1:
+        raise ValueError("Cross-drift overlap requires complete groups and two or more drifts")
+    crossings = count * (steps - 1) if enabled and producer else 0
+    queued = count * steps * (groups - 1) + crossings if producer else 0
+    return count * steps * groups, queued, crossings
+
+
+def compare(runner, control, count, first, last, dt, context, compile_call, clocks, *, drift=None):
     """Compare the two schedules after production. No probe advances a chain."""
     import time
     from .roundtrip import instrument
@@ -211,26 +223,28 @@ def compare(runner, control, count, first, last, dt, context, compile_call, cloc
     original, _ = instrument(control, first, count)
     called, setup = compile_call(original, (first, dt, *context))
     report = dict(start=start, control_build=setup, pairs=[])
-    paths = dict(rounds=called, pipeline=runner)
-    for state, order in [(first, ("rounds", "pipeline")), (last, ("pipeline", "rounds"))]:
+    baseline = "rounds" if drift is None else "drifts"
+    paths = {baseline: called, "pipeline": runner}
+    for state, order in [(first, (baseline, "pipeline")), (last, ("pipeline", baseline))]:
         raw = {}
         timings = {}
         for name in order:
             before = dict(clocks[0])
             raw[name], s = measured(paths[name], state, dt, *context)
             host = {k: v - before[k] for k, v in clocks[0].items()}
-            if (
-                host["calls"] != 2 * count
-                or host["queued"] != (count if name == "rounds" else 2 * count - 1)
-                or host["crossing"] != (0 if name == "rounds" else count - 1)
+            if (host["calls"], host["queued"], host["crossing"]) != queue_counts(
+                count, name == "pipeline", drift
             ):
                 raise RuntimeError("Incorrect number of host queue operations")
             timings[name] = dict(seconds=s, host=host)
-        changes = differences(raw["rounds"], raw["pipeline"])
-        speed = timings["rounds"]["seconds"] / timings["pipeline"]["seconds"]
+        changes = differences(raw[baseline], raw["pipeline"])
+        speed = timings[baseline]["seconds"] / timings["pipeline"]["seconds"]
+        if drift is not None:
+            a, b = jax.device_get((raw[baseline][0][7], raw["pipeline"][0][7]))
+            changes["absolute"]["retained_columns"] = float(abs(a - b).max())
         report["pairs"].append(
             dict(order=order, timings=timings, differences=changes, speedup=speed)
         )
-        print("Cross-round scheduling", order, round(speed, 4), changes["changed_hmc"], flush=True)
+        print("Scheduling", order, round(speed, 4), changes["changed_hmc"], flush=True)
     report["end"] = time.time()
     return report

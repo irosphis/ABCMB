@@ -270,6 +270,11 @@ def main():
         help="Use the eight-chain direct schedule with fresh 164-mode physical gradients",
     )
     p.add_argument(
+        "--drift-queue",
+        choices=("apply", "measure"),
+        help="Queue the next live thermal solve across drift boundaries",
+    )
+    p.add_argument(
         "--shared-steps",
         action="store_true",
         help="Apply the growth and phase ceiling to all four live directions",
@@ -391,6 +396,8 @@ def main():
         p.error("Use --bounded-build with a live split schedule")
     check_spline(p, args)
     check_frame(p, args)
+    if args.drift_queue and (not args.live_band or args.chains not in (16, 32)):
+        p.error("Use --drift-queue with --live-band and 16 or 32 chains")
     if args.shared_steps and not args.live_band:
         p.error("Use --shared-steps with --live-band")
     if args.live_band and (
@@ -484,6 +491,8 @@ def main():
         trajectory = [(f, command[command.index(f) + 1]) for f in selected]
         command[4] = "band-hmc"
         command[6:] = [s for pair in trajectory for s in pair]
+        if args.drift_queue:
+            command.extend(["--drift-queue", args.drift_queue])
         if args.shared_steps:
             command.append("--shared-steps")
         if args.thermal_rodas:

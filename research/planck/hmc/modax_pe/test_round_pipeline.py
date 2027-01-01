@@ -331,3 +331,13 @@ def test_preview_timing_includes_checkpoint_and_drops_complete_warm_cycle():
     rows[-1]["new_worker"] = True
     with pytest.raises(ValueError, match="uninterrupted"):
         costs(report)
+
+
+def test_group_queue_accounting():
+    from .round_pipeline import queue_counts
+
+    assert queue_counts(8, False) == (16, 8, 0)
+    assert queue_counts(8, True) == (16, 15, 7)
+    assert queue_counts(8, False, (4, 3, True)) == (96, 72, 0)
+    assert queue_counts(8, True, (4, 3, True)) == (96, 88, 16)
+    assert queue_counts(8, True, (4, 3, False)) == (96, 0, 0)
