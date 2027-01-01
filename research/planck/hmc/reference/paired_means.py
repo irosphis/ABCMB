@@ -112,6 +112,7 @@ def calculate(folder, analysis):
                 "-disco-combined164",
                 "-disco-combined164-rodas",
                 "-disco-combined164-hydrogen",
+                "-disco-combined164-binary",
             )
         )
     )

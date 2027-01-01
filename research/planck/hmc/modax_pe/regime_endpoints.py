@@ -141,9 +141,15 @@ if __name__ == "__main__":
     mode.add_argument("--thermal-replay", action="store_true")
     mode.add_argument("--mode-replay", action="store_const", const="weighted")
     parser.add_argument("--save-midpoint", action="store_true")
+    parser.add_argument(
+        "--binary-clock", action="store_true",
+        help="Compare binary and original hydrogen controllers against Kvaerno3",
+    )
     opts = parser.parse_args()
     if opts.save_midpoint and not opts.primary_replay:
         parser.error("The value-only DISCO comparison requires --primary-replay")
+    if opts.binary_clock and not opts.thermal_replay:
+        parser.error("The binary clock comparison requires --thermal-replay")
     if opts.thermal_replay:
         from . import thermal_sky
 

@@ -75,7 +75,7 @@ def metrics(x):
     )
 
 
-def probe(folder, dest):
+def probe(folder, dest, *, binary=False):
     a, b, k, report = worst(folder)
     if jax.default_backend() != "cpu" or not jax.config.x64_enabled:
         raise RuntimeError("Use a double-precision CPU process")
@@ -95,7 +95,10 @@ def probe(folder, dest):
     encode, _ = interfaces(model.PE, Grid())
     pack = prepare_pairs(lambda y: y, encode)
     report["ulp_offsets"] = ((rows[:, k] - a[k]) / np.spacing(a[k])).tolist()
-    for key, chemistry in (("hydrogen", "hydrogen"), ("kvaerno3", False)):
+    cases = (("hydrogen", "hydrogen"), ("kvaerno3", False))
+    if binary:
+        cases = (("binary", "binary"),)
+    for key, chemistry in cases:
         call = thermal_device.build(model, 8, parallel_saves=True, thermal_rodas=chemistry)
         raw = call(jnp.asarray(rows))
         physical, (z, _, _) = jax.block_until_ready(pack(raw))
@@ -114,5 +117,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("folder", type=Path)
     p.add_argument("dest", type=Path)
+    p.add_argument("--binary", action="store_true", help="Replay only the binary hydrogen clock")
     args = p.parse_args()
-    probe(args.folder, args.dest)
+    probe(args.folder, args.dest, binary=args.binary)

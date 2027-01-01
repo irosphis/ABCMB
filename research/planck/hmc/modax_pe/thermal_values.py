@@ -16,11 +16,11 @@ def species_scope(mode):
     """Normalize opt-in settings. Boolean True denotes the original all-species test."""
     if mode is True or mode == "all":
         return "all"
-    if mode == "hydrogen":
-        return "hydrogen"
+    if mode in ("hydrogen", "binary"):
+        return mode
     if mode is False or mode is None:
         return None
-    raise ValueError("Use HyRex defaults, all species, or hydrogen only")
+    raise ValueError("Use HyRex defaults, all species, hydrogen or binary")
 
 
 def endpoint_settings(*, opacity, thermal_lu, batch_width=None, thermal_rodas=False):
@@ -38,9 +38,19 @@ def endpoint_settings(*, opacity, thermal_lu, batch_width=None, thermal_rodas=Fa
         ):
             raise ValueError("Require an even worker batch with Saha panels, opacity and LU")
         if thermal_rodas:
+            description = {}
+            if scope == "binary":
+                from .thermal_clock import FRACTION_BITS
+
+                description["step_fraction_bits"] = FRACTION_BITS
             return dict(
                 OPACITY,
-                integrator="hydrogen-rodas5p" if scope == "hydrogen" else "rodas5p",
+                **description,
+                integrator={
+                    "hydrogen": "hydrogen-rodas5p",
+                    "binary": "binary-hydrogen-rodas5p",
+                    "all": "rodas5p",
+                }[scope],
                 linear="inline-pivoted-lu",
                 output="parallel-rodas5p",
                 rows_per_worker=batch_width,
@@ -100,7 +110,10 @@ def producer(
         if thermal_rodas:
             from .thermal_rodas import HydrogenRodas, RodasChemistry
 
-            kind = HydrogenRodas if species_scope(thermal_rodas) == "hydrogen" else RodasChemistry
+            if species_scope(thermal_rodas) == "binary":
+                from .thermal_clock import ClockedChemistry as kind
+            else:
+                kind = HydrogenRodas if thermal_rodas == "hydrogen" else RodasChemistry
             model = parallel_output(model, chemistry=kind)
         else:
             model = parallel_output(model)

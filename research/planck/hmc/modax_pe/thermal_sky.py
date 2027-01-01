@@ -23,8 +23,9 @@ from .regime_endpoints import counters
 from .thermal_values import endpoint_settings
 from .thermal_workers import parallel_background
 
-SCOPES = {"kvaerno3": False, "rodas5p": "all", "hydrogen": "hydrogen"}
-METHODS = tuple(SCOPES)
+METHODS = ("kvaerno3", "rodas5p", "hydrogen")
+CLOCK_METHODS = ("kvaerno3", "binary", "hydrogen")
+SCOPES = {"kvaerno3": False, "rodas5p": "all", "hydrogen": "hydrogen", "binary": "binary"}
 ORDERS = tuple(permutations(range(len(METHODS))))
 
 
@@ -35,6 +36,7 @@ def order(group):
 
 
 def run(args):
+    methods = CLOCK_METHODS if getattr(args, "binary_clock", False) else METHODS
     log, x, recorded, solver, k, opts, decode, cpu, prep, score = prepare_batch(
         args,
         refinement=False,
@@ -53,7 +55,7 @@ def run(args):
     )
     log.update(name="thermal-sky", fiducial=FIDUCIAL, precision=reader.record(), methods={})
     hosts, stages = [], []
-    for i, key in enumerate(METHODS):
+    for i, key in enumerate(methods):
         thermal = endpoint_settings(
             opacity=True, thermal_lu=True, batch_width=8, thermal_rodas=SCOPES[key]
         )
@@ -103,9 +105,9 @@ def run(args):
     def transfer(prep, buffer):
         return prep(jax.device_put(buffer, device))
 
-    for group, block in enumerate(x):
-        buffers = [None] * len(METHODS)
-        timings = [[] for _ in METHODS]
+    def compute(group, block, prefix):
+        buffers = [None] * len(methods)
+        timings = [[] for _ in methods]
         # Time the host twice per input with balanced first and last positions.
         plan = order(group)
         for j in plan:
@@ -113,8 +115,8 @@ def run(args):
             timings[j].append(elapsed)
         record = dict(host_order=plan)
         rows = jax.device_put(block, device)
-        for j in plan[: len(METHODS)]:
-            key = METHODS[j]
+        for j in plan[: len(methods)]:
+            key = methods[j]
             prep, evaluate, geometry, chi0, margin = stages[j]
             (physical, bg), transfer_s = measured(transfer, prep, buffers[j])
             ratio = np.asarray(scale(bg, physical[-1], chi0))
@@ -142,12 +144,36 @@ def run(args):
                 status_sha256=digest(result["stats"]),
                 **counters(result["stats"], np.asarray(work)),
             )
-            save(args.out, f"{key}_{group:03d}", rows=block, recorded=recorded[group], **result)
+            save(
+                args.out, f"{prefix}{key}_{group:03d}",
+                rows=block, recorded=recorded[group], **result,
+            )
             del h, status, work, c, parts
         record["peak_bytes"] = device.memory_stats()["peak_bytes_in_use"]
+        return record, np.mean(timings, axis=1)
+
+    for group, block in enumerate(x):
+        record, times = compute(group, block, "")
         log["calls"][str(group)] = record
         log["completed"] = group + 1
         snapshot(args.out, log)
-        print("Thermal group", group + 1, len(x), np.mean(timings, axis=1), flush=True)
+        print("Thermal group", group + 1, len(x), times, flush=True)
     log["end"] = time.time()
     snapshot(args.out, log)
+    if methods == CLOCK_METHODS:
+        from .clock_pairs import neighbours
+
+        # Preserve the 72-group timing population. Stress measurements start
+        # only after that timer stops, in the same compiled programs.
+        log["neighbours"] = {}
+        for group, block in enumerate(x):
+            trial, _, _ = neighbours(group, block)
+            record, _ = compute(group, trial, "adjacent_")
+            log["neighbours"][str(group)] = record
+            if group % 12 == 0:
+                repeated, _ = compute(group, block, "repeat_")
+                log.setdefault("repeats", {})[str(group)] = repeated
+            snapshot(args.out, log)
+            print("Adjacent group", group + 1, len(x), flush=True)
+        log["neighbour_end"] = time.time()
+        snapshot(args.out, log)

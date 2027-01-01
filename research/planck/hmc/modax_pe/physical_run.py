@@ -536,8 +536,8 @@ def main():
             command.append("--thermal-batches")
         if getattr(args, "thermal_rodas", False):
             command.append("--thermal-rodas")
-            if args.thermal_rodas == "hydrogen":
-                command.append("hydrogen")
+            if args.thermal_rodas in ("hydrogen", "binary"):
+                command.append(args.thermal_rodas)
         if args.single_tables:
             command.append("--single-tables")
         if args.fp32_source_products:

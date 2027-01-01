@@ -141,9 +141,10 @@ def spline_option(parser):
     parser.add_argument(
         "--thermal-rodas",
         nargs="?",
-        choices=("all", "hydrogen"),
+        choices=("all", "hydrogen", "binary"),
         const="all",
-        help="Use FP64 Rodas5P for combined164, or hydrogen only for live164",
+        help="Use FP64 Rodas5P for combined164 (binary changes the hydrogen clock). "
+        "Only hydrogen is available for live164",
     )
     parser.add_argument(
         "--thermal-batches",

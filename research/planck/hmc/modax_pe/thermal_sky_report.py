@@ -22,11 +22,21 @@ from .measure import digest
 from .optics_record import ratio
 from .phase_precision import policy
 from .primary_replay import WARMUP
-from .thermal_sky import METHODS, SCOPES, order
+from .thermal_sky import CLOCK_METHODS, METHODS, SCOPES, order
 from .thermal_values import endpoint_settings
 
 
+def methods_for(log):
+    names = set(log["methods"])
+    if names == set(METHODS):
+        return METHODS
+    if names == set(CLOCK_METHODS):
+        return CLOCK_METHODS
+    raise ValueError("Unexpected chemistry methods")
+
+
 def check(folder, log, flat, ids, source):
+    methods = methods_for(log)
     if (
         log["name"] != "thermal-sky"
         or log["components"] != ["Plik", "Commander", "SimAll", "prior"]
@@ -43,11 +53,10 @@ def check(folder, log, flat, ids, source):
         or log["refinement"].get("ceiling_scope") != "growth"
         or log["refinement"]["max_step"] != 0.03
         or log["options"]["nominal"]["tighten"] != 1.0
-        or set(log["methods"]) != set(METHODS)
     ):
         raise ValueError("Unexpected endpoint, data or input positions")
     np.testing.assert_array_equal(ids, log["rounds"])
-    for name in METHODS:
+    for name in methods:
         spec = log["methods"][name]
         grid = spec["common"]
         growth_replay.check(dict(log, common=grid))
@@ -125,15 +134,16 @@ def report(out, control, tight):
     x, ref, _, d, parent = rows(control, ids, ("x", "cobaya", "sky", "abcmb"))
     flat, recorded = validate_rows(x, d, ids, population=True)
     check(folder, log, flat, ids, base["stream_sha256"])
+    methods = methods_for(log)
     sky, terms, costs = {}, {}, {}
-    for name in METHODS:
+    for name in methods:
         c, parts, costs[name] = load_run(folder, log, name, flat, recorded, skip=WARMUP, modes=164)
         sky[name] = c.reshape(*x.shape[:2], 4, 2509)
         terms[name] = parts.reshape(*x.shape[:2], 3) - d[..., :3]
     sky["tight"], v, worker = class_run(tight, "tight", TIGHT, base, ids, parent, x, ref[..., 3])
     terms["tight"] = v - d[..., :3]
     stats, errors = {}, {}
-    for a, b in combinations((*METHODS, "tight"), 2):
+    for a, b in combinations((*methods, "tight"), 2):
         tag = a + "_to_" + b
         stats[tag] = contrast(x, terms[a], terms[b], NAMES)
         errors[tag] = spectra(sky[a], sky[b])
@@ -141,7 +151,13 @@ def report(out, control, tight):
     live = trace[(trace[:, 0] >= log["start"]) & (trace[:, 0] <= log["end"])]
     if not len(live):
         raise ValueError("Missing GPU telemetry")
+    extra = {}
+    if methods == CLOCK_METHODS:
+        from .clock_pairs import check as check_pairs
+
+        extra["neighbours"] = check_pairs(folder, log, flat, recorded)
     return dict(
+        **extra,
         stream_sha256=log["stream_sha256"],
         input_sha256=log["input_sha256"],
         positions=int(len(flat) * 16),
@@ -152,8 +168,8 @@ def report(out, control, tight):
         peak_MiB=float(live[:, 1].max()),
         wall_s=log["end"] - log["start"],
         warmup=WARMUP,
-        order=METHODS,
-        timing={a + "_to_" + b: timing(log, WARMUP, (a, b)) for a, b in combinations(METHODS, 2)},
+        order=methods,
+        timing={a + "_to_" + b: timing(log, WARMUP, (a, b)) for a, b in combinations(methods, 2)},
         costs=costs,
         methods={
             name: {k: v for k, v in spec.items() if k != "common"}

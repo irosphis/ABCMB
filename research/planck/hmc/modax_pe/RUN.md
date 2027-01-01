@@ -102,6 +102,9 @@ With `combined164` only, add `--thermal-rodas` to use the
 physical endpoint and radial reference. Add the argument `hydrogen`
 to this flag to preserve Kvaerno3 during helium recombination.
 The default without this flag is Kvaerno3 for all species.
+The optional `--thermal-rodas binary` is a separate value-only
+[step controller experiment](THERMAL-CLOCK.md). Its population and
+posterior checks are pending.
 This switch changes the numerical history and the recorded target
 label. Keep the results separate for comparisons. See the
 [matched posterior runs and reverse-path checks](INFERENCE.md).

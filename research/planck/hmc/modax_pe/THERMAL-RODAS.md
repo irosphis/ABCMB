@@ -1,6 +1,6 @@
 # One factorization per adaptive thermal step
 
-[Integrator](thermal_rodas.py) · [Numerical tests](test_thermal_rodas.py) ·
+[Hydrogen clock investigation](THERMAL-CLOCK.md) · [Integrator](thermal_rodas.py) · [Numerical tests](test_thermal_rodas.py) ·
 [Host measurements](thermal-rodas-host.json) · [Sky comparison](thermal_sky.py) ·
 [Analysis](thermal_sky_report.py) · [Parallel dense output](THERMAL-SAVES.md)
 
