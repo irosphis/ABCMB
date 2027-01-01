@@ -50,7 +50,12 @@ def check_log(folder, log, x, ids, source):
             if log["wave_sha256"] != grid["mode_budget"]["modes"]["200"]["waves"]:
                 raise ValueError("Wrong full wave set")
         rule = grid["time_projection"]
-        expected = ray_bands.metadata(grid["tiles"], rule["ranges"], rule["clock"])
+        expected = ray_bands.metadata(
+            grid["tiles"],
+            rule["ranges"],
+            rule["clock"],
+            cmb=148 if "growth_replay" in grid else 184,
+        )
         if (
             grid["controller_methods"] != methods
             or grid["controller"] != source_control.record()
