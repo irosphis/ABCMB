@@ -185,7 +185,7 @@ def build(
     from projection import angular, common_grid
     from .common_endpoints import FIDUCIAL
 
-    if rows not in (8, 16) or method is None:
+    if (rows not in (8, 16) and not (rows == 32 and profile == "disco")) or method is None:
         raise ValueError("The common projection requires a measured angular layout")
     before = time.perf_counter()
     fiducial = jnp.broadcast_to(jnp.asarray(FIDUCIAL, dtype=jnp.float64), (rows, 6))
@@ -225,7 +225,14 @@ def build(
     if residual is not None:
         info["lens_residual"] = residual
         check_residual(info)
-    shared = pipeline.projection(decode, bind_products(raw, info, fp32_source_products), rows)
+    # Only widen the time evolution. Preserve the tested optical contraction
+    # and limit the temporary lensing and line-of-sight arrays to 16 skies.
+    optical_width = min(rows, 16)
+    shared = pipeline.projection(
+        decode, bind_products(raw, info, fp32_source_products), optical_width
+    )
+    if rows == 32:
+        info["optical_width"] = optical_width
     margin = info["schedule"]["margin"]
     check_profile(info)
     narrow = residual is not None or profile is not None

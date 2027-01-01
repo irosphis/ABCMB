@@ -97,3 +97,59 @@ def test_saved_layout():
     del s["warp_layout"]
     with pytest.raises(ValueError, match="layout"):
         validate_split(s)
+
+
+def test_warp_observer_keeps_pair_order_and_all_background_leaves():
+    from .stream_analysis import validate_split
+    from .phase_precision import policy
+    from .growth_guard import kernel as descriptor
+
+    def prepare(x):
+        return (x[None], x[None, :, 1:2]), ({"a": x[:, 0], "p": (x[:, 2:5],)}, None, None)
+
+    def run(x, t, history):
+        n = x.shape[1]
+        counter = jnp.broadcast_to(jnp.array([1, 0, 1]), (n, 164, 4, 3))
+        stats = jnp.broadcast_to(jnp.array([0, 4, 0, 500]), (n, 164, 4))
+        return x[..., 2:5] + t + history["a"][None, :, None] + history["p"][0][None], stats, counter
+
+    data = np.arange(64 * 6, dtype=np.float64).reshape(64, 6)
+    with jax.enable_x64(True):
+        report = compare(data, prepare, run, run, 500, five=True)
+    assert len(report["groups"]) == 2
+    assert all(call["changed"] == 0 for group in report["groups"] for call in group)
+    plan = EndpointPlan(64, 32)
+    plan.validate(common=True, prefetch=True, rolling=True, evolution="combined164")
+    images = [dict(block=32, grid=164, trajectories=5248) for _ in range(3)]
+    profile = dict(name="combined164")
+    precision = policy("sss")
+    grid = dict(evolution_profile=profile, storage="float32", group_width=32, optical_width=16)
+    s = dict(
+        chains=64,
+        chain_groups=4,
+        value_groups=2,
+        value_group_size=32,
+        pilot_bank={"loaded": True},
+        endpoint_sky="ordered-offset-batch",
+        pilot_kicks=True,
+        pipeline_rounds=True,
+        prefetch=True,
+        phase_precision="sss",
+        external_ode=True,
+        kernel=descriptor(),
+        common_grid=grid,
+        target_options=dict(
+            lu="per-regime", precision_by_system=precision, evolution_profile=profile
+        ),
+        precision_by_system=precision,
+        endpoint="modax Rodas5P SSS",
+        ode_precision="sss",
+        diagnostic_precision=True,
+        observer_images=images,
+        warp_layout=plan.launch(164, images, five=True),
+    )
+    validate_split(s)
+    with pytest.raises(ValueError, match="optical groups"):
+        validate_split(dict(s, common_grid=dict(grid, optical_width=32)))
+    with pytest.raises(ValueError, match="grid"):
+        validate_split(dict(s, observer_images=[dict(block=32, grid=82, trajectories=2624)] * 3))

@@ -747,15 +747,24 @@ if __name__ == "__main__":
         p.error("Use --foreground-means with --multiple-try")
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
+    if args.measure_width and not (
+        args.chain_groups * 16 == args.chains and args.evolution_profile == "combined164"
+    ):
+        p.error("Use --measure-width for 32-row combined164 endpoints")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid
         and args.single_tables
         and args.endpoint_sky in TABLE_SKIES
         and args.modax_endpoint
-        and args.chain_groups * 8 == args.chains
+        and (
+            args.chain_groups * 8 == args.chains
+            or (args.chain_groups * 16 == args.chains and args.evolution_profile == "combined164")
+        )
     ):
-        p.error("Phase trials need a pilot bank, 16-row endpoints and ordered compact FP32 tables")
+        p.error(
+            "Phase trials need a pilot bank, 16-row or combined164 32-row endpoints and ordered compact FP32 tables"
+        )
     if args.single_tables and not args.common_grid:
         p.error("--single-tables requires --common-grid")
     if args.common_grid and (
@@ -818,7 +827,10 @@ if __name__ == "__main__":
         try:
             plan = EndpointPlan.from_groups(args.chains, args.chain_groups)
             plan.validate(
-                rolling=bool(args.pipeline_rounds), prefetch=args.prefetch, common=args.common_grid
+                rolling=bool(args.pipeline_rounds),
+                prefetch=args.prefetch,
+                common=args.common_grid,
+                evolution=args.evolution_profile,
             )
         except ValueError as exc:
             p.error(str(exc))

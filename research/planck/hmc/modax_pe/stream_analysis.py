@@ -23,20 +23,33 @@ def validate_split(s):
     options = s["target_options"]
     if options.get("evolution_profile") != (s.get("common_grid") or {}).get("evolution_profile"):
         raise ValueError("Mismatched perturbation and projection modes")
-    if s.get("value_group_size") == 32 or "warp_layout" in s:
+    wide = s.get("value_group_size") == 32
+    if wide or "warp_layout" in s:
         from .endpoint_plan import EndpointPlan
 
         plan = EndpointPlan.from_groups(s["chains"], s["chain_groups"])
+        name = (options.get("evolution_profile") or {}).get("name")
         plan.validate(
-            rolling=s["pipeline_rounds"], prefetch=s["prefetch"], common=s.get("common_grid")
+            rolling=s["pipeline_rounds"],
+            prefetch=s["prefetch"],
+            common=s.get("common_grid"),
+            evolution=name,
         )
+        five = mode == "sss" and name == "combined164"
+        if five:
+            grid = s["common_grid"]
+            if grid.get("group_width") != 32 or grid.get("optical_width") != 16:
+                raise ValueError("Expected one warp per mode and two 16-row optical groups")
+            layout = plan.launch(164, s["observer_images"], five=True)
+        else:
+            layout = plan.launch(200, s["double_build"]["images"])
         if not (
             s.get("pilot_bank")
             and s["pilot_kicks"]
-            and mode is None
+            and (mode is None or five)
             and s["value_groups"] == plan.batches
             and s["value_group_size"] == 32
-            and s.get("warp_layout") == plan.launch(200, s["double_build"]["images"])
+            and s.get("warp_layout") == layout
         ):
             raise ValueError("Unexpected full-warp endpoint layout")
     if mode is not None:
@@ -59,7 +72,7 @@ def validate_split(s):
             and s.get("pilot_bank")
             and s["pilot_kicks"]
             and s.get("external_ode")
-            and s["value_group_size"] == 16
+            and (s["value_group_size"] == 16 or wide)
             and s["endpoint_sky"] in TABLE_SKIES
             and (s.get("common_grid") or {}).get("storage") == "float32"
             and options["lu"] == "per-regime"

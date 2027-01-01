@@ -256,7 +256,9 @@ def build(
         from .evolution import Options
 
         one_mode = offline and len(value_example) == 32
-        measure_width = one_mode and args.pipeline_rounds == "measure"
+        measure_width = one_mode and (
+            args.pipeline_rounds == "measure" or getattr(args, "measure_width", False)
+        )
         compare_width = (args.join_values and compare_values is not None) or measure_width
         launch = None
         if double_compiler is not None:
@@ -274,8 +276,14 @@ def build(
         if getattr(args, "evolution_profile", None):
             from .mode_budget import physical_record
 
-            if not offline or mode != "sss" or len(value_example) != 16:
-                raise ValueError("Use 16-row physical SSS endpoints with a verified bank")
+            if (
+                not offline
+                or mode != "sss"
+                or not (len(value_example) == 16 or (one_mode and five))
+            ):
+                raise ValueError(
+                    "Use 16-row SSS or 32-row combined164 endpoints with a verified bank"
+                )
             setting = physical_record(args.evolution_profile, solver.model)
             target_options["evolution_profile"] = setting
             control = setting["controller"]
@@ -287,12 +295,22 @@ def build(
 
         if compare_width:
             narrow = solve(k, len(example), target_opts, value_ffi=launch, controller=control)
+            if five:
+                narrow = engine(solver.model, narrow)
 
         if one_mode:
             from .endpoint_plan import EndpointPlan
 
             plan = EndpointPlan.from_groups(len(starting_rows), groups)
-            log["warp_layout"] = plan.launch(len(k), log["double_build"]["images"])
+            if five:
+                from .warp_cost import observer_images
+
+                images = log["observer_images"] = observer_images(
+                    target_opts, len(value_example) * len(k)
+                )
+            else:
+                images = log["double_build"]["images"]
+            log["warp_layout"] = plan.launch(len(k), images, five=five)
             if measure_width:
                 from .warp_cost import compare
 
@@ -302,6 +320,7 @@ def build(
                     direct,
                     narrow,
                     solver.samples,
+                    five=five,
                 )
                 print("Paired perturbation width replay complete", flush=True)
 

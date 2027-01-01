@@ -1,4 +1,4 @@
-"""Replay the same encoded starts through one or two FP64 physical launches."""
+"""Replay the same encoded starts through one or two physical launches."""
 
 import jax
 import jax.numpy as jnp
@@ -40,19 +40,67 @@ def discrepancies(first, second):
     return jnp.count_nonzero(first != second), jnp.max(jnp.abs(first - second))
 
 
-def compare(starts, prepare, wide, narrow, samples):
+def observer_images(options, count):
+    """Check the generated SSS launch, including the early prefix and five-field hook."""
+    from dataclasses import replace
+    from .reader import gpu_resources
+
+    records = []
+    for phase in (0, 2, 3):
+        config = replace(
+            options,
+            lu="fp32",
+            split_quotients=True,
+            window_control=phase == 0,
+            max_directions_per_thread=1,
+        )
+        info = gpu_resources(config, 0, count, phase, physical_sources=True)
+        block, grid = (int(np.prod(info[k])) for k in ("block", "grid"))
+        records.append(
+            dict(phase=phase, block=block, grid=grid, trajectories=count, resources=info)
+        )
+    return records
+
+
+def paired_observer(narrow, *args):
+    """Run two complete observer batches with the original physical time tables."""
+    *physical, z = args
+
+    def split(a):
+        if a.shape[1] != 32:
+            raise ValueError("Require 32 physical rows on axis one")
+        return a.reshape(a.shape[0], 2, 16, *a.shape[2:]).swapaxes(0, 1)
+
+    def background(a):
+        if a.shape[0] != 32:
+            raise ValueError("Require 32 background rows on axis zero")
+        return a.reshape(2, 16, *a.shape[1:])
+
+    inputs = (*map(split, physical), jax.tree.map(background, z))
+    h, stats, work = jax.lax.map(lambda group: narrow(*group), inputs)
+    return (
+        h.swapaxes(0, 1).reshape(h.shape[1], 32, *h.shape[3:]),
+        stats.reshape(32, *stats.shape[2:]),
+        work.reshape(32, *work.shape[2:]),
+    )
+
+
+def compare(starts, prepare, wide, narrow, samples, *, five=False):
     """Pay for the host history once per distinct group. Exclude it from both timings."""
     if starts.shape not in ((32, 6), (64, 6)):
         raise ValueError("Expected one or two complete groups of cosmologies")
     control = two_calls(narrow, counters=True)
 
     def halves(*physical):
+        if five:
+            return paired_observer(narrow, *physical)
         return control(*physical, None)
 
     calls = {"16": jax.jit(halves), "32": jax.jit(wide)}
     report = dict(first={}, groups=[])
     for i, group in enumerate(starts.reshape(-1, 32, 6)):
-        arrays = jax.block_until_ready(prepare(group)[0])
+        physical, background = prepare(group)
+        arrays = jax.block_until_ready((*physical, background[0]) if five else physical)
         if i == 0:
             for label, call in calls.items():
                 output, report["first"][label] = measured(call, *arrays)

@@ -20,9 +20,15 @@ case "$profile" in
     weighted164|combined164) optics=(--evolution-profile "$profile") ;;
     *) echo "Unknown Planck profile: $profile" >&2; exit 2 ;;
 esac
+width=(--wide-endpoint)
+for flag in "$@"; do
+    case "$flag" in
+        --endpoint-rows|--endpoint-rows=*|--wide-endpoint) width=() ;;
+    esac
+done
 exec python "$here/physical_run.py" response "$work" \
     --positions "$inputs/positions.npz" --pilot-bank "$inputs/pilot.npz" \
     --bank-sha256 aadf6ef316867a30a7cecf290d3f948a532149aeee7217a349eed20d58f10470 \
-    --chains 32 --blocks 48 --seed 728391 --linear-response --wide-endpoint \
+    --chains 32 --blocks 48 --seed 728391 --linear-response "${width[@]}" \
     --pipeline-rounds apply --multiple-try --phase-precision sss --panel-opacity \
     --thermal-lu --thermal-batches --warm-frame 64 "${optics[@]}" "$@"

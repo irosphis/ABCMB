@@ -445,6 +445,7 @@ def main():
                 rolling=bool(args.pipeline_rounds),
                 prefetch=plan.batches > 1,
                 common=args.common_grid,
+                evolution=args.evolution_profile,
             )
         except ValueError as exc:
             p.error(str(exc))
@@ -455,14 +456,20 @@ def main():
             p.error("Measure passive optical depth on two or four live groups")
     elif chains != default_chains:
         p.error("Changing the population requires the live band or a verified response bank")
+    if args.measure_width and not (
+        plan and plan.rows == 32 and args.evolution_profile == "combined164"
+    ):
+        p.error("Use --measure-width for combined164 with --endpoint-rows 32")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid
         and args.single_tables
         and args.endpoint_sky in TABLE_SKIES
-        and plan.rows == 16
+        and (plan.rows == 16 or (plan.rows == 32 and args.evolution_profile == "combined164"))
     ):
-        p.error("Phase trials need a pilot bank, 16-row endpoints and ordered compact FP32 tables")
+        p.error(
+            "Phase trials need a pilot bank, 16-row or combined164 32-row endpoints and ordered compact FP32 tables"
+        )
     if args.single_tables and not args.common_grid:
         p.error("--single-tables requires --common-grid")
     if args.common_grid and (
@@ -553,6 +560,8 @@ def main():
         command.extend(["--pipeline-rounds", args.pipeline_rounds])
     if args.pipeline_blocks:
         command.extend(["--pipeline-blocks", args.pipeline_blocks])
+    if args.measure_width:
+        command.append("--measure-width")
     if args.warm_frame:
         command.extend(["--warm-frame", str(args.warm_frame)])
     if args.pilot_bank is not None:

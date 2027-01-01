@@ -42,27 +42,30 @@ class EndpointPlan:
             raise ValueError("A physical endpoint joins two whole chain groups")
         return cls(chains, 2 * chains // groups)
 
-    def validate(self, *, rolling, prefetch, common):
+    def validate(self, *, rolling, prefetch, common, evolution=None):
         if prefetch != (self.batches > 1):
             raise ValueError("Prefetch exactly when multiple endpoint batches are present")
         if rolling and self.batches != 2:
             raise ValueError("Rolling execution requires exactly two independent endpoint batches")
-        if self.rows == 32 and common:
-            raise ValueError("32-row evolution uses the moving FP64 projection in optical pairs")
+        if self.rows == 32 and common and evolution != "combined164":
+            raise ValueError(
+                "32 rows require the moving FP64 projection or the five-field combined164 observer"
+            )
 
-    def launch(self, waves, images):
+    def launch(self, waves, images, *, five=False):
         """Check the actual external modax ABI before recording a mode per warp."""
         count = self.rows * waves
         if (
             self.rows != 32
             or waves < 1
+            or (five and waves != 164)
             or len(images) != 3
             or not all(
                 i["block"] == 32 and i["grid"] * 32 == count and i["trajectories"] == count
                 for i in images
             )
         ):
-            raise ValueError("Incompatible FP64 interval grid for one warp per mode")
+            raise ValueError("Incompatible interval grid for one warp per mode")
         return dict(
             chains=self.chains,
             batches=self.batches,
@@ -70,13 +73,18 @@ class EndpointPlan:
             trajectories=count,
             rows=self.rows,
             rows_per_background=2,
-            rows_per_sky=2,
+            rows_per_sky=16 if five else 2,
             groups_per_launch=2,
             modes_per_warp=1,
         )
 
 
 def frame_option(parser):
+    parser.add_argument(
+        "--measure-width",
+        action="store_true",
+        help="Replay 32-row batches as two 16-row calls before starting the combined164 sampler",
+    )
     parser.add_argument(
         "--warm-frame",
         type=int,

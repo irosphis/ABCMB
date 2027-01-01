@@ -253,7 +253,7 @@ def launch_plan(
     return system, options, copies, width, params * (width + 1)
 
 
-def gpu_resources(config, directions, count, phase=None):
+def gpu_resources(config, directions, count, phase=None, *, physical_sources=False):
     """Read the current CUDA launch's geometry, stack, registers and residency limit."""
     import ctypes
 
@@ -262,7 +262,9 @@ def gpu_resources(config, directions, count, phase=None):
 
     if modax.target != "cuda":
         raise RuntimeError("Resource queries require a live GPU")
-    system, options, copies, width, params = launch_plan(config, directions, phase)
+    system, options, copies, width, params = launch_plan(
+        config, directions, phase, physical_sources=physical_sources
+    )
     launch = _make_jax_launch(system, copies * count, params, options, True)
     dispatch, _ = make_generated_kernel(system, params, options)
     driver = ctypes.CDLL("libcuda.so.1")

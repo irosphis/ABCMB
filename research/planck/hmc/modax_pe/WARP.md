@@ -65,7 +65,9 @@ uses the same evolution width in both scan orders.
 Follow [the environment and bank instructions](RUN.md). Use
 `--endpoint-rows 16` in place of the existing `--wide-endpoint`
 for the former width. Existing invocations still work. A width of
-32 requires the moving FP64 projection. Use `apply` in place of
+32 on the earlier 200-mode grid requires the moving FP64 projection.
+The [five-field variant](#five-field-endpoints) also supports 32.
+Use `apply` in place of
 `measure` to omit the timing controls.
 
 ~~~bash
@@ -171,3 +173,38 @@ Raw archive in the owner's Drive
 [Part 5 of 7](https://drive.google.com/file/d/1hm-wXjfSTHI8rBa4ZWkgaBgW-0UOvZWu/view) ·
 [Part 6 of 7](https://drive.google.com/file/d/1cxkZZE05KS1XTgp52B0eghxXEAy9CSPZ/view) ·
 [Part 7 of 7](https://drive.google.com/file/d/1TqjliLhC4BOk_-GnRntcQ62oC3cy1H_e/view)
+
+
+## Five-field endpoints
+
+The [observer sampler](INFERENCE.md) normally launches one warp
+for two adjacent wavenumbers at 16 positions. A separate option puts
+32 cosmologies at the same wavenumber in each warp. For the 164-mode
+grid the launch then contains 5,248 trajectories in 164 blocks of
+32 threads. The four integration intervals use three compiled images.
+The resource query records actual block dimensions, registers, local
+storage and residency for the single-precision source kernels.
+
+The thermal producer works in two 16-row groups per launch. The
+angular contraction uses two successive groups of 16 in the same
+order. Its workspace therefore scales with 16 spectra even when the
+ODE launch grows. A 64-chain session supplies two independent blocks
+of 32 and can overlap the host work of one with the GPU work of the
+other.
+
+~~~bash
+bash research/planck/hmc/modax_pe/planck2018.sh combined164 "$INPUTS" "$WORK" \
+  --chains 64 --endpoint-rows 32 --measure-width --thermal-rodas hydrogen --install
+~~~
+
+For each group of 32 the width control times one full call and two
+half calls on identical encoded starts. It compares all five fields,
+every per-mode status, accepted and rejected attempts, and padded
+warp work. It includes preparation of the observation coefficients
+on the device. It excludes the common thermal calculation, projection
+and score. The recorded first calls include compilation. Four warm
+pairs per group alternate execution order. The optional measurement
+precedes sampling so that the metric can still adapt in the first
+64 rounds. Omit `--measure-width` to skip this initial replay.
+A narrower launch can be faster even if it uses more padded slots.
+Timing the entire sampler is required to measure the tradeoff.
