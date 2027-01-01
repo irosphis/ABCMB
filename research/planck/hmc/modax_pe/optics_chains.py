@@ -13,6 +13,59 @@ import numpy as np
 from .residual_record import PARAMETERS, read
 
 
+def width_replay(log):
+    """Validate and reduce matched endpoint calls outside the chain clock."""
+    replay = log["warp_comparison"]
+    groups = replay["groups"]
+    if log["value_group_size"] != 32 or 32 * len(groups) != log["chains"]:
+        raise ValueError("Unexpected number or size of matched physical batches")
+    times, work = [], []
+    for i, group in enumerate(groups):
+        if len(group) != 4:
+            raise ValueError("Expected four alternating pairs per group")
+        for j, run in enumerate(group):
+            t = [run["seconds"][k] for k in ("16", "32")]
+            order = ["16", "32"] if (i + j) % 2 == 0 else ["32", "16"]
+            counters = np.array([run[k] for k in ("attempts", "slots16", "slots32")])
+            if (
+                run["order"] != order
+                or not np.isfinite(t).all()
+                or min(t) <= 0
+                or not np.isclose(t[0] / t[1], run["ratio"], atol=0, rtol=1e-12)
+                or run["history_values"] != 32 * 164 * 500 * 5
+                or any(
+                    run[k] != 0
+                    for k in ("changed", "max_abs", "changed_modes", "changed_intervals")
+                )
+                or counters.shape != (3, 4)
+                or np.any(counters[0] < 0)
+                or np.any(counters[1:] < counters[0])
+                or np.any(counters[1:] % 32)
+                or (j and not np.array_equal(counters, work[-1]))
+            ):
+                raise ValueError("Unmatched two-call and single-call ODE replay")
+            times.append(t)
+            work.append(counters)
+    t = np.array(times)
+    attempts, narrow, wide = np.sum(work[::4], axis=(0, 2)).tolist()
+    if not wide or not narrow:
+        raise ValueError("Empty ODE workload")
+    return dict(
+        rows=32 * len(groups),
+        pairs=len(times),
+        exact_entries_per_pass=32 * 164 * 500 * 5 * len(groups),
+        median_two_calls_s=float(np.median(t[:, 0])),
+        median_one_call_s=float(np.median(t[:, 1])),
+        median_rate_ratio=float(np.median(t[:, 0] / t[:, 1])),
+        faster_pairs=int(np.sum(t[:, 1] < t[:, 0])),
+        attempts_per_pass=attempts,
+        slots16=narrow,
+        slots32=wide,
+        cold_s=replay["first"],
+        groups=groups,
+    )
+
+
 def measure(path):
     result = path / "results" if (path / "results").is_dir() else path
     machine = path / "cuda" if (path / "cuda").is_dir() else path
@@ -27,30 +80,31 @@ def measure(path):
     stats = read(files / "direct.json")
     contrast = read(files / "class-contrast.json")
     name = stats["run"]["source"]
+    chains = log["chains"]
     with np.load(files / "direct.npz", allow_pickle=False) as f:
         draws = f["x"]
-        if f["names"].tolist() != stats["names"] or draws.shape != (288, 32, 27):
-            raise ValueError("Expect 288 retained states for each of 32 chains")
+        if f["names"].tolist() != stats["names"] or draws.shape != (288, chains, 27):
+            raise ValueError("Expect 288 retained states per chain")
     if (
         log["completed"] != 384
         or log["seed"] != 728391
         or log["lens_reconstruction"]
         or stats["discarded_per_chain"] != 96
         or perf["warm_frame"]["rounds"] != 64
-        or decisions["decisions"] != 384 * 32
-        or log["chains"] != 32
+        or decisions["decisions"] != 384 * chains
+        or chains not in (32, 64)
         or perf["pilot_points"] != 16
         or perf["physical_gradients_per_proposal"] != 0
         or not perf["multiple_try"]
         or perf["foreground_candidates"] != 512
-        or perf["radial_coverage"]["proposals"] != 384 * 32
+        or perf["radial_coverage"]["proposals"] != 384 * chains
         or response["stream_sha256"] != log["stream_sha256"]
-        or response["measured_positions"] != 1536
+        or response["measured_positions"] != 48 * chains
         or contrast["first"] != name
         or contrast["second"] != "Cobaya-CLASS-HMC"
-        or audit["count"] != 3152
+        or audit["count"] != 16 + 2 * chains * (48 + 1)
         or max(audit["max_abs"]) > 1e-7
-        or reverse["paths"] != 256
+        or reverse["paths"] != 8 * chains
         or reverse["lowE_mismatches"]
     ):
         raise ValueError("Incomplete or inconsistent Planck run")
@@ -62,7 +116,7 @@ def measure(path):
     }
     if (
         len(series) != 48
-        or host["calls"] != 768
+        or host["calls"] != log["value_groups"] * 384
         or sum(b["accept"] for b in series) != decisions["acceptances"]
     ):
         raise ValueError("Incomplete queue or decision history")
@@ -127,6 +181,8 @@ def measure(path):
         cpu_scores=audit["count"],
         cpu_component_max_abs=audit["max_abs"],
     )
+    if log.get("warp_comparison"):
+        report["width_replay"] = width_replay(log)
     return report, draws
 
 
