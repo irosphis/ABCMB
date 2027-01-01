@@ -293,3 +293,62 @@ def compare_schedule(service, compiled, batches, *args):
     saved = float(np.median([p["serial"]["elapsed_s"] - p["prefetch"]["elapsed_s"] for p in pairs]))
     service.configure(saved > 0.0)
     return dict(pairs=pairs, median_saving_s=saved, used=service.enabled)
+
+
+def live_work(report):
+    """Count groups at every drift, without a second physical endpoint or an extra solve."""
+    groups, width = report["chain_groups"], report["group_size"]
+    steps, count = report["steps"], report["block"]
+    pilot = report["prefetch_check"]
+    if (
+        groups not in (2, 4)
+        or width != 8
+        or groups * width != report["chains"]
+        or not report.get("live_band")
+        or report.get("pilot_bank")
+        or report.get("integrator") == "split"
+        or pilot["used"] != report["prefetch"]
+        or pilot["used"] != (pilot["median_saving_s"] > 0.0)
+        or len(pilot["pairs"]) != 4
+    ):
+        raise ValueError("Expected the physical live gradient scheduling pilot")
+
+    def check(stats, drifts, enabled):
+        n = drifts * groups
+        q = drifts * (groups - 1) if enabled else 0
+        if (
+            stats["calls"] != n
+            or stats["queued"] != q
+            or not 0 <= stats["ready"] <= q
+            or stats["crossing"] != 0
+            or not np.isfinite(
+                [stats["visible_s"], stats["producer_s"], stats["queued_wait_s"]]
+            ).all()
+            or not 0 <= stats["queued_wait_s"] <= stats["visible_s"]
+            or stats["producer_s"] < 0
+        ):
+            raise ValueError("Incomplete grouped live background schedule")
+
+    for pair in pilot["pairs"]:
+        check(pair["serial"], 1, False)
+        check(pair["prefetch"], 1, True)
+    saved = np.median(
+        [p["serial"]["elapsed_s"] - p["prefetch"]["elapsed_s"] for p in pilot["pairs"]]
+    )
+    if not np.isclose(saved, pilot["median_saving_s"], rtol=1.0e-12, atol=1.0e-12):
+        raise ValueError("Inconsistent paired scheduling times")
+    totals = {}
+    blocks = 0
+    if len(report["series"]) * count != report["completed"]:
+        raise ValueError("Missing production blocks")
+    for b in report["series"]:
+        (stats,) = b["host"]
+        # A resumed job can select the other schedule after a fresh paired replay.
+        enabled = bool(stats["queued"])
+        if not report.get("resumed_blocks", 0) and enabled != pilot["used"]:
+            raise ValueError("The producer diverged from its timing decision")
+        check(stats, count * steps, enabled)
+        blocks += int(enabled)
+        for k, v in stats.items():
+            totals[k] = totals.get(k, 0) + v
+    return dict(force=totals, prefetched_blocks=blocks)

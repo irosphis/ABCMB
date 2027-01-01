@@ -79,6 +79,8 @@ def sample(
     compile_call,
     *,
     after=None,
+    ahead=None,
+    pilot_rows=None,
 ):
     """Include all spectra in the compiled computation. Copy selected skies to disk."""
     out = args.out
@@ -97,6 +99,13 @@ def sample(
     first, report["force_build"] = compile_call(fn, (z, *context))
     result, report["force"] = timed(first, (z, *context), args.warm)
     value, g, parts, ld, x, c, *columns = result
+    if ahead is not None:
+        from .chain_groups import compare_schedule
+
+        probe = np.linalg.solve(np.asarray(root), (pilot_rows - np.asarray(shift)).swapaxes(1, 2))
+        check = compare_schedule(ahead, first, probe.swapaxes(1, 2), *context)
+        report.update(prefetch_check=check, prefetch=check["used"])
+        print("Live force CPU overlap, median saving", check["median_saving_s"], flush=True)
     del first
     reference, baseline = staged
     (_, logdet), pb = jax.vjp(lambda q: physical(q @ root.T)[:2], z)
@@ -260,6 +269,17 @@ def advance(
 
 
 def run(args):
+    if args.chains > 8:
+        from .chain_groups import Ahead
+
+        if not getattr(args, "live_band", False):
+            raise ValueError("Use --live-band for grouped direct HMC")
+        with Ahead() as service:
+            return _run(args, service)
+    return _run(args)
+
+
+def _run(args, ahead=None):
     import modax
     from endpoint import Endpoint
     from lowe_force import LowEForce
@@ -282,6 +302,14 @@ def run(args):
     )
     lowe = LowEForce.read(args.data, names) if args.lowe_secant else None
     start, base, eigen, info = pilot(args.positions, encode, names, args.chains)
+    pilot_rows = None
+    if ahead is not None:
+        from .paired import positions
+
+        _, fixture, _ = positions(args.positions, len(names), 4)
+        lo = info["excluded"]
+        rows = fixture.reshape(-1, len(names))[lo : lo + 4 * args.chains]
+        pilot_rows = encode(rows).reshape(4, args.chains, -1)
     shift = jnp.asarray(encode(start))
     rows = decode(shift)[0]
     np.testing.assert_allclose(start, rows, rtol=1e-12, atol=1e-12)
@@ -341,7 +369,7 @@ def run(args):
     snapshot(out, r)
     if getattr(args, "live_band", False):
         begin_host = time.perf_counter()
-        solver, joint, context = live_band.build(rows[:, :6], opts, out, r)
+        solver, joint, context = live_band.build(rows[:, :6], opts, out, r, ahead=ahead)
         begin_host += r["model_s"]
     else:
         solver, r["model_s"] = measured(
@@ -363,7 +391,7 @@ def run(args):
         r["projection"] = projection.options()
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
-        background_bytes_per_round=r["host"]["bytes"] * args.steps,
+        background_bytes_per_round=r["host"]["bytes"] * args.steps * r.get("chain_groups", 1),
     )
     snapshot(out, r)
     print("Model and host prepared", r["model_s"], r["host_setup_s"], r["host"], flush=True)
@@ -419,6 +447,8 @@ def run(args):
         (terms, grad),
         compile_call,
         after=after,
+        ahead=ahead,
+        pilot_rows=pilot_rows,
     )
 
 
@@ -427,7 +457,7 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("data", type=Path)
     p.add_argument("positions", type=Path)
-    p.add_argument("--chains", type=int, choices=(2, 4, 8), default=8)
+    p.add_argument("--chains", type=int, choices=(2, 4, 8, 16, 32), default=8)
     p.add_argument(
         "--ode-precision",
         choices=("double", "single", "factors"),
@@ -499,6 +529,8 @@ if __name__ == "__main__":
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
     banded = getattr(args, "live_band", False)
+    if args.chains > 8 and not banded:
+        p.error("Use --live-band for groups of eight direct gradients")
     if banded:
         from . import live_band
 

@@ -174,7 +174,10 @@ def live_source(s):
         s.get("endpoint_sky") == "banded-live"
         and s.get("diagnostic_precision")
         and s.get("ode_precision") == "single"
-        and s.get("chains") == 8
+        and s.get("chains") in (8, 16, 32)
+        and s.get("group_size", 8) == 8
+        and s.get("chain_groups", 1) * 8 == s["chains"]
+        and (s["chains"] > 8) == bool(s.get("prefetch_check"))
         and s.get("column_pullback")
         and not s.get("pilot_bank")
         and not s.get("common_grid")
@@ -420,6 +423,16 @@ def analyze(base, out, controls):
         min_cosmology_bulk_per_second=stats["cosmology"]["min_ess_bulk"] / duration,
         min_joint_bulk_per_second=stats["joint"]["min_ess_bulk"] / duration,
     )
+    if s.get("live_band") and s["chains"] > 8:
+        from .chain_groups import live_work
+
+        perf.update(
+            chain_groups=s["chain_groups"],
+            group_size=s["group_size"],
+            prefetch=s["prefetch"],
+            prefetch_check=s["prefetch_check"],
+            production_host=live_work(s),
+        )
     if split:
         from .chain_groups import production_work
 

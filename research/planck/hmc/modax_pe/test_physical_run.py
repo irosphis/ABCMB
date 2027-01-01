@@ -78,6 +78,27 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert spec["sampler"][2] == str(tmp_path)
     assert "53" in spec["sampler"]
     assert not (work / "out").exists()
+    sys.argv.append("--live-band")
+    with pytest.raises(SystemExit):
+        runner.main()
+    sys.argv[1] = "direct"
+    runner.main()
+    live = json.loads((work / "invocation.json").read_text())
+    assert live["preset"] == "live164"
+    assert live["sampler"][4:6] == ["band-hmc", str(bank.resolve())]
+    assert live["sampler"][6:] == "--steps 3 --dt .40 --seed 53 --blocks 3 --block 8".split()
+    sys.argv.extend(["--chains", "32"])
+    runner.main()
+    live = json.loads((work / "invocation.json").read_text())
+    assert live["sampler"][-2:] == ["--chains", "32"]
+    sys.argv[-1] = "64"
+    with pytest.raises(SystemExit):
+        runner.main()
+    del sys.argv[-2:]
+    sys.argv.append("--multiple-try")
+    with pytest.raises(SystemExit):
+        runner.main()
+    del sys.argv[-2:]
     sys.argv.extend(["--multiple-try", "--foreground-means"])
     for mode in runner.SEEDS:
         sys.argv[1] = mode

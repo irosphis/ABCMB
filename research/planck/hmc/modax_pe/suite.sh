@@ -67,7 +67,7 @@ case "${3:-full}" in
         if [[ $3 == band-hmc ]]; then
             shift 4
             run stream 34200 python -m modax_pe.run_stream out/stream "$PLANCK_DATA" "$positions" \
-                --live-band --ode-precision single --chains 8 --host-workers 2 \
+                --live-band --ode-precision single --host-workers 2 \
                 --atomic-rates --early-system --merge-saves --column-pullback \
                 --lowe-secant --foreground 512 "$@"
             test "$(cat stream.exit)" = 0 && test -s out/stream/reverse.npz || exit 4

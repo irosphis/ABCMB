@@ -34,6 +34,26 @@ relative file paths, a null byte after each path and the corresponding
 binary SHA-256 digests. The separate [clipy pin](cu13.txt) provides
 the JAX likelihood code.
 
+## Fresh physical gradients
+
+The `live164` setting uses the [banded physical derivative](BAND-FORCE.md)
+at every BlackJAX drift. It requires only `positions.npz` from the
+input folder. Use either command with a separate fresh work directory.
+The first uses 8 chains and 512 rounds. The second uses 32 chains and
+256 rounds. Both use three Verlet steps per proposal and seed 821379.
+
+~~~bash
+RUN=research/planck/hmc/modax_pe/planck2018.sh
+bash "$RUN" live164 "$INPUTS" "$WORK8" --install
+bash "$RUN" live164 "$INPUTS" "$WORK32" --install --chains 32 --blocks 32
+~~~
+
+For a CPU-only command check replace `--install` with `--prepare-only`.
+The grouped schedule also accepts 16 chains. Each group has eight
+positions. The driver measures serial and overlapped production
+using the same compiled executable. Both paths return fresh physical
+columns. The full-double direct driver remains available separately.
+
 ## Selectable 32-chain settings
 
 Extract the [two sampler inputs](https://drive.google.com/file/d/1gOPZkECUhgkXLuRFhXw7SmW_y6c3cUzb/view)

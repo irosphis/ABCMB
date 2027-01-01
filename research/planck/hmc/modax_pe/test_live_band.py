@@ -97,3 +97,72 @@ def test_symmetric_force_attribution():
     np.testing.assert_allclose(np.stack(attribute(b, a, scale)), -np.stack([diff, sky, columns]))
     np.testing.assert_array_equal(attribute(a, (a[0], b[1], a[2]), scale)[1], 0.0)
     np.testing.assert_array_equal(attribute(a, (b[0], a[1], b[2]), scale)[2], 0.0)
+
+
+@pytest.mark.parametrize("groups", [2, 4])
+def test_physical_groups_queue_per_drift(groups):
+    from .chain_groups import Ahead, compare_schedule, live_work
+
+    x = np.arange(8 * groups * 6, dtype=np.float64).reshape(8 * groups, 6)
+    with Ahead() as worker:
+
+        def cpu(rows):
+            return (np.asarray(rows) ** 2,)
+
+        host = live_band.callback(cpu, x[:8], ahead=worker)
+
+        def evaluate(y):
+            def device(rows, buffers):
+                sky = (buffers[0] + rows)[:, None, :]
+                return sky, jnp.arange(6.0)[:, None, None, None] * sky
+
+            return live_band.grouped(y, host, device, 8, prefetch=True)
+
+        fn = jax.jit(evaluate)
+        c, j = fn(x)
+        np.testing.assert_array_equal(c[:, 0], x * x + x)
+        np.testing.assert_array_equal(j, np.arange(6.0)[:, None, None, None] * np.asarray(c))
+        pilot = compare_schedule(worker, fn, [x + i for i in range(4)])
+        worker.configure(True)
+        start = worker.totals()
+
+        @jax.jit
+        def run(z):
+            def advance(r, i):
+                sky, jac = evaluate(r)
+                return r + i, (sky, jac)
+
+            return jax.lax.scan(advance, z, jnp.ones(6))
+
+        _, (sky, jac) = jax.block_until_ready(run(x))
+        expected = x[None] + np.arange(6)[:, None, None]
+        np.testing.assert_array_equal(sky[:, :, 0], expected**2 + expected)
+        np.testing.assert_array_equal(jac[:, 1], sky)
+        stats = {k: v - start[k] for k, v in worker.totals().items()}
+        assert stats["queued"] == 6 * (groups - 1) and worker.pending is None
+        report = dict(
+            live_band=True,
+            host_counters=worker.counters,
+            chains=groups * 8,
+            group_size=8,
+            chain_groups=groups,
+            block=2,
+            steps=3,
+            completed=2,
+            prefetch_check=pilot,
+            prefetch=pilot["used"],
+            resumed_blocks=1,
+            series=[dict(host=[stats])],
+        )
+        assert live_work(report)["force"]["calls"] == 6 * groups
+        stats["queued"] -= 1
+        with pytest.raises(ValueError):
+            live_work(report)
+
+
+def test_reject_implicit_host_serialization():
+    rows = jnp.ones((16, 6))
+    with pytest.raises(ValueError):
+        live_band.grouped(rows, None, None, 8, prefetch=False)
+    with pytest.raises(ValueError):
+        live_band.grouped(rows[:6], None, None, 8, prefetch=True)

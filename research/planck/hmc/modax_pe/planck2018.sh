@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Reproduce one of the measured 32-chain ABCMB/Planck 2018 configurations.
-# The Python driver checks the two inputs, the ESA files and the GPU environment.
+# Launch a physical ABCMB/Planck 2018 chain with a stored or a live response.
+# The Python driver verifies the required inputs, ESA files and GPU environment.
 set -euo pipefail
 if (( $# < 3 )); then
-    echo "Usage: bash planck2018.sh {time224|band200|weighted164|combined164} INPUTS WORK [--prepare-only|--install] [--data PATH]" >&2
+    echo "Usage: bash planck2018.sh {time224|band200|weighted164|combined164|live164} INPUTS WORK [--prepare-only|--install] [--data PATH]" >&2
     exit 2
 fi
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -12,6 +12,8 @@ inputs=$2
 work=$3
 shift 3
 case "$profile" in
+    live164) exec python "$here/physical_run.py" direct "$work" --live-band \
+              --positions "$inputs/positions.npz" --blocks 64 --seed 821379 "$@" ;;
     time224) optics=(--endpoint-sky ordered-offset-batch --primary-spline quintic
               --common-grid --single-tables --fp32-source-products --time-panels) ;;
     band200) optics=(--projection-profile disco) ;;

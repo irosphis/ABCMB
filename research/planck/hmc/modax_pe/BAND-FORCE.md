@@ -173,3 +173,37 @@ mixed-precision numerical endpoint used by the joint operator.
 A failed solve or out-of-band distance invalidates the block.
 The previous [direct T4 run](STREAM.md) is the full-double control
 with the same step count, step size and seed.
+
+
+## Overlap within a live Verlet drift
+
+The [driver](RUN.md#fresh-physical-gradients) also accepts 16 or 32
+chains. At a given drift all the new positions are known before the
+first spectrum is evaluated. Partition them into groups of eight.
+While the current group evolves on the GPU, the two CPU workers
+prepare the next group's fresh expansion, recombination and derivative
+buffers. An ordered JAX callback checks the next group's complete
+six-parameter input against the exact bytes of the pending request.
+At most one request can be pending. The queue drains before every
+new drift. The foreground update reuses the final six physical
+columns after the Metropolis decision. The metric, momentum draws
+and acceptance decisions still apply to the entire population.
+
+For equal-sized groups, let $H$ be CPU time, $G$ be device time
+and $m$ the number of groups per drift. Ignoring other costs,
+serial execution takes $m(H+G)$. With overlap the expected time is
+$H+G+(m-1)\max(H,G)$. The first history and last device evaluation
+remain exposed. Increasing the number of independent chains changes
+the curvature estimate and the random streams. Compare the two
+schedules at the same inputs to isolate the effect of overlap.
+
+Four pilot batches use alternating execution order. Both schedules
+must give bitwise identical values, forces, scores, coordinates, spectra
+and derivative columns on every batch. The driver selects overlap only
+on a positive median saving. No pilot proposal enters the chain.
+[The host counters](chain_groups.py) check the actual number of
+computations, queued results and completed previews within every
+recorded block. For $m$ groups, three drifts and eight rounds there
+must be $24m$ host calculations and $24(m-1)$ queued results when
+overlap is enabled. All diagnostics exclude the pilot and reverse
+block from these counts.

@@ -265,10 +265,15 @@ def main():
     p.add_argument("--blocks", type=int, default=64)
     p.add_argument("--seed", type=int)
     p.add_argument(
+        "--live-band",
+        action="store_true",
+        help="Use the eight-chain direct schedule with fresh 164-mode physical gradients",
+    )
+    p.add_argument(
         "--chains",
         choices=(8, 16, 32, 64),
         type=int,
-        help="Default 8 for direct, 16 for split. A verified derivative bank also supports 32 or 64",
+        help="Default 8 for direct, 16 for split. Use --live-band for 16 or 32 direct chains",
     )
     p.add_argument("--pilot-bank", type=Path, help="Trusted response derivative file")
     p.add_argument("--bank-sha256", help="Expected digest of the derivative file")
@@ -381,6 +386,14 @@ def main():
         p.error("Use --bounded-build with a live split schedule")
     check_spline(p, args)
     check_frame(p, args)
+    if args.live_band and (
+        args.schedule != "direct"
+        or args.endpoint_sky != "packed"
+        or args.primary_spline
+        or args.multiple_try
+        or args.foreground_means
+    ):
+        p.error("Use --live-band with direct and its standard foreground and projection options")
     work = args.work.resolve()
     if (work / "out").exists() or (work / "analysis").exists():
         p.error("Use an unused run directory, including for a continuation")
@@ -419,8 +432,11 @@ def main():
             )
         except ValueError as exc:
             p.error(str(exc))
+    elif args.live_band:
+        if chains not in (8, 16, 32):
+            p.error("Live physical groups support 8, 16 or 32 chains")
     elif chains != default_chains:
-        p.error("Changing the population requires a verified response bank")
+        p.error("Changing the population requires the live band or a verified response bank")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid
@@ -450,7 +466,17 @@ def main():
         str(args.positions.resolve()),
         *flags(args.schedule, args.blocks, args.seed),
     ]
-    command[command.index("--endpoint-sky") + 1] = args.endpoint_sky
+    if args.live_band:
+        # The suite owns the physical flags, overlay and CUDA prebuild. Read the
+        # trajectory and random stream from the same recipe as the FP64 arm.
+        selected = ("--steps", "--dt", "--seed", "--blocks", "--block")
+        trajectory = [(f, command[command.index(f) + 1]) for f in selected]
+        command[4] = "band-hmc"
+        command[6:] = [s for pair in trajectory for s in pair]
+        if chains != 8:
+            command.extend(["--chains", str(chains)])
+    else:
+        command[command.index("--endpoint-sky") + 1] = args.endpoint_sky
     if args.bounded_build:
         command.append("--bounded-build")
     if args.primary_spline:
@@ -522,7 +548,7 @@ def main():
             args.reference.with_suffix(suffix).resolve(strict=True)
         analyze.append(str(args.reference.resolve()))
     record = dict(
-        preset=args.schedule,
+        preset="live164" if args.live_band else args.schedule,
         physical_device=args.device,
         sampler=command,
         analyze=analyze,

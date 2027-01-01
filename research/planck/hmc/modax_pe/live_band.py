@@ -9,9 +9,9 @@ from .measure import digest
 
 
 def check(args):
-    """Only allow the measured eight-row derivative and optical configuration."""
+    """The derivative and optical kernels always see complete groups of eight."""
     if not (
-        args.chains == band_force.N
+        args.chains in (band_force.N, 2 * band_force.N, 4 * band_force.N)
         and args.ode_precision == "single"
         and args.host_workers == 2
         and args.wave_tiles == 1
@@ -52,10 +52,13 @@ def checked(c, columns, status, relative_distance, margin):
     )
 
 
-def callback(cpu, sample):
+def callback(cpu, sample, *, ahead=None):
     """Use the same CPU buffer shapes as the independently timed physical solve."""
     example = cpu(np.asarray(sample))
     buffers = jax.tree.map(lambda t: jax.ShapeDtypeStruct(t.shape, t.dtype), example)
+
+    if ahead is not None:
+        return ahead.bind(cpu, buffers)
 
     def host(y):
         return jax.pure_callback(cpu, buffers, y, vmap_method="sequential")
@@ -63,12 +66,32 @@ def callback(cpu, sample):
     return host
 
 
-def build(rows, opts, out, report):
+def grouped(rows, host, device, width, *, prefetch):
+    """Use one device history buffer and at most one pending exact CPU group."""
+    from .chain_groups import evaluate
+
+    if rows.ndim != 2 or rows.shape[1] != 6 or len(rows) % width:
+        raise ValueError("Group complete physical rows")
+    groups = len(rows) // width
+    if groups not in (1, 2, 4) or prefetch != (groups > 1):
+        raise ValueError("Only grouped physical gradients use ordered CPU lookahead")
+    return evaluate(rows, host, device, groups, prefetch=prefetch, columns=True)
+
+
+def build(rows, opts, out, report, *, ahead=None):
+    width = band_force.N
+    if (len(rows) > width) != (ahead is not None):
+        raise ValueError("The live CPU queue must match the physical group layout")
+    sample = rows[:width]
     log = {}
     solver, cpu, prep, evolve, jacobian, geometry, _ = band_force.build_physics(
-        rows, opts, out, log
+        sample, opts, out, log
     )
-    host = callback(cpu, rows)
+    host = callback(cpu, sample, ahead=ahead)
+    if ahead is not None:
+        report.update(
+            chain_groups=len(rows) // width, group_size=width, host_counters=ahead.counters
+        )
     margin = log["common"]["schedule"]["margin"]
     reference = geometry[0]
     signature = dict(
@@ -94,10 +117,13 @@ def build(rows, opts, out, report):
     )
 
     def joint(y, data):
-        physical, bg = prep(host(y))
-        history, status, _ = evolve(*physical)
-        c, jac = jacobian(history, physical[-1], bg, data)
-        distance, _ = pipeline.geometry(solver.model.SS, bg[0], physical[-1])
-        return checked(c, jac, status, distance[:, 0] / data[0].chi[0], margin)
+        def device(_, buffers):
+            physical, bg = prep(buffers)
+            history, status, _ = evolve(*physical)
+            c, jac = jacobian(history, physical[-1], bg, data)
+            distance, _ = pipeline.geometry(solver.model.SS, bg[0], physical[-1])
+            return checked(c, jac, status, distance[:, 0] / data[0].chi[0], margin)
+
+        return grouped(y, host, device, width, prefetch=ahead is not None)
 
     return solver, joint, (geometry,)
