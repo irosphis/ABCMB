@@ -108,6 +108,68 @@ found a comparable change from tightening CLASS alone on a different
 sample. These runs do not establish agreement at the level of Monte
 Carlo error for every parameter.
 
+## Testing the offset on the actual hydrogen chain
+
+[Paired means for all 27 parameters](observer-class-paired.json) ·
+[Estimator](../reference/paired_means.py) · [CLASS driver](../reference/paired_optics.py)
+
+For the hydrogen Rodas5P sample above, CLASS recomputed the full
+lensed theory and the likelihood at every eighth retained point of
+each chain. All 1,152 positions were distinct. Define
+$w_i=\exp(\ell_i^{\rm CLASS,base}-\ell_i^{\rm ABCMB})$ and estimate
+the change of measure using
+
+$$
+\widehat\Delta_q = \frac{\sum_i w_i q_i}{\sum_i w_i}
+                    -\frac{1}{1152}\sum_i q_i .
+$$
+
+Add this estimate to the mean of all 9,216 ABCMB draws. Compare the
+prediction with a different, independently sampled CLASS base chain
+under the same prior. Jackknife the prediction by removing one complete
+ABCMB chain from both terms at once. The final error includes Monte
+Carlo uncertainty in the independent reference. The two middle columns
+are in ABCMB posterior standard deviations. The first column gives the
+unadjusted difference, also in posterior standard deviations.
+
+| Coordinate | ABCMB minus CLASS | Estimated shift to CLASS | SE of shift | Adjusted residual in pooled MCSE |
+|---|---:|---:|---:|---:|
+| $\omega_b$ | +0.00259 | +0.01742 | 0.01004 | +0.80 |
+| $\omega_c$ | +0.04537 | −0.04531 | 0.00842 | +0.003 |
+| $h$ | −0.05094 | +0.05677 | 0.00847 | +0.23 |
+| $\tau$ | +0.02944 | −0.00704 | 0.00832 | +0.81 |
+| $\ln(10^{10} A_s)$ | +0.03017 | −0.00454 | 0.00720 | +0.95 |
+| $n_s$ | −0.08346 | +0.09560 | 0.00851 | +0.47 |
+
+The raw difference and the shift have opposite signs for tilt.
+The adjusted residual is +0.01213 posterior SD. All six adjusted
+residuals are below one pooled MCSE. The largest across all 27 is
+2.21 for the 100 GHz dust amplitude. This checks whether the measured
+likelihood differences explain the chain offset. Only the original,
+unadjusted sample is shown in the corner plot.
+
+The mean CLASS minus ABCMB score was 0.20489. The centered RMS was
+0.29084 and the weight-only Kish fraction was 0.92164. The three
+component standard deviations were 0.28934, 0.00556 and 0.00372.
+SimAll changed at 777 positions. This result refers to CLASS base.
+The [independent resolution calculation](PROFILE-EFFECTS.md) uses
+a different set of positions.
+
+Extract the following archives into one directory, verify the
+manifest and run the estimator from the pinned CPU environment.
+
+~~~bash
+sha256sum -c MANIFEST.sha256
+python -m reference.paired_means class-base analysis check.json
+cmp check.json paired-means.json
+~~~
+
+| Archive | Bytes | SHA-256 |
+|---|---:|---|
+| [Part 1](https://drive.google.com/file/d/1SXQ4SkDHGoaAKsMhu0l7VZCOLXBSLoTl/view) | 86337911 | `dab93f587ce23ad3c804dcf6845b65a6fff3d2fe21cfd8ab311a886fa44372ff` |
+| [Part 2](https://drive.google.com/file/d/1zTlMr9yIjmOZsNRPaM4cHcyrdMq4oTR-/view) | 88359035 | `ca0313eb61eb8c2032ffbff9f4754b2c8cbc24f2ba6023e46398544552b6a6fd` |
+| [Part 3](https://drive.google.com/file/d/1D1gJ0vx26_LJyiA2D_oMsLyaawGN3Lv0/view) | 4944802 | `afd9880b4d62d8173dd776e39c8358622bb6d209211ec6e95d8958161ecb023b` |
+
 ## A one-ULP return error
 
 [Stored and fresh ratios](endpoint-balance.json) · [Independent density check](endpoint_balance.py) · [Thermal input pairs](thermal-neighbours.json)
