@@ -106,8 +106,8 @@ def check_frame(parser, args):
 def spline_option(parser):
     parser.add_argument(
         "--evolution-profile",
-        choices=("weighted200", "weighted164"),
-        help="Use a source-weighted SSS solve with 200 or 164 ABCMB modes and banded projection.",
+        choices=("weighted200", "weighted164", "combined164"),
+        help="Select the weighted 200- or 164-mode grid, or combined164 for the growth cap and five fields.",
     )
     parser.add_argument(
         "--projection-profile",
@@ -164,7 +164,7 @@ def check_spline(parser, args):
     evolution = getattr(args, "evolution_profile", None)
     if evolution is not None:
         if (
-            evolution not in ("weighted200", "weighted164")
+            evolution not in ("weighted200", "weighted164", "combined164")
             or getattr(args, "phase_precision", None) not in (None, "sss")
             or getattr(args, "projection_profile", None) not in (None, "disco")
             or not getattr(args, "pilot_bank", None)

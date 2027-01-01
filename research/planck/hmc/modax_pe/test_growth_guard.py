@@ -40,6 +40,7 @@ def test_reversible_copy(tmp_path, monkeypatch):
     record = step_limit.describe()
     assert record["physical_sources"] and record["ceiling_scope"] == "growth"
     assert record["guard"] == guard.settings()
+    assert record == guard.kernel()
     text = path.read_text()
     assert guard.transform(guard.transform(text, undo=True)) == text
     # The pinned MLIR backend rejects 3-argument min after type inference.
@@ -64,3 +65,36 @@ def test_balanced_arms():
     order = np.array([[a for a, _ in schedule(i, systems)] for i in range(4)])
     for rank in order.T:
         assert set(rank) == set(ARMS)
+
+
+def test_history_accounting_and_warmup_schedule():
+    from .growth_replay import ARMS
+    from .optics_record import growth_details
+    from .primary_replay import schedule
+
+    spec = dict(
+        history_fields={key: (5 if direct else 25) for key, (_, direct) in ARMS.items()},
+        guard=guard.settings(),
+        profile=dict(name="weighted164", modes=164, waves="test"),
+    )
+    log = dict(
+        batch=16,
+        wave_sha256="test",
+        common={"growth_replay": spec},
+        refinement=dict(guard=guard.settings(), physical_sources=True, ceiling_scope="growth"),
+    )
+    systems = {k: [k] for k in ARMS}
+    counters = dict(trials=12, rejected=1, phase_trials=[5, 2, 3, 2], phase_rejected=[0, 0, 1, 0])
+    clocks = {
+        str(i): dict(order=schedule(i, systems), **{k: counters.copy() for k in systems})
+        for i in range(72)
+    }
+    stats = growth_details(log, list(ARMS), clocks)
+    assert stats["history_bytes"]["weighted164"] == 262400000
+    assert stats["history_bytes"]["direct164"] == 52480000
+    clocks["12"]["direct164"]["rejected"] = 0
+    with pytest.raises(ValueError, match="interval"):
+        growth_details(log, list(ARMS), clocks)
+    clocks["12"] = clocks["13"]
+    with pytest.raises(ValueError, match="Unbalanced"):
+        growth_details(log, list(ARMS), clocks)

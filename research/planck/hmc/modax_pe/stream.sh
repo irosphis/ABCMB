@@ -53,7 +53,15 @@ for flag in "$@"; do
         break
     fi
 done
-python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03 "${kernel_flags[@]}"
+if [[ " $* " == *" --evolution-profile combined164 "* || " $* " == *" --evolution-profile=combined164 "* ]]; then
+    if [[ $driver != modax_pe.run_split || ${kernel_flags[*]} != "--selected-saves" ]]; then
+        echo "Use the combined observer only in the selected-save split driver"
+        exit 2
+    fi
+    python -m modax_pe.growth_guard "$root/scratch/stream-src"
+else
+    python -m modax_pe.step_limit "$root/scratch/stream-src" --step 0.03 "${kernel_flags[@]}"
+fi
 export PYTHONPATH="$root/scratch/stream-src:$PYTHONPATH"
 export NUMBA_CACHE_DIR="$root/cache-stream"
 export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

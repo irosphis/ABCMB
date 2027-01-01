@@ -88,6 +88,12 @@ CAPTION.update({
 })
 
 
+CAPTION.update({
+    key + "-combined164": title.split(", ")[0] + ", 164 modes, growth cap, five fields"
+    for key, title in CAPTION.items() if key.endswith("-disco")
+})
+
+
 def legend(run):
     """Keep the algorithm, numerical options and sample counts on distinct lines."""
     method, _, details = CAPTION[run["source"]].partition(", ")

@@ -19,6 +19,18 @@ def settings():
     return dict(base=BASE, limit=LIMIT, phase=PHASE, radiation=RADIATION)
 
 
+def kernel():
+    """Verified hash of the marked source overlay, including the five-channel hook."""
+    return dict(
+        source_sha256="79c9c454666fd040c16a0812cc0736c51491f860a02f5746c2a334a5cefcc6eb",
+        max_step=BASE,
+        ceiling_scope="growth",
+        guard=settings(),
+        physical_sources=True,
+        saves="selection",
+    )
+
+
 def growth(z):
     """Amplification of the autonomous scalar equation for one modax Rodas5P step."""
     from modax import _rodas5P as R

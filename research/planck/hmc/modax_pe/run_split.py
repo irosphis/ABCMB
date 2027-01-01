@@ -275,7 +275,12 @@ def _run(args, ahead, finish=None):
         from .double_launch import TARGET
         from .phase_precision import policy
 
-        if r["kernel"]["source_sha256"] != TARGET:
+        if args.evolution_profile == "combined164":
+            from .growth_guard import kernel
+
+            if args.phase_precision != "sss" or r["kernel"] != kernel():
+                raise ValueError("Use the verified growth overlay and five-channel observer")
+        elif r["kernel"]["source_sha256"] != TARGET:
             raise ValueError("Phase trials require the nominal selected-save value kernel")
         code = args.phase_precision
         r.update(
@@ -300,7 +305,7 @@ def _run(args, ahead, finish=None):
     evolution = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
     r["external_ode"] = bank is not None and args.modax_endpoint
     design = None
-    if args.evolution_profile == "weighted164":
+    if args.evolution_profile in ("weighted164", "combined164"):
         from .mode_budget import DESIGN
 
         design = DESIGN

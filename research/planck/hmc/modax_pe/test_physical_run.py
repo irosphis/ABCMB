@@ -192,6 +192,14 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
                     ):
                         assert probe.count(flag) == int(flag in options)
                     del command[-len(options) :]
+                if trial == "sss":
+                    command.extend(["--evolution-profile", "combined164"])
+                    runner.main()
+                    new = json.loads((work / "invocation.json").read_text())["sampler"]
+                    assert new[new.index("--evolution-profile") + 1] == "combined164"
+                    assert new[new.index("--projection-profile") + 1] == "disco"
+                    assert new[6:9] == ["--split", "--selected-saves", "--chains"]
+                    del command[-2:]
             del command[-2:]
         command[command.index("--endpoint-sky") + 1] = "ordered-combined"
         assert not set(("--source-window", "--stage-storage", "--directed")).intersection(recipe)

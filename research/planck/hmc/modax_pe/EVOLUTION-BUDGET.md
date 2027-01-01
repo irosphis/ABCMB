@@ -141,7 +141,9 @@ mode count this is still 2.30 times as long. In particular, the first
 interval alone consumes about 248 of the 456 trials per mode in the
 last arm. Its contribution to elapsed time depends on thread
 divergence and the size of the active kinetic system. Counting
-trials alone would miss both costs.
+trials alone would miss both costs. A [growth and phase cap with a
+five-channel observer](GROWTH-GUARD.md) directly addresses the early
+step count and the volume of data written at the output times.
 
 The four-arm job peaked at a sampled 4,859 MiB on one Tesla T4.
 Time from the measurement program to the end of the replay was

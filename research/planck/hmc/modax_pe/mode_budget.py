@@ -8,11 +8,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from . import pipeline, source_control
+from . import pipeline, source_control, growth_guard
 from .measure import digest
 
 
 DESIGN = Path(__file__).with_name("lcdm148.json")
+SIZES = {"weighted200": 200, "weighted164": 164, "combined164": 164}
 COUNTS = {200: (45, 40, 40, 35, 28), 164: (33, 28, 28, 35, 28)}
 
 
@@ -24,7 +25,7 @@ def methods(controller):
 
 def physical_record(name, model):
     """Freeze the physical wave grid and the error weights with the chain."""
-    n = {"weighted200": 200, "weighted164": 164}[name]
+    n = SIZES[name]
     k = np.asarray(model.PE.k_axis_perturbations)
     if (
         k.shape != (n,)
@@ -43,15 +44,20 @@ def physical_record(name, model):
         interpolation=digest(model.SS.k_node_matrix),
         counts=list(COUNTS[n]),
     )
+    if name == "combined164":
+        result.update(controller="guarded", guard=growth_guard.settings(), history_fields=5)
     return result
 
 
 def check_physical(record):
     name = record["name"]
-    n = {"weighted200": 200, "weighted164": 164}.get(name)
+    n = SIZES.get(name)
+    combined = name == "combined164"
     if (
         n is None
-        or record["controller"] != "weighted"
+        or record["controller"] != ("guarded" if combined else "weighted")
+        or record.get("guard") != (growth_guard.settings() if combined else None)
+        or record.get("history_fields") != (5 if combined else None)
         or record["modes"] != n
         or record["cmb"] != n - 16
         or record["counts"] != list(COUNTS[n])

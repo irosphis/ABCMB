@@ -161,6 +161,13 @@ def build(
     log["saha_panels"] = args.saha_panels
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)
+    five = getattr(args, "evolution_profile", None) == "combined164"
+    if five:
+        from . import source_tiles
+
+        if not (offline and mode == "sss" and args.common_grid and compare_values is None):
+            raise ValueError("Use the five-field observer in a frozen, banded SSS solve")
+        decode = source_tiles.decoder(jnp.asarray(k))
     groups = args.chain_groups
     if groups < 1 or len(example) % (2 * groups) or bool(ahead) != args.prefetch:
         raise ValueError("Unexpected chain group layout")
@@ -264,6 +271,10 @@ def build(
             target_options["evolution_profile"] = setting
             control = setting["controller"]
         direct = solve(k, len(value_example), target_opts, value_ffi=launch, controller=control)
+        if five:
+            from .growth_replay import engine
+
+            direct = engine(solver.model, direct)
 
         if compare_width:
             narrow = solve(k, len(example), target_opts, value_ffi=launch, controller=control)
@@ -285,8 +296,10 @@ def build(
                 )
                 print("Paired perturbation width replay complete", flush=True)
 
-        def accept(table, start, cut, initial, saves, waves):
-            h, status, _ = direct(table, start, cut, initial, saves)
+        def accept(table, start, cut, initial, saves, waves, *context):
+            h, status, _ = direct(table, start, cut, initial, saves, *context)
+            if five and h.shape != (1, len(value_example), 164, 500, 5):
+                raise ValueError("The compact SSS observer must emit exactly five physical fields")
             return h, status
 
     from .endpoint_plan import projection_pair
@@ -339,7 +352,8 @@ def build(
     def value(y, arrays, *, queue=()):
         def one(rows, prepared):
             physical, background = prep(prepared)
-            h, stats = accept(*physical, pe.k_axis_perturbations)
+            observer = (background[0],) if five else ()
+            h, stats = accept(*physical, pe.k_axis_perturbations, *observer)
             context = (physical[-1], background, arrays)
             if common:
                 c, ratio = full(h, *context)

@@ -34,7 +34,7 @@ relative file paths, a null byte after each path and the corresponding
 binary SHA-256 digests. The separate [clipy pin](cu13.txt) provides
 the JAX likelihood code.
 
-## Three measured 32-chain settings
+## Selectable 32-chain settings
 
 Extract the [two sampler inputs](https://drive.google.com/file/d/1gOPZkECUhgkXLuRFhXw7SmW_y6c3cUzb/view)
 into `$INPUTS`. The owner's Drive permission is required. Alternatively
@@ -60,13 +60,22 @@ Choose a new work directory for each configuration.
 | `time224` | 200 | 224 | Full | Original |
 | `band200` | 200 | 120 | Compact | Original |
 | `weighted164` | 164 | 120 | Compact | Source-weighted |
+| `combined164` | 164 | 120 | Compact | Source-weighted, growth cap, five fields |
 
 These choices preserve the original ABCMB equations and full Planck
-data vector. All three are mixed-precision research settings. None
+data vector. All four are mixed-precision research settings. None
 is an all-FP64 reference. The [matched runs](BANDED-CHAINS.md) give
 sampling rates, parameter constraints and the residuals against
 CLASS. The generated sampler arguments matched the three archived
 launches after normalizing the local path to the verified bank.
+
+Select `combined164` for a [guarded early interval and five saved
+fields](GROWTH-GUARD.md). It uses the same two input files, proposal,
+chain layout and original SimAll acceptance test as `weighted164`.
+The driver builds a different marked modax source copy. Use a fresh
+work directory so the CUDA stages match that copy. Only the
+acceptance solve uses this option. A physical-gradient run has its
+own [separate profile](BAND-FORCE.md).
 
 ## Commands
 

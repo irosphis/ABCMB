@@ -44,6 +44,12 @@ def validate_split(s):
         from .phase_precision import policy
 
         expected = dict(source_sha256=TARGET, max_step=0.03, saves="selection")
+        if (options.get("evolution_profile") or {}).get("name") == "combined164":
+            from .growth_guard import kernel
+
+            if mode != "sss":
+                raise ValueError("Use the combined observer only with single-precision stages")
+            expected = kernel()
         if not (
             mode in ("dss", "sss")
             and s["endpoint"] == "modax Rodas5P " + mode.upper()

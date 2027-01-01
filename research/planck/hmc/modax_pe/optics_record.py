@@ -32,6 +32,51 @@ def ratio(x, y):
     )
 
 
+def growth_details(log, tags, clocks):
+    """Recover the physical histories and verify the balanced order without JAX."""
+    spec = log["common"].get("growth_replay")
+    if spec is None:
+        return {}
+    n = log["batch"]
+    fields = {"weighted164": 25, "guarded164": 25, "direct164": 5, "combined164": 5}
+    profile = spec["profile"]
+    if (
+        tags != list(fields)
+        or spec["history_fields"] != fields
+        or profile["modes"] != 164
+        or profile["name"] != "weighted164"
+        or profile["waves"] != log["wave_sha256"]
+        or spec["guard"] != log["refinement"].get("guard")
+        or not log["refinement"].get("physical_sources")
+        or log["refinement"]["ceiling_scope"] != "growth"
+    ):
+        raise ValueError("Inconsistent history layout or early step setting")
+    launches = np.zeros((4, 4), dtype=int)
+    for i in range(72):
+        row = clocks[str(i)]
+        order = row["order"]
+        if len(order) != 4 or sorted(a for a, _ in order) != sorted(tags):
+            raise ValueError("Each group must run all four physical variants")
+        for j, (a, selected) in enumerate(order):
+            trial = row[a]
+            if selected != [a] or any(
+                sum(trial["phase_" + k]) != trial[k] for k in ("trials", "rejected")
+            ):
+                raise ValueError("Missing physical interval counters")
+            if i >= 12:
+                launches[tags.index(a), j] += 1
+    if not np.all(launches == 15):
+        raise ValueError("Unbalanced warm launch order")
+    return dict(
+        growth_replay=spec,
+        kernel=log["refinement"],
+        history_bytes={
+            k: int(n * profile["modes"] * 500 * count * 8) for k, count in fields.items()
+        },
+        launch_counts=launches.tolist(),
+    )
+
+
 def summarize(folder, disco):
     """Read a local run or the extracted numeric archive."""
     results = folder / "results" if (folder / "results").is_dir() else folder
@@ -124,6 +169,7 @@ def summarize(folder, disco):
             )
     return dict(
         code=revision,
+        **growth_details(log, tags, clocks),
         methods=stats,
         paired=matched,
         components=checks,

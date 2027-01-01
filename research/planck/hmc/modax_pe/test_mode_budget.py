@@ -39,14 +39,14 @@ def test_high_modes_and_columns():
         mode_budget.check_grids(full, small)
 
 
-@pytest.mark.parametrize("n", [200, 164])
-def test_weighted_endpoint_contract(n):
+@pytest.mark.parametrize("name", list(mode_budget.SIZES))
+def test_weighted_endpoint_contract(name):
     import argparse
     from .endpoint_plan import check_spline, spline_option
 
     parser = argparse.ArgumentParser()
     spline_option(parser)
-    name = "weighted" + str(n)
+    n = mode_budget.SIZES[name]
     args = parser.parse_args(["--evolution-profile", name])
     with pytest.raises(SystemExit):
         check_spline(parser, args)
@@ -62,6 +62,14 @@ def test_weighted_endpoint_contract(n):
     model = grid(str(mode_budget.DESIGN) if n == 164 else knodes.DEFAULT_DESIGN)
     record = mode_budget.physical_record(name, model)
     assert mode_budget.check_physical(record) == name
+    if name == "combined164":
+        assert record["controller"] == "guarded" and record["history_fields"] == 5
+        for override in ({"history_fields": 25}, {"guard": {}}, {"controller": "weighted"}):
+            with pytest.raises(ValueError):
+                mode_budget.check_physical(dict(record, **override))
+    else:
+        with pytest.raises(ValueError):
+            mode_budget.check_physical(dict(record, history_fields=5))
     with pytest.raises(ValueError):
         mode_budget.check_physical(dict(record, cmb=n))
     with pytest.raises(ValueError):
