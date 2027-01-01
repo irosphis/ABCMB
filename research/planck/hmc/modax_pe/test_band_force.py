@@ -33,3 +33,27 @@ def test_no_silent_failure():
         validate(c, p, grad, flags)
     with pytest.raises(ValueError):
         evolution.solve([0.16], 1, controller="weighted_response")
+
+
+def test_response_host_contract():
+    import jax.numpy as jnp
+    from .band_force import prepare_background
+
+    rows = np.arange(48, dtype=np.float64).reshape(8, 6)
+
+    def background(x, dual):
+        assert dual
+        return x, jnp.stack([x + i for i in range(4)]), jnp.stack([x + i for i in range(6)])
+
+    def encode(z, dz):
+        return jnp.concatenate([z[None], dz])
+
+    cpu, prep, info = prepare_background(background, encode, rows)
+    assert info["buffers"] == 1
+    first = rows + 3
+    physical, (z, dz, dp) = prep(cpu(first))
+    assert physical.shape == (5, 8, 6)
+    np.testing.assert_array_equal(z, first)
+    np.testing.assert_array_equal(physical[0], first)
+    np.testing.assert_array_equal(dz, physical[1:])
+    np.testing.assert_array_equal(dp[5], first + 5)

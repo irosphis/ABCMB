@@ -63,6 +63,12 @@ def relative(a, b):
     return float(np.linalg.norm(a - b) / max(np.linalg.norm(a), 1.0e-30))
 
 
+def prepare_background(native, encode, sample):
+    """Build the two-worker producer and one device-side table encoder."""
+    (cpu, unpack), info = paired_background(native, sample, dual=True, split=True, workers=2)
+    return cpu, pipeline.prepare_pairs(unpack, encode), info
+
+
 def angular_tables(ss, chi, measure, clock):
     from projection import compact_projector, compact_lens, lens_map
     from projection.multipoles import basis, matrix, replace as with_matrix
@@ -141,8 +147,7 @@ def run(args):
         integral_order=4,
         external_ode=True,
     )
-    cpu, unpack = paired_background(native, x[0, :, :6], dual=True, split=True, workers=2)
-    prep = pipeline.prepare_pairs(unpack, encode)
+    cpu, prep, log["background"] = prepare_background(native, encode, x[0, :, :6])
     chi, measure, clock = reference(solver, cpu, prep, N, with_clock=True)
     log["host_setup_s"] = time.perf_counter() - start
     save(out, "reference", chi=chi, measure=measure, k=grid)
@@ -164,7 +169,7 @@ def run(args):
         return cpu(rows[:, :6])
 
     def evolution(host):
-        physical, bg = prep(jax.device_put(host, device))
+        physical, bg = jax.block_until_ready(prep(jax.device_put(host, device)))
         (h, flags, work), dt = measured(evolve, *physical)
         return (h, physical[-1], bg), flags, work, dt
 
