@@ -55,6 +55,7 @@ def _specialization(
     physical_sources=False,
     shared_steps=False,
     lane_output=False,
+    reuse_padding=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -180,6 +181,22 @@ def _specialization(
         ):
             raise ValueError("Use a reduced FP64 or stable FP32 value system")
         hook._abcmb_sources = slots(sub.active, sub.frozen)
+    if reuse_padding:
+        from modax import _generated
+
+        if not (
+            getattr(_generated, "ABCMB_REUSE_PADDING", False)
+            and phase is not None
+            and directions == 1
+            and compact
+            and split_quotients
+            and lu == "fp32"
+            and time_axis == "log"
+            and modax.precision == "single"
+            and not (physical_sources or lane_output or full_saves_control or shared_steps)
+        ):
+            raise ValueError("Load the isolated selected-save response overlay")
+        hook._abcmb_reuse_padding = True
     block = modax.Block(
         callback,
         method=method,
@@ -210,7 +227,14 @@ def _specialization(
 
 
 def launch_plan(
-    config, directions, phase, *, physical_sources=False, shared_steps=False, lane_output=False
+    config,
+    directions,
+    phase,
+    *,
+    physical_sources=False,
+    shared_steps=False,
+    lane_output=False,
+    reuse_padding=False,
 ):
     """One definition of the CUDA interval variant for profiling and ahead-of-time compilation."""
     from .groups import sizes
@@ -240,6 +264,7 @@ def launch_plan(
         physical_sources,
         shared_steps and tag == "early",
         lane_output,
+        reuse_padding,
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -349,6 +374,7 @@ def segment(
     prefix_only=False,
     shared_steps=False,
     lane_output=False,
+    reuse_padding=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
     columns, batch, waves, states = initial.shape
@@ -381,6 +407,7 @@ def segment(
         source_weights is not None,
         shared_steps,
         lane_output,
+        reuse_padding,
     )
     if phase is not None:
         sub = layout(phase, compact)

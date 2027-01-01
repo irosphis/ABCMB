@@ -54,14 +54,16 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
-    band-force|shared-force|lane-force|packed-force|band-hmc)
+    band-force|shared-force|lane-force|packed-force|padding-time|band-hmc)
         positions=$(realpath "${4:?Supply the paired 384-row posterior input}")
         experiment=()
         shared_live=0
         if [[ $3 == band-hmc && " $* " == *" --shared-steps "* ]]; then
             shared_live=1
         fi
-        if [[ $3 == lane-force ]]; then
+        if [[ $3 == padding-time ]]; then
+            python -m modax_pe.reuse_padding "$root/scratch/band-src"
+        elif [[ $3 == lane-force ]]; then
             python -m modax_pe.lane_saves "$root/scratch/band-src"
             experiment=(--shared-steps)
         elif [[ $3 == shared-force || $shared_live == 1 ]]; then
@@ -88,6 +90,13 @@ case "${3:-full}" in
             JAX_PLATFORMS=cpu run compile_lanes 1800 python -m modax_pe.prebuild \
                 lanes out/compile_lanes.json
             [[ $(cat compile_lanes.exit) == 0 ]] || exit 4
+        fi
+        if [[ $3 == padding-time ]]; then
+            JAX_PLATFORMS=cpu run compile_padding 1800 python -m modax_pe.prebuild \
+                reuse-padding out/compile_padding.json
+            [[ $(cat compile_padding.exit) == 0 ]] || exit 4
+            run padding-time 3600 python -m modax_pe.padding_trial "$positions" out/padding
+            exit "$(cat padding-time.exit)"
         fi
         if [[ $3 == packed-force ]]; then
             shift 4
@@ -178,7 +187,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, shared-force, lane-force, packed-force, band-hmc, disco-dual, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, shared-force, lane-force, packed-force, padding-time, band-hmc, disco-dual, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2

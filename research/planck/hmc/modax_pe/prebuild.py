@@ -53,6 +53,10 @@ def configuration(label, source):
         or any(source.get(k) != "probe" for k in ("ordering", "stage_storage", "ceiling_scope"))
     ):
         raise ValueError("Use the isolated ordering and stage-storage overlay")
+    if label == "reuse-padding":
+        if source.get("padded_outputs") != "probe":
+            raise ValueError("Use the tagged repeated-output overlay")
+        return variants()["together"]
     if label in ("shared", "lanes"):
         if label == "lanes" and source.get("lane_saves") != 8:
             raise ValueError("Use the tagged lane-save overlay")
@@ -100,6 +104,7 @@ def compile_family(label):
             phase,
             shared_steps=label in ("shared", "lanes"),
             lane_output=label == "lanes",
+            reuse_padding=label == "reuse-padding",
         )
         if not options.cache or system.outputs is not None or width != int(bool(directions)):
             raise ValueError("Unexpected trajectory reader for this cache")

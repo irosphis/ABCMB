@@ -132,7 +132,14 @@ def _phases(step, state, count, scan):
 
 
 def solve(
-    waves, batch, options=Options(), *, value_ffi=None, controller="nominal", lane_output=False
+    waves,
+    batch,
+    options=Options(),
+    *,
+    value_ffi=None,
+    controller="nominal",
+    lane_output=False,
+    reuse_padding=False,
 ):
     """Build a JAX function on the packed inputs returned by device.stages.encode.
 
@@ -153,6 +160,13 @@ def solve(
     if value_ffi is not None and (options.wave_tiles != 1 or options.save_windows):
         raise ValueError("Use a full static mode grid for the FP64 endpoint")
     response = controller in ("weighted_response", "shared_response")
+    if reuse_padding and (
+        controller != "weighted_response"
+        or options.wave_tiles != 1
+        or options.save_windows
+        or not options.passive_tau
+    ):
+        raise ValueError("Reuse padded outputs only for anchored 164-mode responses")
     if lane_output and (
         controller != "shared_response"
         or options.wave_tiles != 1
@@ -197,11 +211,26 @@ def solve(
         return tiled(template, k_host, batch, len(KEEP), options.aligned, grid)
 
     return _reader(
-        k_host, batch, options, value_ffi=value_ffi, controller=controller, lane_output=lane_output
+        k_host,
+        batch,
+        options,
+        value_ffi=value_ffi,
+        controller=controller,
+        lane_output=lane_output,
+        reuse_padding=reuse_padding,
     )
 
 
-def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal", lane_output=False):
+def _reader(
+    k_host,
+    batch,
+    opts,
+    *,
+    value_ffi=None,
+    controller="nominal",
+    lane_output=False,
+    reuse_padding=False,
+):
     from . import source_control
 
     guarded = controller == "guarded"
@@ -210,6 +239,8 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal", lane_o
     metric = source_control.scales if rule["norm"] == "sources" else scales
     fac, weights = metric(k_host[::-1], batch)
     reader = phase_precision.bind(segment, value_ffi)
+    if reuse_padding:
+        reader = partial(reader, reuse_padding=True)
     if lane_output:
         reader = partial(reader, lane_output=True)
     if guarded:
