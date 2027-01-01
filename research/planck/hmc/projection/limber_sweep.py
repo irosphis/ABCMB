@@ -70,7 +70,7 @@ def _inputs(lens, ells, pt, bg, params):
     return fields, spline, high, norm
 
 
-def evaluate(ss, maps, pt, z, launch, *, tangents=None):
+def evaluate(ss, maps, pt, z, launch, *, tangents=None, multipoles=None):
     """Return the potential and the explicit six-column or tau-only response.
 
     By construction wave numbers are fixed. Detect a parameter-dependent
@@ -80,7 +80,8 @@ def evaluate(ss, maps, pt, z, launch, *, tangents=None):
         raise TypeError("Use the compact spline operator")
     bg, p = z
     lens = lens_map.LinearLens(ss, maps)
-    lam = ss.lensing_ells + 0.5
+    ells = ss.lensing_ells if multipoles is None else multipoles
+    lam = ells + 0.5
     ell = jnp.stack((lam, jnp.log(lam)), axis=-1)
     valid = jnp.all(jnp.diff(pt.k, axis=1) > 0, axis=1) & (pt.k[:, 0] > 0)
     keep = jnp.concatenate((pt.k[:, :1], pt.k[:, lens.n - 1 :]), axis=1)
@@ -94,7 +95,7 @@ def evaluate(ss, maps, pt, z, launch, *, tangents=None):
         seed = dpt, dbg, jax.tree.map(lambda a: a[:-2], dp)
 
     def inputs(t, b, p):
-        return _inputs(lens, ss.lensing_ells, t, b, p)
+        return _inputs(lens, ells, t, b, p)
 
     y, dy = jvp_stage(jax.vmap(inputs), (pt, bg, p), seed)
     if dy is None:

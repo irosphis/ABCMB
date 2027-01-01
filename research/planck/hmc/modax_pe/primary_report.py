@@ -29,7 +29,27 @@ def check_log(folder, log, x, ids, source):
     ell = np.arange(2, 3763)
     systems = LAYOUTS
     matrices = (("cubic", 3), ("quintic", 5))
-    if "residual_methods" in grid:
+    if "compact_methods" in grid:
+        from projection import time_panels, compact_projector
+        from .compact_replay import METHODS
+        from .thermal_values import endpoint_settings
+
+        if (
+            grid["compact_methods"] != list(METHODS)
+            or grid["compact_lensing"] != compact_projector.metadata()
+            or not grid["control_wigner_bytes"] > grid["compact_lensing"]["table_bytes"]
+            or any(grid[k] != v for k, v in time_panels.metadata(grid["tiles"]).items())
+            or grid["method"] != "offset-batch"
+            or grid["schedule"]["radials"] != 3
+            or grid["lens_width"] != 2
+            or "double_build" in log
+            or log.get("endpoint_thermal")
+            != endpoint_settings(opacity=True, thermal_lu=True, batch_width=8)
+        ):
+            raise ValueError("Changed compact optics or endpoint settings")
+        systems = {"sss": METHODS}
+        matrices = matrices[1:]
+    elif "residual_methods" in grid:
         from projection import time_panels
         from .residual_replay import FRACTION, METHODS
         from .thermal_values import endpoint_settings
@@ -83,7 +103,7 @@ def check_log(folder, log, x, ids, source):
         or log["refinement"]["max_step"] != 0.03
         or log["precision_by_system"] != {k: policy(k) for k in systems}
         or grid["storage"] != "float32"
-        or 2 * grid["table_bytes"] != grid["master_table_bytes"]
+        or ("compact_methods" not in grid and 2 * grid["table_bytes"] != grid["master_table_bytes"])
     ):
         raise ValueError("Incomplete precision or endpoint contract")
     np.testing.assert_array_equal(ids, log["rounds"])
@@ -112,7 +132,9 @@ def check_log(folder, log, x, ids, source):
 def angular_cost(log):
     """Use matched, same-history projection timings. Across-process DISCO times are separate."""
     grid = log.get("common", {})
-    products = grid.get("channel_products") or grid.get("residual_methods")
+    products = (
+        grid.get("channel_products") or grid.get("residual_methods") or grid.get("compact_methods")
+    )
     tags = products or ("corrected", "offset", "batch")
     x = np.asarray(
         [
@@ -158,7 +180,7 @@ def report(out, control, tight, bands_data=None):
     flat, recorded = validate_rows(x, d, ids, population=True)
     systems = check_log(folder, log, flat, ids, base["stream_sha256"])
     products = "channel_products" in log["common"]
-    residual = "residual_methods" in log["common"]
+    residual = "residual_methods" in log["common"] or "compact_methods" in log["common"]
     sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
     for regime, methods in systems.items():
         for name in methods:
