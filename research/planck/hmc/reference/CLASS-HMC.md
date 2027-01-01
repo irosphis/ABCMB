@@ -81,6 +81,40 @@ environment variables listed below. For posterior comparisons discard
 the first quarter of each chain and retain repeats. The resolution
 label is propagated into plots and summaries.
 
+## Joint check of independent means
+
+[Chain comparison](chain_contrast.py) also checks the retained data against
+all stored means, quantiles and marginal standard deviations. Supply one
+prefix per independent run. The corresponding files are the JSON statistics
+and NPZ with samples in retained round, chain, parameter order. Each row
+includes repeats after a rejection. Use different seeds. Use the paired
+estimator for a common-random-number experiment.
+
+~~~bash
+python -m reference.chain_contrast abcmb/direct class/tight analysis/contrast --plot
+~~~
+
+The CSV reports differences in the order first minus second. The JSON
+includes marginal ESS-based Monte Carlo standard errors and uncertainties
+for the 15 cosmological correlations. To check a direction that crosses
+several correlated parameter axes, divide each chain into blocks of $b$
+successive retained rounds. Let $m_j$ be the six-dimensional physical
+mean of block $j$ and let $K$ include blocks from all chains in one run.
+
+$$
+ V_b=\frac{1}{K(K-1)}\sum_{j=1}^K(m_j-\bar m)(m_j-\bar m)^T,\qquad
+ D_b^2=(\bar m_A-\bar m_B)^T(V_{b,A}+V_{b,B})^{-1}(\bar m_A-\bar m_B).
+$$
+
+The default lengths are 8, 16 and 32 rounds. Each must divide the retained
+length exactly. Changing units from $h$ to $H_0$ leaves the distance
+unchanged. The covariance estimate requires blocks long enough to cover
+autocorrelation and enough blocks to estimate all 21 distinct entries.
+Compare all lengths and inspect convergence. A six-dimensional Gaussian
+with known covariance has mean squared distance six. Here the covariance
+is estimated and the solvers use distinct numerical approximations.
+Treat the distance as a diagnostic and avoid a nominal significance test.
+
 ## Reproduction
 
 Use the two [Python environments](README.md) and the fixed expansion
