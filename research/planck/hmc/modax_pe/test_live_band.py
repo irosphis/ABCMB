@@ -228,3 +228,13 @@ def test_passive_signature_tracks_integrator():
     active = band_force.options(kernel, passive_tau=True)
     assert not baseline.passive_tau and active.passive_tau
     assert asdict(active) == {**asdict(baseline), "passive_tau": True}
+    import json
+    from .stream_analysis import live_options_match
+
+    original = json.loads(json.dumps(asdict(baseline)))
+    assert live_options_match(original, baseline)
+    assert original.pop("horizon") is None
+    assert live_options_match(original, baseline)
+    assert not live_options_match(original, active)
+    assert not live_options_match(dict(original, horizon="short"), baseline)
+    assert not live_options_match(dict(original, extra=None), baseline)

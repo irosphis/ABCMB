@@ -45,6 +45,9 @@ width eight, which can change roundoff even when the underlying inputs
 are identical. The initial metric, momentum refresh, per-chain tests
 and saved trajectory order remain those of the original block.
 
+[Matched grouped HMC protocol](GROUPED-HMC.md) compares the full
+physical transitions with the original and binary thermal controllers.
+
 ## Reproduction
 
 ```bash

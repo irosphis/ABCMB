@@ -10,7 +10,7 @@ import numpy as np
 from .residual_record import read, SCORES
 
 
-def job(folder, *, live):
+def job(folder, *, live, grouped=False):
     """Read a controller workspace or an extracted direct-HMC archive."""
     cuda = folder / "cuda" if (folder / "cuda").is_dir() else folder
     results = folder / "results" if (folder / "results").is_dir() else folder
@@ -24,21 +24,30 @@ def job(folder, *, live):
     cls = read(base / "class-contrast.json")
     check = read(results / "cobaya.json")
     code = (run / "commit.txt").read_text().strip()
+    if grouped and not live:
+        raise ValueError("Grouped scheduling requires a live physical force")
+    chains, blocks = (32, 32) if grouped else (8, 64)
+    rounds = 8 * blocks
+    retained = 3 * rounds // 4
+    paths = chains * rounds
+    # Initial derivative rows, initial endpoints, four samples per block
+    # (three drifts and one foreground) and three reverse drifts.
+    checks = chains * (1 + 1 + 4 * blocks + 3)
     if (
         not re.fullmatch("[0-9a-f]{40}", code)
         or h["device"] != "Tesla T4"
         or h["endpoint_lowE"] != "SimAll table"
         or h["lens_reconstruction"]
         or (h["seed"], h["chains"], h["steps"], h["dt"], h["blocks"], h["block"])
-        != (821379, 8, 3, 0.4, 64, 8)
-        or h["completed"] != 512
-        or len(h["series"]) != 64
+        != (821379, chains, 3, 0.4, blocks, 8)
+        or h["completed"] != rounds
+        or len(h["series"]) != blocks
         or h["foreground"] != 512
         or h.get("multiple_try")
         or not h["column_pullback"]
         or not h["retained_columns"]
-        or stats["discarded_per_chain"] != 128
-        or stats["kept_per_chain"] != 384
+        or stats["discarded_per_chain"] != rounds - retained
+        or stats["kept_per_chain"] != retained
         or stats["names"] != h["names"]
         or cls["first"] != stats["run"]["source"]
         or cls["second"] != "Cobaya-CLASS-HMC"
@@ -47,9 +56,9 @@ def job(folder, *, live):
         or h["ode_precision"] != ("single" if live else "double")
         or perf["physical_gradients_per_proposal"] != 3
         or perf["pilot_kicks"]
-        or decisions["decisions"] != 4096
-        or reverse["paths"] != 64
-        or check["count"] != 2088
+        or decisions["decisions"] != paths
+        or reverse["paths"] != 8 * chains
+        or check["count"] != checks
         or tuple(check["components"]) != SCORES
         or not np.all(np.abs(check["max_abs"]) < 1e-8)
     ):
@@ -61,7 +70,11 @@ def job(folder, *, live):
             raise ValueError("Unlabeled banded direct sample")
     with np.load(base / "direct.npz", allow_pickle=False) as a:
         x = a["x"]
-        if x.shape != (384, 8, 27) or list(a["names"]) != h["names"] or not np.isfinite(x).all():
+        if (
+            x.shape != (retained, chains, 27)
+            or list(a["names"]) != h["names"]
+            or not np.isfinite(x).all()
+        ):
             raise ValueError("Unexpected production sample")
     names = h["names"]
     np.testing.assert_allclose(
@@ -69,7 +82,7 @@ def job(folder, *, live):
     )
     activetime = np.array([a["first_s"] for a in h["series"]])
     np.testing.assert_allclose(activetime.sum(), perf["active_blocks_s"], atol=1.0e-5)
-    np.testing.assert_allclose(decisions["acceptances"] / 4096, stats["run"]["acceptance"])
+    np.testing.assert_allclose(decisions["acceptances"] / paths, stats["run"]["acceptance"])
     result = dict(
         code=code,
         source=stats["run"]["source"],
@@ -81,9 +94,9 @@ def job(folder, *, live):
         metric_sha256=h["metric_sha256"],
         largest_initial_curvature=max(h["curvature"]["max_eigenvalue_after"]),
         quantile_levels=stats["quantile_levels"],
-        live_gradients=4096 * 3,
-        paths=4096,
-        kept=3072,
+        live_gradients=paths * 3,
+        paths=paths,
+        kept=retained * chains,
         initial_joint_s=h["initial_joint"]["first_s"],
         host_setup_s=h["host_setup_s"],
         scan_compile_s=h["scan_build"]["compile_s"],
@@ -127,12 +140,36 @@ def job(folder, *, live):
             for k in names[:6]
         },
     )
+    if grouped:
+        from .chain_groups import live_work
+
+        schedule = live_work(h)
+        if (
+            perf["production_host"] != schedule
+            or h["group_size"] != 8
+            or h["chain_groups"] != 4
+            or schedule["force"]["calls"] * h["group_size"] != result["live_gradients"]
+            or sum(block["accept"] for block in h["series"]) != result["acceptances"]
+        ):
+            raise ValueError("Grouped and retained work disagree")
+        result.update(
+            chains=chains,
+            rounds=rounds,
+            live_band=h["live_band"],
+            prefetch_check=h["prefetch_check"],
+            production_host=schedule,
+            passive_comparison=h.get("passive_comparison"),
+            drift_queue=bool(h.get("drift_queue")),
+            drift_comparison=perf.get("drift_comparison"),
+            session_with_controls_s=perf.get("session_with_controls_s"),
+            proposals_per_active_s=paths / result["active_blocks_s"],
+            gradients_per_active_s=result["live_gradients"] / result["active_blocks_s"],
+            min_bulk_per_active_s=result["joint"]["min_ess_bulk"] / result["active_blocks_s"],
+        )
     return h, result, x
 
 
-def report(old, live):
-    a, before, x = job(old, live=False)
-    b, after, y = job(live, live=True)
+def check_pair(a, b):
     for key in (
         "device",
         "jax",
@@ -155,6 +192,12 @@ def report(old, live):
             raise ValueError(f"Unmatched {key}")
     if a["pilot"]["positions_sha256"] != b["pilot"]["positions_sha256"]:
         raise ValueError("Different CLASS starting positions")
+
+
+def report(old, live):
+    a, before, x = job(old, live=False)
+    b, after, y = job(live, live=True)
+    check_pair(a, b)
     delta = (y - x).mean(axis=0)
     sd = x.reshape(-1, 27).std(axis=0, ddof=1)
     ratios = delta.mean(axis=0) / sd

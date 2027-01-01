@@ -195,10 +195,16 @@ def sky_source(split, grid, phase=None, spline=None):
     return source
 
 
-def live_source(s):
-    """A full Verlet run with the mixed response is a distinct numerical target."""
+def live_options_match(record, expected):
+    """Older runs predate the opt-in horizon approximation and always used the full hierarchy."""
     from dataclasses import asdict
     import json
+
+    return {"horizon": None, **record} == json.loads(json.dumps(asdict(expected)))
+
+
+def live_source(s):
+    """A full Verlet run with the mixed response is a distinct numerical target."""
     from reference.paired_stream import live_label
     from . import band_force, growth_guard
     from .mode_budget import check_physical
@@ -221,8 +227,7 @@ def live_source(s):
         and s.get("integrator") != "split"
         and s["kernel"].get("shared_steps") == (growth_guard.settings() if shared else None)
         and profile["derivative"] == "live physical columns"
-        and s["options"]
-        == json.loads(json.dumps(asdict(band_force.options(s["kernel"], passive_tau=passive))))
+        and live_options_match(s["options"], band_force.options(s["kernel"], passive_tau=passive))
     ):
         raise ValueError("Incomplete live 164-mode response contract")
     return label
