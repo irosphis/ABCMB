@@ -2,7 +2,8 @@
 
 [Driver](physical_run.py) · [Baseline results](PHYSICAL-HMC.md) ·
 [Data and prior conventions](../reference/README.md) · [Environment](cu13.txt) ·
-[Rolling scan](ROUND-PIPELINE.md) · [Alternate quadrature](COMMON-VALUE.md)
+[Rolling scan](ROUND-PIPELINE.md) · [Alternate quadrature](COMMON-VALUE.md) ·
+[Live 164-mode gradients](BAND-FORCE.md)
 
 ## Inputs
 
