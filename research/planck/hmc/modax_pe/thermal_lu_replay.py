@@ -23,7 +23,7 @@ from .thermal_value_replay import KEYS, rows
 from .thermal_values import producer
 
 
-KINETICS = ("rodas", "hydrogen")
+KINETICS = ("rodas", "hydrogen", "binary")
 
 
 def programs(model, schedule):
@@ -44,7 +44,13 @@ def programs(model, schedule):
         if schedule in KINETICS:
             from .thermal_rodas import HydrogenRodas, RodasChemistry
 
-            chem = HydrogenRodas if schedule == "hydrogen" else RodasChemistry
+            from .thermal_clock import ClockedChemistry
+
+            chem = {
+                "hydrogen": HydrogenRodas,
+                "rodas": RodasChemistry,
+                "binary": ClockedChemistry,
+            }[schedule]
             candidate = parallel_output(panel, chemistry=chem)
         else:
             candidate = parallel_output(panel)
@@ -130,7 +136,11 @@ def run(path, schedule, target):
         if schedule == "forward"
         else [
             "mapped_response",
-            "mapped_rodas5p_response" if schedule == "rodas" else "hydrogen_rodas5p_response",
+            {
+                "rodas": "mapped_rodas5p_response",
+                "hydrogen": "hydrogen_rodas5p_response",
+                "binary": "binary_hydrogen_rodas5p_response",
+            }[schedule],
         ]
         if schedule in KINETICS
         else ["control", "thermal_lu"],
@@ -171,6 +181,15 @@ def run(path, schedule, target):
         faster_pairs=int(np.sum(ratios > 1.0)),
         bootstrap_95=np.quantile(np.median(resamples, axis=1), [0.025, 0.975]).tolist(),
     )
+    if schedule == "binary":
+        from .thermal_columns import secants
+
+        indices = [0, len(inputs) // 2, len(inputs) - 1]
+        report["directional_pairs"] = indices
+        report["directional"] = {
+            name: secants(fn, inputs[indices], encode)
+            for name, fn in zip(report["programs"], functions, strict=True)
+        }
     target.write_text(json.dumps(report, allow_nan=False, indent=2) + "\n")
     print(report["warm"], report["errors"])
 

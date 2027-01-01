@@ -1,6 +1,6 @@
 # Sensitivity of the hydrogen integration clock
 
-[Posterior sensitivity](BINARY-HMC.md) · [Trace program](thermal_clock_trace.py) · [Adaptive scheduling](thermal_clock.py) ·
+[Directional checks](THERMAL-DERIVATIVES.md) · [Posterior sensitivity](BINARY-HMC.md) · [Trace program](thermal_clock_trace.py) · [Adaptive scheduling](thermal_clock.py) ·
 [Neighbour design](clock_pairs.py) · [Rodas5P](THERMAL-RODAS.md) ·
 [Reverse-path audit](INFERENCE.md#a-one-ulp-return-error)
 
