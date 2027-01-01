@@ -57,7 +57,9 @@ case "${3:-full}" in
     regimes)
         positions=$(realpath "${4:?Supply the retained physical positions}")
         shift 4
-        python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves
+        probe=()
+        if [[ " $* " == *" --controller-replay "* ]]; then probe+=(--probe-window); fi
+        python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves "${probe[@]}"
         export PYTHONPATH="$root/scratch/value-src:$PYTHONPATH"
         export NUMBA_CACHE_DIR="$root/cache-regimes"
         export XLA_PYTHON_CLIENT_ALLOCATOR=bfc

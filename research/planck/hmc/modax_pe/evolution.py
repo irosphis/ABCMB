@@ -131,7 +131,7 @@ def _phases(step, state, count, scan):
     return state, jnp.stack(trials, -2)
 
 
-def solve(waves, batch, options=Options(), *, value_ffi=None):
+def solve(waves, batch, options=Options(), *, value_ffi=None, controller="nominal"):
     """Build a JAX function on the packed inputs returned by device.stages.encode.
 
     The original solver uses distinct tolerances above k=0.01 and
@@ -150,6 +150,18 @@ def solve(waves, batch, options=Options(), *, value_ffi=None):
         raise ValueError("Expected a positive increasing grid and a nonempty batch")
     if value_ffi is not None and (options.wave_tiles != 1 or options.save_windows):
         raise ValueError("Use a full static mode grid for the FP64 endpoint")
+    if controller != "nominal" and not (
+        options.compact
+        and options.aligned
+        and options.drop_frozen
+        and options.early_system
+        and options.wave_tiles == 1
+        and not options.save_windows
+        and not options.window_control
+        and isinstance(value_ffi, phase_precision.PhasePrecision)
+        and value_ffi.code == "sss"
+    ):
+        raise ValueError("Experimental controllers require the full compact SSS value grid")
     if options.wave_tiles > 1:
         from .tiles import schedule, tiled
 
@@ -157,12 +169,22 @@ def solve(waves, batch, options=Options(), *, value_ffi=None):
         template = _reader(k_host[grid[0][0]], batch, options)
         return tiled(template, k_host, batch, len(KEEP), options.aligned, grid)
 
-    return _reader(k_host, batch, options, value_ffi=value_ffi)
+    return _reader(k_host, batch, options, value_ffi=value_ffi, controller=controller)
 
 
-def _reader(k_host, batch, opts, *, value_ffi=None):
-    fac, weights = scales(k_host[::-1], batch)
+def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
+    from . import source_control
+
+    rule = source_control.policy(controller)
+    metric = source_control.scales if rule["norm"] == "sources" else scales
+    fac, weights = metric(k_host[::-1], batch)
     reader = phase_precision.bind(segment, value_ffi)
+    if rule["ceiling"] == "first-save":
+        from .step_limit import describe
+
+        if describe().get("ceiling_scope") != "probe":
+            raise ValueError("The adaptive prefix requires the verified step-probe overlay")
+        reader = partial(reader, prefix_only=True)
 
     def evaluate(
         table, start, cut, initial, saves, *, tile_k=None, audit_skips=False, source_weights=None

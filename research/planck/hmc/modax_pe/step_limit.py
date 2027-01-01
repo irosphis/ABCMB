@@ -168,10 +168,11 @@ def build(
     if probe_directed and (directed or affine or rolled or coupled or not selected_saves):
         raise ValueError("Probe ordering only on the native unrolled solver with selected saves")
     matrix = stage_fields and coupled and affine
-    if probe_window and (source_window or not (selected_saves and (matrix or probe_directed))):
-        raise ValueError(
-            "Use the window probe only with the complete matrix or ordering comparison"
-        )
+    primal = not any((affine, rolled, coupled, stage_fields, stage_storage, directed))
+    if probe_window and (
+        source_window or not (selected_saves and (matrix or probe_directed or primal))
+    ):
+        raise ValueError("Use selected saves with a primal, complete matrix or ordering comparison")
     if adaptive_followers not in (False, True, "all", "hierarchy"):
         raise ValueError("Unknown adaptive follower schedule")
     if adaptive_followers and (probe_window or source_window or not selected_saves or step != 0.03):

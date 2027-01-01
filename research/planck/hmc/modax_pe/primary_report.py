@@ -29,7 +29,29 @@ def check_log(folder, log, x, ids, source):
     ell = np.arange(2, 3763)
     systems = LAYOUTS
     matrices = (("cubic", 3), ("quintic", 5))
-    if "ray_methods" in grid:
+    controlled = "controller_methods" in grid
+    if controlled:
+        from projection import compact_projector, ray_bands
+        from . import source_control
+        from .thermal_values import endpoint_settings
+
+        rule = grid["time_projection"]
+        expected = ray_bands.metadata(grid["tiles"], rule["ranges"], rule["clock"])
+        if (
+            grid["controller_methods"] != list(source_control.NAMES)
+            or grid["controller"] != source_control.record()
+            or grid["compact_lensing"] != compact_projector.metadata()
+            or any(grid[k] != v for k, v in expected.items())
+            or log["refinement"].get("ceiling_scope") != "probe"
+            or grid["long_count"] != 0
+            or "double_build" in log
+            or log.get("endpoint_thermal")
+            != endpoint_settings(opacity=True, thermal_lu=True, batch_width=8)
+        ):
+            raise ValueError("Changed error controllers or optical settings")
+        systems = {k: (k,) for k in source_control.NAMES}
+        matrices = matrices[1:]
+    elif "ray_methods" in grid:
         from projection import time_panels, compact_projector, ray_bands
         from .compact_replay import RAY_METHODS
         from .thermal_values import endpoint_settings
@@ -123,10 +145,11 @@ def check_log(folder, log, x, ids, source):
         or not log["atomic_rates"]
         or log["options"]["nominal"]["tighten"] != 1.0
         or log["refinement"]["max_step"] != 0.03
-        or log["precision_by_system"] != {k: policy(k) for k in systems}
+        or log["precision_by_system"] != {k: policy("sss" if controlled else k) for k in systems}
         or grid["storage"] != "float32"
         or (
-            "ray_methods" not in grid
+            not controlled
+            and "ray_methods" not in grid
             and "compact_methods" not in grid
             and 2 * grid["table_bytes"] != grid["master_table_bytes"]
         )
@@ -163,6 +186,7 @@ def angular_cost(log):
         or grid.get("residual_methods")
         or grid.get("compact_methods")
         or grid.get("ray_methods")
+        or grid.get("controller_methods")
     )
     tags = products or ("corrected", "offset", "batch")
     x = np.asarray(
@@ -213,6 +237,7 @@ def report(out, control, tight, bands_data=None):
         "residual_methods" in log["common"]
         or "compact_methods" in log["common"]
         or "ray_methods" in log["common"]
+        or "controller_methods" in log["common"]
     )
     sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
     for regime, methods in systems.items():

@@ -295,6 +295,7 @@ def segment(
     separate_tau=False,
     value_ffi=None,
     source_weights=None,
+    prefix_only=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
     columns, batch, waves, states = initial.shape
@@ -303,6 +304,8 @@ def segment(
         raise ValueError("Invalid joint modax input layout")
     if times.shape[:2] != (batch, waves) or p.shape != (batch, waves, 3):
         raise ValueError("Inconsistent mode layout")
+    if prefix_only and (columns != 1 or window_control or not compact or value_ffi is not None):
+        raise ValueError("The adaptive prefix requires a compact single-precision value solve")
     if not 0.0 < tighten <= 1.0:
         raise ValueError("Use a positive tolerance multiplier at most one")
     system, options = _specialization(
@@ -319,7 +322,7 @@ def segment(
         nested_control,
         full_saves_control,
         repeat_control,
-        window_control,
+        window_control or prefix_only,
         directed_control,
         storage_control,
         source_weights is not None,

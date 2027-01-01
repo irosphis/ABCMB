@@ -36,7 +36,7 @@ def schedule(group, systems=LAYOUTS):
         choices = tuple(permutations(values))
         return list(choices[i % len(choices)])
 
-    return [(p, order(systems[p], 5 * group + 1)) for p in order(systems, group)]
+    return [(p, order(systems[p], 5 * group + 1)) for p in order(tuple(systems), group)]
 
 
 def score_map(project, score):
@@ -127,19 +127,25 @@ def channel_layouts(solver, decode, score, chi, measure, n):
     return project, info, geometry[0].chi[0]
 
 
-def run(args, finish, *, products=False, residual=False, compact=False, rays=False):
+def run(
+    args, finish, *, products=False, residual=False, compact=False, rays=False, controllers=False
+):
     log, x, recorded, solver, k, opts, decode, cpu, prep, score = prepare_batch(
         args,
         refinement=False,
         phase_comparison=True,
         population=True,
-        wide_thermal=residual or compact or rays,
+        wide_thermal=residual or compact or rays or controllers,
     )
     n, device = len(x[0]), solver.gpu
-    prepared, log["fiducial_s"] = measured(lambda: reference(solver, cpu, prep, n, with_clock=rays))
+    prepared, log["fiducial_s"] = measured(
+        lambda: reference(solver, cpu, prep, n, with_clock=rays or controllers)
+    )
     chi, measure, *clock = prepared
     start = time.perf_counter()
-    if rays:
+    if controllers:
+        from .compact_replay import controller_layouts as factory
+    elif rays:
         from .compact_replay import ray_layouts as factory
     elif compact:
         from .compact_replay import layouts as factory
@@ -149,13 +155,20 @@ def run(args, finish, *, products=False, residual=False, compact=False, rays=Fal
         factory = channel_layouts if products else layouts
     project, info, chi0 = factory(solver, decode, score, chi, measure, n, *clock)
     log["grid_s"] = time.perf_counter() - start
-    if products or residual or compact or rays:
+    if controllers:
+        if log["refinement"].get("ceiling_scope") != "probe":
+            raise ValueError("Use the matched step probe for the four controllers")
+        launch, systems = None, {name: (name,) for name in project}
+    elif products or residual or compact or rays:
         launch, systems = None, {"sss": tuple(project)}
     else:
         launch, log["double_build"] = finish(n * len(k))
         systems = LAYOUTS
-    readers = {name: PhasePrecision(launch, name) for name in systems}
-    engines = {k0: jax.jit(solve(k, n, opts, value_ffi=r)) for k0, r in readers.items()}
+    readers = {name: PhasePrecision(launch, "sss" if controllers else name) for name in systems}
+    engines = {
+        k0: jax.jit(solve(k, n, opts, value_ffi=r, controller=k0 if controllers else "nominal"))
+        for k0, r in readers.items()
+    }
     log.update(
         common=info,
         fiducial=FIDUCIAL,

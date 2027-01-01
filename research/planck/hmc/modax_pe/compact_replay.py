@@ -90,3 +90,24 @@ def ray_layouts(solver, decode, score, chi, measure, n, clock):
         compact_lensing=compact_projector.metadata(),
     )
     return project, info, wide.chi[0]
+
+
+def controller_layouts(solver, decode, score, chi, measure, n, clock):
+    """One compiled sky map and four physical evolution rules on identical inputs."""
+    from . import source_control
+
+    ss = solver.model.SS
+    quintic = matrix(*basis(ss), degree=5, dl=False)
+    lens = lens_map.build(ss, compact=True)
+    optics = replace((compact_lens.build(), lens), quintic)
+    bind, cache, aux, info = compact_projector.band_layout(ss, chi, measure, clock, native=False)
+    f = partial(bind(False), product=PRODUCTS["separate32"])
+    call = score_map(pipeline.projection(decode, f, n), score)
+    geometry = jax.block_until_ready((cache, optics, aux))
+    info.update(
+        controller_methods=list(source_control.NAMES),
+        controller=source_control.record(),
+        quintic_sha256=digest(quintic),
+        compact_lensing=compact_projector.metadata(),
+    )
+    return {k: (call, geometry) for k in source_control.NAMES}, info, cache.chi[0]
