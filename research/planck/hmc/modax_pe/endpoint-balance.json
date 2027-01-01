@@ -1,0 +1,100 @@
+[
+  {
+    "stream_sha256": "b14b418bd1352daf0a8bd03222dec3148f6e890234d0f942b6cb4536fae1af03",
+    "decisions": 12288,
+    "changed": 0,
+    "max_abs": {
+      "log_ratio": 2.3447910280083306e-13,
+      "forward_momentum": 1.3322676295501878e-15,
+      "reverse_momentum": 1.1102230246251565e-15,
+      "probability": 2.1727064591914313e-13
+    },
+    "fresh": {
+      "paths": 256,
+      "exceeding_1e_minus_9": 0,
+      "max_ratio": 2.2737367544323206e-12,
+      "changed_lowe": 0,
+      "changed_decisions": 0,
+      "max_probability_change": 1.3671286325234178e-12,
+      "mean_probability_change": 1.5894539373909056e-13,
+      "max_unexplained_momentum": 1.0640175402106757e-15,
+      "max_unexplained_ratio": 6.178404142465066e-13,
+      "largest": {
+        "round": 377,
+        "chain": 31,
+        "physical_ulps": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "max_displacement": 0.0,
+        "component_change": [
+          2.2737367544323206e-12,
+          0.0,
+          0.0,
+          8.881784197001252e-16
+        ],
+        "kinetic_change": -1.0318135235110049e-13,
+        "reverse_plus_forward": 2.2737367544323206e-12,
+        "max_force_change": 8.593126210598712e-14,
+        "accepted": true,
+        "original_probability": 0.4862795290544298,
+        "probability_change": 1.1056711102241934e-12,
+        "reverse_innovation_norm": 4.028402229764154,
+        "coordinate_norm": 3.9447478417644937
+      }
+    }
+  },
+  {
+    "stream_sha256": "c6cea1821de7ef0243a7323153ea96100abfcd8aea814c9218548dd88559e08c",
+    "decisions": 12288,
+    "changed": 0,
+    "max_abs": {
+      "log_ratio": 2.2470914018413168e-13,
+      "forward_momentum": 1.3322676295501878e-15,
+      "reverse_momentum": 1.7763568394002505e-15,
+      "probability": 2.1804780203638074e-13
+    },
+    "fresh": {
+      "paths": 256,
+      "exceeding_1e_minus_9": 1,
+      "max_ratio": 0.0014959500747409038,
+      "changed_lowe": 0,
+      "changed_decisions": 0,
+      "max_probability_change": 0.0013460966604531555,
+      "mean_probability_change": 5.258190257887447e-06,
+      "max_unexplained_momentum": 9.496017699915962e-16,
+      "max_unexplained_ratio": 5.912874356805986e-13,
+      "largest": {
+        "round": 382,
+        "chain": 22,
+        "physical_ulps": [
+          -1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "max_displacement": 3.8859339514151154e-16,
+        "component_change": [
+          0.00011711067486430693,
+          0.00014015856413607253,
+          0.0,
+          0.0
+        ],
+        "kinetic_change": -0.001238680835792344,
+        "reverse_plus_forward": 0.0014959500747409038,
+        "max_force_change": 0.0007726857057226422,
+        "accepted": true,
+        "original_probability": 0.9005004785460732,
+        "probability_change": 0.0013460966604531555,
+        "reverse_innovation_norm": 2.8613864753199767,
+        "coordinate_norm": 2.97689513231882
+      }
+    }
+  }
+]

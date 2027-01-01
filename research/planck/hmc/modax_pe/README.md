@@ -1,6 +1,6 @@
 # ABCMB perturbations with modax and Enzyme
 
-[Eight-chain live gradients](BAND-HMC.md) · [Banded 164-mode Planck chains](BANDED-CHAINS.md) · [Compact optical profiles](../projection/COMPACT.md) · [Run full Planck HMC](RUN.md) · [CPU–GPU scheduling limits](BOTTLENECKS.md) ·
+[Five-field Planck inference](INFERENCE.md) · [Eight-chain live gradients](BAND-HMC.md) · [Banded 164-mode Planck chains](BANDED-CHAINS.md) · [Compact optical profiles](../projection/COMPACT.md) · [Run full Planck HMC](RUN.md) · [CPU–GPU scheduling limits](BOTTLENECKS.md) ·
 [32-chain T4 results](PLANCK-CHAINS.md) · [Foreground mean estimators](FOREGROUND-MEANS.md) · [Frozen HMC coordinates](ACTIVE-FRAME.md) ·
 [Live gradients and foreground updates](MULTIPLE-TRY.md#live-four-direction-force-16-chains) ·
 [CPU and device thermal histories](THERMAL-DEVICE.md) ·
@@ -18,6 +18,15 @@
 [One FP64 solve per proposal](PILOT-RESPONSE.md#planck-2018-on-one-tesla-t4) ·
 [Sharing a physical gradient](SCHEDULES.md) · [Target accuracy](../reference/PHYSICAL-PAIRS.md) ·
 [DISCO comparison](ARCHITECTURE.md)
+
+On a Tesla T4 the [five-field split sampler](INFERENCE.md) ran
+32 chains at 35.05 proposals/s with the original chemistry solver
+and 37.24 proposals/s with hydrogen Rodas5P. These are warm rates.
+Both runs use direct ABCMB endpoints with the original Planck lowE
+table. A stored-endpoint density check reproduced all 24,576 decisions.
+One fresh reverse solve in the hydrogen run showed a log ratio error
+of 0.00150. The tilt difference from base-resolution CLASS reached
+3.39 MCSE. See the linked numerical qualifications before use.
 
 With the [live 164-mode profile](BAND-HMC.md) the eight-chain
 three-drift run took 69.65 minutes on a Tesla T4. It retained 3,072

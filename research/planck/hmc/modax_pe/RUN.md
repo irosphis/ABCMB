@@ -103,7 +103,8 @@ physical endpoint and radial reference. Add the argument `hydrogen`
 to this flag to preserve Kvaerno3 during helium recombination.
 The default without this flag is Kvaerno3 for all species.
 This switch changes the numerical history and the recorded target
-label. Keep the results separate for comparisons.
+label. Keep the results separate for comparisons. See the
+[matched posterior runs and reverse-path checks](INFERENCE.md).
 
 ## Commands
 
