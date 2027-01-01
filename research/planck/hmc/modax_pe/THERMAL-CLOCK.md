@@ -125,3 +125,74 @@ neighbours and 96 repeated evaluations per method. Its score deltas
 are changes in the computed values. They are not derivative estimates.
 The new opt-in sampler spelling is `combined164 --thermal-rodas binary`.
 Keep this experimental target separate from both original chains.
+
+## Neighbouring inputs on a T4
+
+[Machine-readable values](binary-clock-t4.json) ·
+[Scoring code](thermal_sky_report.py) ·
+[Run revision](https://github.com/irosphis/ABCMB/commit/33fb0bd4d0882df17f074c282a2177379b722be9)
+
+Each row below corresponds to the same 1,152 physical positions, with
+the same 164-mode evolution, five source products, projection, nuisance
+parameters and original three Planck 2018 likelihoods. There is no
+lensing reconstruction likelihood. In the second pass each test point
+differs from its reference by one FP64 representable interval in just
+one parameter. The diagnostic is the absolute difference between the
+two log scores. No derivative is inferred from that difference.
+
+| Thermal integrator | Nonzero | Above $10^{-4}$ | 99th percentile | Largest | Changed lowE scores |
+|---|---:|---:|---:|---:|---:|
+| Kvaerno3 | 92 | 0 | 1.74e-6 | 3.67e-5 | 0 |
+| Hydrogen Rodas5P | 507 | 456 | 3.98e-3 | 8.63e-3 | 3 |
+| Hydrogen Rodas5P, binary | 76 | 0 | 1.22e-6 | 1.66e-5 | 0 |
+
+All 96 exact repeats per method reproduced spectra, counters and
+scores. The prior was unchanged in all three neighbour tests. The
+worst observed score jump fell by a factor of about 521 relative
+to unrestricted hydrogen Rodas5P. These inputs cover a posterior
+neighbourhood. Other parameter ranges or points on a cell edge
+can still exhibit a jump.
+
+### Accuracy on unperturbed positions
+
+Relative to Kvaerno3, switching to the binary clock changed the
+total score with a centered RMS difference of 0.00234 and a
+maximum absolute difference of 0.00830. Six original SimAll scores changed.
+On the same fixed sample, the largest of the six cosmological mean
+shifts under likelihood-ratio reweighting was about 0.000112 posterior
+standard deviations. Such a paired calculation estimates the local
+effect of the change. It does not measure independent-chain convergence.
+
+| Method | RMS score difference from tightened CLASS | Median host seconds per 16 | Mean host seconds per 16 |
+|---|---:|---:|---:|
+| Kvaerno3 | 0.07136 | 0.3210 | 0.3549 |
+| Hydrogen Rodas5P | 0.07149 | 0.2529 | 0.2703 |
+| Hydrogen Rodas5P, binary | 0.07142 | 0.2538 | 0.2734 |
+
+The two-worker host preparation was timed over 60 groups after 12
+warm-up groups. The binary method beat Kvaerno3 on all 60. These
+timers exclude the accelerator solve and the sampling loop. The
+observed GPU peak was 4,845 MiB. The main replay took 552.1 s and
+the second pass took 211.3 s. A separate CPU Cobaya/clipy process
+checked the 3,456 reference scores and 3,744 adjacent or repeated
+scores. The largest absolute component difference was 6.14e-12.
+The likelihood implementations share code. This check tests the
+interface, including spectra, units and parameter order.
+
+### Raw data
+
+Extract all seven parts into the same directory and check
+`sha256sum -c MANIFEST.sha256`. The archive includes the exact
+physical inputs, 453 raw result files, both CPU likelihood checks
+and the reconstruction instructions. These Drive links require
+access to the owner's archive.
+
+| Archive | Bytes | SHA-256 |
+|---|---:|---|
+| [Part 1](https://drive.google.com/file/d/1EMJocOH4vkegnY9sAxEYotNPKT8ztSP5/view) | 81194152 | `6a5a454f056d47c4cb9de52cff52163d2ac358e4bcd8c6df443ed57aa48c8c09` |
+| [Part 2](https://drive.google.com/file/d/1R8Hjrfe8HiWPtJuQpBNdqsoX-cNRb41S/view) | 88972636 | `f43b27c047a8cc29a1aceb5873aa85a964a78b11a41731b3dac84eeaa086aa52` |
+| [Part 3](https://drive.google.com/file/d/1ql3_5pqmMy7O68t3lPdYg3Xl3X9NznBz/view) | 88972968 | `40145b1f725c9416c4edf287099651e771bc25f6075bc65d4daf64bf89da1c8f` |
+| [Part 4](https://drive.google.com/file/d/13OKiDTNftBblfXli7jCry_fAeimQjvJV/view) | 88971204 | `7987a68a17827444692848d03031f15cb6723e6272ec6bb18fd9e986c48fed43` |
+| [Part 5](https://drive.google.com/file/d/1IX7P7bOj4dOu_EA2Auk4fWg_CyCMeyh7/view) | 88971599 | `5e493fc43befa088aa18eab151116080fa2fee64695a626c4a28fd9351bddcbd` |
+| [Part 6](https://drive.google.com/file/d/1WIt8mR3_57VrzUsxVyLJ6QxhJyziwPyX/view) | 88972202 | `8a806c3844d2b8f4eba9c32b37eb81f4fa91ca1524f080e0180e198fa22dba93` |
+| [Part 7](https://drive.google.com/file/d/1m0_V_K5fbabL-dGuUAMX7TKlbrUII_eh/view) | 38487700 | `7c565cd942565b65e1eff35843ca23268859e5a838e9749bf1ec805164d3f947` |
