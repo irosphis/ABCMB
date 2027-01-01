@@ -14,6 +14,22 @@ def read_json(path):
     return json.loads(path.read_text())
 
 
+def class_resolution(cfg):
+    """Reject ambiguous accuracy tags before contrasting independent chains."""
+    if "reference_level" not in cfg and "reference_overrides" not in cfg:
+        return {}
+    from forward.class_anchor import RESOLUTIONS
+
+    level = cfg.get("reference_level")
+    if (
+        "reference_workers" not in cfg
+        or level not in ("refined", "tight")
+        or cfg.get("reference_overrides") != RESOLUTIONS[level]
+    ):
+        raise ValueError("Inconsistent CLASS resolution metadata")
+    return dict(reference_level=level, reference_overrides=dict(RESOLUTIONS[level]))
+
+
 def blocks(folder):
     """Read contiguous immutable blocks. Ignore a block beyond the last recorded round."""
     report = read_json(folder/"summary.json")
@@ -39,6 +55,7 @@ def blocks(folder):
 def gpu(folder):
     report = read_json(folder/"summary.json")
     cfg = report["config"]
+    resolution = class_resolution(cfg)
     if cfg["names"] != NAMES or cfg["target"] != ["Plik_TTTEEE", "Commander_TT", "SimAll_EE", "prior"]:
         raise ValueError("Expected 27 parameters and the three-component Planck target")
     chunks = list(blocks(folder))
@@ -90,6 +107,8 @@ def gpu(folder):
     warm = a["stage_s"][mask]
     reference = "reference_workers" in cfg
     source = "Cobaya-CLASS-HMC" if reference else "ABCMB"
+    if resolution:
+        source += "-" + resolution["reference_level"]
     if cfg.get("evolution", {}).get("method") == "modax.Rodas5P":
         source = "ABCMB-modax"
     stages = (("proposal", "CLASS_and_Cobaya", "unused1", "unused2", "score_check", "correction")
@@ -110,6 +129,7 @@ def gpu(folder):
         session_wall_s=sum(d["wall_s"] for d in sessions),
         device=cfg["device"], peak_MiB=None if reference else max(d["peak_MiB"] for d in sessions),
         integration_steps=cfg["steps"], proposal_order=cfg["order"],
+        **resolution,
     )
     if refresh:
         info.update(foreground_acceptance=a["fg_accept"].mean(0).tolist(),

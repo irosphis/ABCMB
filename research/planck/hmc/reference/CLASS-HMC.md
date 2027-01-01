@@ -51,6 +51,36 @@ The small difference between chain means cannot exclude a systematic
 tilt offset. Resolving that offset motivates the separate
 [resolution calculation](RESOLUTION.md).
 
+## Higher resolution independent chains
+
+The estimates above use the original CLASS grid. To give the Markov
+chain the same tightened numerical settings as the fixed-position
+test, select `--reference-level tight`. The three named levels
+use [one set of numerical overrides](../forward/class_anchor.py).
+No densities, neutrino settings, priors or likelihoods are changed.
+The finer levels bind their name and all override values to the
+checkpoint. Resuming a base chain with a different grid fails.
+
+The [driver](tight_chains.sh) uses the same verified fixed expansion
+as the base control. The expansion is used to propose moves. The
+acceptance test always uses CLASS and all three original Planck
+terms, including the SimAll lookup. The sampler draws its own
+momenta from seed 3161509 in four chains. The initial positions are
+recomputed. The output directory can be resumed with the same command.
+
+~~~bash
+bash "$HMC/reference/tight_chains.sh" "$DATA" "$CONTROL_PYTHON" "$ANCHOR" class-tight 640
+python "$HMC/reference/replay_tangent.py" --data "$DATA" --gpu class-tight --out replay-tight.json
+~~~
+
+Here `$ANCHOR` is a directory containing the matching `anchor.npz` and
+`summary.json`. The option named `--gpu` in the replay tool selects
+the BlackJAX file format. Both programs run on CPU. Use the original
+JAX driver environment, a separate CLASS Python executable and the
+environment variables listed below. For posterior comparisons discard
+the first quarter of each chain and retain repeats. The resolution
+label is propagated into plots and summaries.
+
 ## Reproduction
 
 Use the two [Python environments](README.md) and the fixed expansion

@@ -88,7 +88,9 @@ def main(args):
     from reference.class_endpoint import ClassEndpoint
     if jax.default_backend() != "cpu":
         raise ValueError("Use JAX_PLATFORMS=cpu for the CLASS control")
-    with ClassEndpoint(args.reference_python, args.data, args.reference_workers) as reference:
+    with ClassEndpoint(
+        args.reference_python, args.data, args.reference_workers, args.reference_level
+    ) as reference:
         reference.setup["workers_s"] = time.perf_counter()-before
         return run(args, before, reference)
 
@@ -110,6 +112,7 @@ def run(args, before, reference=None):
                target=["Plik_TTTEEE", "Commander_TT", "SimAll_EE", "prior"])
     if reference is not None:
         cfg.update(solver="CLASS 3.4.4.0 and Cobaya 3.6.2", reference_workers=args.reference_workers)
+        cfg.update(reference.accuracy())
     if args.amplitude:
         cfg.update(amplitude=True)
     if args.foreground:
@@ -293,6 +296,8 @@ if __name__ == "__main__":
     p.add_argument("--reference-python", type=Path,
                    help="Use the separate CLASS and Cobaya CPU interpreter for a control run")
     p.add_argument("--reference-workers", type=int, default=1)
+    p.add_argument("--reference-level", choices=("base", "refined", "tight"), default="base",
+                   help="Use the same CLASS numerical settings as replay_resolution")
     p.add_argument("--seed", type=int, default=218457)
     p.add_argument("--order", type=int, choices=(1, 2), default=2)
     p.add_argument("--radius", type=float, default=1.)
@@ -327,6 +332,8 @@ if __name__ == "__main__":
         p.error("Step size, radius and ridge must be positive")
     if a.modax and (a.reference_python is not None or a.evolution != Evolution()):
         p.error("Select one perturbation solver per process")
+    if a.reference_level != "base" and a.reference_python is None:
+        p.error("A CLASS accuracy choice requires --reference-python")
     if a.reference_python is not None:
         if not (a.anchor_from or a.resume) or not 1 <= a.reference_workers <= a.chains:
             p.error("The CPU control needs a fixed pilot or resume and 1 to chains workers")

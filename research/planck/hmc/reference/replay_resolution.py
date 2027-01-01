@@ -14,10 +14,9 @@ from pathlib import Path
 
 import numpy as np
 from control import LIKES, NAMES, check_model, config, get_model, score_supplied
-from forward.class_anchor import REFINEMENT, TIGHT
+from forward.class_anchor import RESOLUTIONS as SETTINGS
 from verify_saved import normalization
 
-SETTINGS = {"base": {}, "refined": REFINEMENT, "tight": TIGHT}
 _worker = None
 
 

@@ -7,17 +7,27 @@ import time
 
 import jax.numpy as jnp
 import numpy as np
+from forward.class_anchor import RESOLUTIONS
 
 
 class ClassEndpoint:
     """Process isolation keeps CLIPY_NOJAX local to the independent score workers."""
 
-    def __init__(self, python, data, workers):
+    def __init__(self, python, data, workers, level="base"):
+        if level not in RESOLUTIONS:
+            raise ValueError("Unknown CLASS accuracy settings")
+        self.level = level
         self.class_python = python
         self.data = data
         self.workers = workers
         self.setup = {}
         self.processes = []
+
+    def accuracy(self):
+        """Keep old base checkpoints valid. Bind finer grids to the numerical settings."""
+        if self.level == "base":
+            return {}
+        return dict(reference_level=self.level, reference_overrides=dict(RESOLUTIONS[self.level]))
 
     def __enter__(self):
         env = os.environ.copy()
@@ -25,7 +35,7 @@ class ClassEndpoint:
         env.update(CLIPY_NOJAX="1", OMP_NUM_THREADS="1",
                    OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
         command = [str(self.class_python), "-u", str(Path(__file__).with_name("class_worker.py")),
-                   str(self.data.resolve())]
+                   str(self.data.resolve()), self.level]
         try:
             for _ in range(self.workers):
                 self.processes.append(subprocess.Popen(

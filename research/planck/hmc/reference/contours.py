@@ -25,6 +25,8 @@ INK, MUTED, LINE = "#152d40", "#475e6f", "#d3dee3"
 CAPTION = {"ABCMB-modax": "ABCMB modax   /   T4 HMC",
            "ABCMB": "ABCMB   /   T4 HMC", "Cobaya-CLASS": "CLASS   /   CPU Metropolis",
            "Cobaya-CLASS-HMC": "CLASS   /   CPU HMC",
+           "Cobaya-CLASS-HMC-refined": "CLASS   /   CPU HMC, refined",
+           "Cobaya-CLASS-HMC-tight": "CLASS   /   CPU HMC, tight",
            "ABCMB-modax-direct": "modax   /   direct HMC",
            "ABCMB-modax-direct-band164": "Direct HMC   /   164 modes",
            "ABCMB-modax-direct-band164-hydrogen": "Direct HMC   /   164 modes, H Rodas",

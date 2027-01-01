@@ -34,6 +34,9 @@ TIGHT = dict(
     l_logstep=1.035, l_linstep=25, q_linstep=0.22,
 )
 
+# Numerical overrides shared by fixed-position replays and independent chains.
+RESOLUTIONS = {"base": {}, "refined": REFINEMENT, "tight": TIGHT}
+
 
 def solve(executable, folder, params, row, threads):
     wb, wc, h, z, amplitude, tilt = row

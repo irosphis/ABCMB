@@ -5,11 +5,14 @@ from pathlib import Path
 import sys
 
 
-def serve(data):
+def serve(data, level="base"):
     # Keep library diagnostics out of the fixed-size binary reply stream.
     output = os.fdopen(os.dup(sys.stdout.fileno()), "wb")
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    from control import check_model, config, get_model, LIMITS, NAMES, np, SPEC
+    from control import check_model, get_model, LIMITS, NAMES, np, SPEC
+    # The worker runs in the non-JAX environment with no inherited PYTHONPATH.
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
+    from replay_resolution import configure
 
     normalization = -sum(np.log(r-l) for l, r in LIMITS)
     for option in SPEC.values():
@@ -20,7 +23,7 @@ def serve(data):
             else:
                 normalization -= np.log(p["max"]-p["min"])
     normalization -= np.log(3.*np.sqrt(2.*np.pi))  # External SZ prior.
-    model = get_model(config(data))
+    model = get_model(configure(data, level))
     check_model(model)
     output.write(b"READY")
     output.flush()
@@ -42,4 +45,4 @@ def serve(data):
 
 
 if __name__ == "__main__":
-    serve(Path(sys.argv[1]))
+    serve(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "base")
