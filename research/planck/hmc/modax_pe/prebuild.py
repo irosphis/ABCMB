@@ -53,6 +53,8 @@ def configuration(label, source):
         or any(source.get(k) != "probe" for k in ("ordering", "stage_storage", "ceiling_scope"))
     ):
         raise ValueError("Use the isolated ordering and stage-storage overlay")
+    if label == "horizon":
+        return variants()["together"]
     if label == "reuse-padding":
         if source.get("padded_outputs") != "probe":
             raise ValueError("Use the tagged repeated-output overlay")
@@ -95,7 +97,7 @@ def compile_family(label):
         images=[],
     )
     # UFA changes a gate within the early block. Both calls have one executable.
-    phases = (0, 2, 3)
+    phases = ("horizon",) if label == "horizon" else (0, 2, 3)
     for phase in phases:
         tick = time.perf_counter()
         system, options, copies, width, params = launch_plan(

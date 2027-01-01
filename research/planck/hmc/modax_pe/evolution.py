@@ -48,9 +48,30 @@ class Options:
     storage_control: bool = False
     merge_saves: bool = False
     passive_tau: bool = False
+    horizon: str | None = None
 
     def __post_init__(self):
         sizes(0, self.max_directions_per_thread)
+        if self.horizon is not None and not (
+            self.horizon in ("restart", "short")
+            and self.aligned
+            and self.compact
+            and self.drop_frozen
+            and self.early_system
+            and self.wave_tiles == 1
+            and not self.save_windows
+            and not self.quiet_prefix
+            and self.time_axis == "log"
+            and not self.normalize_growth
+            and self.move_boundaries
+            and self.move_saves
+            and not self.full_saves_control
+            and not self.colour_control
+            and not self.nested_control
+            and not self.repeat_control
+            and not self.sensitivity_budget
+        ):
+            raise ValueError("Use a compact untiled log-time horizon experiment")
         if type(self.merge_saves) is not bool or (self.merge_saves and not self.aligned):
             raise ValueError("Merged saves require the four aligned regimes")
         if self.passive_tau and not self.window_control:
@@ -160,6 +181,13 @@ def solve(
     if value_ffi is not None and (options.wave_tiles != 1 or options.save_windows):
         raise ValueError("Use a full static mode grid for the FP64 endpoint")
     response = controller in ("weighted_response", "shared_response")
+    if options.horizon is not None and (
+        value_ffi is not None
+        or controller not in ("weighted_response", "nominal")
+        or reuse_padding
+        or lane_output
+    ):
+        raise ValueError("Use a standalone horizon test with the anchored or host solver")
     if reuse_padding and (
         controller != "weighted_response"
         or options.wave_tiles != 1
@@ -243,6 +271,10 @@ def _reader(
         reader = partial(reader, reuse_padding=True)
     if lane_output:
         reader = partial(reader, lane_output=True)
+    if opts.horizon is not None:
+        from . import horizon
+
+        join = horizon.boundary(k_host[::-1])
     if guarded:
         from .step_limit import describe
 
@@ -326,6 +358,13 @@ def _reader(
         if direct:
             valid &= jnp.all(source_weights[..., 0] == saves[0], axis=1)[:, None]
             valid &= jnp.all(jnp.isfinite(source_weights), axis=(1, 2))[:, None]
+        if opts.horizon is not None:
+            if direct or tile_k is not None or audit_skips:
+                raise ValueError("Use a complete unmodified observation grid")
+            y, times, first_work, domain = horizon.start_interval(
+                opts, reader, tab, upstream, constants, k, join, y, times, cut, saves, weights
+            )
+            valid &= domain
         if not opts.aligned:
             if cols > 1:
                 raise ValueError("Pointwise switching is a primal-only control")
@@ -437,6 +476,8 @@ def _reader(
         if merged:
             phase_ids = merged_saves.regions(times, saved)
             total = merged_saves.finish(total, k, u, direction_times, phase_ids)
+        if opts.horizon is not None:
+            work = jnp.concatenate((first_work[:, :, None], work), axis=2)
         accepted = jnp.sum(work[..., 0], -1, dtype=jnp.int32)
         rejected = jnp.sum(work[..., 1], -1, dtype=jnp.int32)
         valid &= (count == saves.shape[-1]) & jnp.isfinite(total).all(axis=(0, 3, 4))

@@ -153,7 +153,7 @@ def _specialization(
         if shared_steps:
             hook._abcmb_shared = True
         hook._abcmb_window = window_control
-        hook._abcmb_early = phase == "early"
+        hook._abcmb_early = phase in ("early", "horizon")
         hook._abcmb_directed = directed_control
         if storage_control:
             hook._abcmb_storage = True
@@ -260,7 +260,7 @@ def launch_plan(
         config.repeat_control,
         config.window_control,
         config.directed_control,
-        config.storage_control and tag == "early",
+        config.storage_control and tag in ("early", "horizon"),
         physical_sources,
         shared_steps and tag == "early",
         lane_output,

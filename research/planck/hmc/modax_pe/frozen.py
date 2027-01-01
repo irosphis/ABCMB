@@ -44,6 +44,8 @@ def evolving(source):
 
 def system_key(phase, *, early, late):
     """Choose one reusable early specialization for the two pre-fluid regimes."""
+    if phase == "horizon" and early:
+        return phase
     if phase in (0, 1) and early:
         return "early"
     if phase in (2, 3) and late:
@@ -61,13 +63,23 @@ def thread_limit(key, compact, width, budget):
     return max(1, budget // n - 1)
 
 
+# Locations of F, G, massless and the three massive neutrino hierarchies.
+# This projection is exclusive to the optional pre-observation interval.
+HORIZON_LMAX = 6
+HORIZON_ROWS = tuple(range(4)) + tuple(
+    first + ell for first in (4, 17, 28, 46, 64, 82) for ell in range(HORIZON_LMAX + 1)
+)
+
+
 @lru_cache(None)
 def layout(phase, compact, split_quotients=False):
-    if phase not in (0, 1, 2, 3, "early"):
+    if phase not in (0, 1, 2, 3, "early", "horizon"):
         raise ValueError("Use a fixed physical interval")
     setup, rows = expressions(split_quotients)
     # The static phase specifies exactly the gates in the hierarchy.
-    if phase == "early":
+    if phase == "horizon":
+        flags = {"rsa": False, "fluid": False, "ufa": False}
+    elif phase == "early":
         # The first two regimes differ only by the UFA switch. One
         # compiled kernel can serve both. Rows 100..102 are stationary
         # on both sides. h' and eta' still read their entry values.
@@ -105,6 +117,13 @@ def layout(phase, compact, split_quotients=False):
     mask = dependencies(fixed)
     active = evolving(fixed)
     frozen = tuple(int(x) for x in np.flatnonzero(mask[list(active)].any(0)) if x not in active)
+    if phase == "horizon":
+        # Project onto ell <= 6. Dropped neighbours in the final retained
+        # row are set to zero by the same state lift used below. Preserve
+        # the genuine frozen metric inputs of the pre-fluid equations.
+        if active != tuple(range(100)) or frozen != (100, 101):
+            raise ValueError("Expected the pre-fluid radiation hierarchy")
+        active = HORIZON_ROWS
     pattern = mask[np.ix_(active, active)]
     offset = 9 if compact else 3
     values = {q: f"y[{j}]" for j, q in enumerate(active)}
