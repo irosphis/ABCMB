@@ -54,16 +54,27 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
-    band-force|band-hmc)
+    band-force|shared-force|band-hmc)
         positions=$(realpath "${4:?Supply the paired 384-row posterior input}")
-        python -m modax_pe.step_limit "$root/scratch/band-src" --step 0.03 \
-            --selected-saves --probe-window --probe-directed --stage-storage
+        experiment=()
+        if [[ $3 == shared-force ]]; then
+            python -m modax_pe.shared_steps "$root/scratch/band-src"
+            experiment=(--shared-steps)
+        else
+            python -m modax_pe.step_limit "$root/scratch/band-src" --step 0.03 \
+                --selected-saves --probe-window --probe-directed --stage-storage
+        fi
         export PYTHONPATH="$root/scratch/band-src:$PYTHONPATH"
         export NUMBA_CACHE_DIR="$root/cache-band"
         export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
         JAX_PLATFORMS=cpu run compile_together 1800 python -m modax_pe.prebuild \
             together out/compile_together.json
         [[ $(cat compile_together.exit) == 0 ]] || exit 4
+        if [[ $3 == shared-force ]]; then
+            JAX_PLATFORMS=cpu run compile_shared 1800 python -m modax_pe.prebuild \
+                shared out/compile_shared.json
+            [[ $(cat compile_shared.exit) == 0 ]] || exit 4
+        fi
         if [[ $3 == band-hmc ]]; then
             shift 4
             run stream 34200 python -m modax_pe.run_stream out/stream "$PLANCK_DATA" "$positions" \
@@ -73,7 +84,7 @@ case "${3:-full}" in
             test "$(cat stream.exit)" = 0 && test -s out/stream/reverse.npz || exit 4
             exit 0
         fi
-        run band-force 3600 python -m modax_pe.band_force "$positions" "$PLANCK_DATA" out/band-force
+        run band-force 3600 python -m modax_pe.band_force "$positions" "$PLANCK_DATA" out/band-force "${experiment[@]}"
         exit "$(cat band-force.exit)"
         ;;
     regimes)

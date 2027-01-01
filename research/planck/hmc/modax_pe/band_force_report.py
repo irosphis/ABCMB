@@ -116,9 +116,10 @@ def report(root, old, reference):
     log = read(folder / "summary.json")
     stored = read(old / "pipelinesingle/summary.json")
     other = read(old / "disco/summary.json")
+    shared = log.get("controller") == "shared_response"
     if (
-        log["evolution_profile"]["name"] != "weighted164"
-        or log["controller"] != "weighted_response"
+        log["evolution_profile"]["name"] != ("guarded164" if shared else "weighted164")
+        or (not shared and log["controller"] != "weighted_response")
         or log["lens_reconstruction"]
         or log["smooth_terms"] != [0, 1, 3]
         or len(log["calls"]) != SIZE
@@ -184,11 +185,21 @@ def report(root, old, reference):
             device_stages=mean["evolution_s"] + cost,
         )
     trace = telemetry(root / "gpu_samples.csv")
+    extra = {}
+    if shared:
+        from .shared_steps_report import check
+
+        extra["paired_response"] = check(
+            root, log, inputs(folder, "original"), columns, fp64, scales
+        )
     return dict(
+        **extra,
         positions=N * SIZE,
         batch=N,
         scales=scales.tolist(),
-        code=dict(live=provenance(root), historical=provenance(old), fp64=provenance(reference.parent)),
+        code=dict(
+            live=provenance(root), historical=provenance(old), fp64=provenance(reference.parent)
+        ),
         rescore=audit(root),
         jax=log["jax"],
         mean_calls=[3, 4, 5, 6],

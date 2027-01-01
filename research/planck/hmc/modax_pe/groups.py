@@ -12,7 +12,20 @@ def sizes(directions, limit):
     return copies, -(-directions // copies)
 
 
-def grouped(solver, tab, initial, t, p, weights, *, constants, limit, passive_tau=False, **kwargs):
+def grouped(
+    solver,
+    tab,
+    initial,
+    t,
+    p,
+    weights,
+    *,
+    constants,
+    limit,
+    passive_tau=False,
+    shared_steps=False,
+    **kwargs,
+):
     """Assign adjacent threads to copies of a trajectory, including its table.
 
     The perturbed source is a previously computed HyRex history. Re-evaluating
@@ -27,6 +40,8 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, passive_ta
     anchor = kwargs.get("window_control", False)
     if anchor and (cols != 5 or copies != 4 or width != 1):
         raise ValueError("An anchored solve needs four independent directions")
+    if shared_steps and not anchor:
+        raise ValueError("Shared primal steps require the four live response copies")
     if passive_tau and (not anchor or constants is None or kwargs.get("audit_skips")):
         raise ValueError("Passive tau requires a compact anchor and independent copy counters")
     if copies == 1:
@@ -55,7 +70,16 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, passive_ta
         # Repeat the start for the first copy, the next requested time
         # for each follower. In both cases remove this extra knot on exit.
         leader = (jnp.arange(batch * copies) % copies == 0)[:, None, None]
-        marker = jnp.where(leader, times[..., :1], times[..., 1:2])
+        if shared_steps:
+            # All live copies use the same trial ceiling. Only the two
+            # pre-fluid intervals have a window before the first save.
+            if kwargs.get("phase") == "early":
+                marker = times[..., 1:2]
+                kwargs["shared_steps"] = True
+            else:
+                marker = times[..., :1]
+        else:
+            marker = jnp.where(leader, times[..., :1], times[..., 1:2])
         times = jnp.concatenate((times[..., :1], marker, times[..., 1:]), axis=-1)
     if passive_tau:
         from . import passive
@@ -86,6 +110,12 @@ def grouped(solver, tab, initial, t, p, weights, *, constants, limit, passive_ta
             ok = jnp.all(steps[:, 1:] == steps[:, 1:2], axis=(1, 3))
             ok &= jnp.all(primals[:, 1:] == primals[:, 1:2], axis=(1, 3))
             ok &= jnp.all(histories[:, 1:] == histories[:, 1:2], axis=(1, 3, 4))
+        if shared_steps:
+            # The passive check already compares both live followers and
+            # every active tau copy to copy one. Include the anchor as well.
+            ok &= jnp.all(steps[:, 0] == steps[:, 1], axis=-1)
+            ok &= jnp.all(primals[:, 0] == primals[:, 1], axis=-1)
+            ok &= jnp.all(histories[:, 0] == histories[:, 1], axis=(-1, -2))
         ok &= jnp.all(jnp.isfinite(primals), axis=(1, 3))
         ok &= jnp.all(jnp.isfinite(histories), axis=(1, 3, 4))
         counts = jnp.concatenate((steps[:, 0], steps[:, 1]), axis=-1)

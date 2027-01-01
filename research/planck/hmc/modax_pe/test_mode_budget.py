@@ -98,3 +98,13 @@ def test_modes_and_schedule():
     assert meta(184) == meta(148)
     with pytest.raises(ValueError):
         meta(145)
+
+
+def test_guarded_gradient_uses_the_full_history():
+    model = grid(str(mode_budget.DESIGN))
+    assert "guarded164" not in mode_budget.SIZES
+    record = mode_budget.physical_record("guarded164", model)
+    assert mode_budget.check_physical(record) == "guarded164"
+    assert record["history_fields"] == 25 and record["controller"] == "guarded"
+    with pytest.raises(ValueError):
+        mode_budget.check_physical(dict(record, history_fields=5))

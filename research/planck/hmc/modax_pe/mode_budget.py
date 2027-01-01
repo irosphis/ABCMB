@@ -14,6 +14,9 @@ from .measure import digest
 
 DESIGN = Path(__file__).with_name("lcdm148.json")
 SIZES = {"weighted200": 200, "weighted164": 164, "combined164": 164}
+# The 25-field guarded response belongs to the live sensitivity experiment.
+# The corresponding frozen-bank sampler uses the five-field observer.
+RECORD_SIZES = {**SIZES, "guarded164": 164}
 COUNTS = {200: (45, 40, 40, 35, 28), 164: (33, 28, 28, 35, 28)}
 
 
@@ -25,7 +28,7 @@ def methods(controller):
 
 def physical_record(name, model):
     """Freeze the physical wave grid and the error weights with the chain."""
-    n = SIZES[name]
+    n = RECORD_SIZES[name]
     k = np.asarray(model.PE.k_axis_perturbations)
     if (
         k.shape != (n,)
@@ -44,20 +47,25 @@ def physical_record(name, model):
         interpolation=digest(model.SS.k_node_matrix),
         counts=list(COUNTS[n]),
     )
-    if name == "combined164":
-        result.update(controller="guarded", guard=growth_guard.settings(), history_fields=5)
+    if name in ("combined164", "guarded164"):
+        result.update(
+            controller="guarded",
+            guard=growth_guard.settings(),
+            history_fields=5 if name == "combined164" else 25,
+        )
     return result
 
 
 def check_physical(record):
     name = record["name"]
-    n = SIZES.get(name)
-    combined = name == "combined164"
+    n = RECORD_SIZES.get(name)
+    guarded = name in ("combined164", "guarded164")
+    width = 5 if name == "combined164" else 25
     if (
         n is None
-        or record["controller"] != ("guarded" if combined else "weighted")
-        or record.get("guard") != (growth_guard.settings() if combined else None)
-        or record.get("history_fields") != (5 if combined else None)
+        or record["controller"] != ("guarded" if guarded else "weighted")
+        or record.get("guard") != (growth_guard.settings() if guarded else None)
+        or record.get("history_fields") != (width if guarded else None)
         or record["modes"] != n
         or record["cmb"] != n - 16
         or record["counts"] != list(COUNTS[n])

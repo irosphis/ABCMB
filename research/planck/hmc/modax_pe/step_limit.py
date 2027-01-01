@@ -88,6 +88,12 @@ def describe():
     code = source().read_bytes()
     digest = sha256(code).hexdigest()
     tag = {}
+    if b"ABCMB_SHARED_STEPS = True" in code:
+        from .shared_steps import transform
+        from .growth_guard import settings
+
+        code = transform(code.decode(), undo=True).encode()
+        tag["shared_steps"] = settings()
     if code.count(PROBE_DIRECTED.encode()) == 1:
         code = code.replace(PROBE_DIRECTED.encode(), SPARSE.encode())
         tag["ordering"] = "probe"

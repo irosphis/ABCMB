@@ -90,7 +90,7 @@ def options(kernel, *, passive_tau=False):
     return opts
 
 
-def build_physics(rows, opts, out, log):
+def build_physics(rows, opts, out, log, *, controller="weighted_response"):
     """The same direct solve and all six physical derivatives in both entry points."""
     from boltzmann import stages
     from endpoint import Endpoint
@@ -113,7 +113,8 @@ def build_physics(rows, opts, out, log):
         ),
         jnp.asarray(rows[:2]),
     )
-    log["evolution_profile"] = mode_budget.physical_record("weighted164", solver.model)
+    physical = "guarded164" if controller == "shared_response" else "weighted164"
+    log["evolution_profile"] = mode_budget.physical_record(physical, solver.model)
     pe, ss = solver.model.PE, solver.model.SS
     grid = np.asarray(pe.k_axis_perturbations)
     encode, decode = interfaces(pe, Grid())
@@ -132,7 +133,7 @@ def build_physics(rows, opts, out, log):
     start = time.perf_counter()
     geometry, info = angular_tables(ss, chi, measure, clock)
     log.update(common=info, grid_s=time.perf_counter() - start)
-    evolve = jax.jit(solve(grid, N, opts, controller="weighted_response"))
+    evolve = jax.jit(solve(grid, N, opts, controller=controller))
     jacobian = pipeline.projection(decode, compact_response.operator(ss, info), N)
     return solver, cpu, prep, evolve, jacobian, geometry, decode
 
@@ -148,7 +149,11 @@ def run(args):
     out = args.out
     log = begin(out, "band-force", ["modax-solvers", "numba-enzyme-cuda", "clipy-like"])
     kernel = step_limit.describe()
-    opts = options(kernel)
+    compare_steps = getattr(args, "shared_steps", False)
+    if compare_steps != bool(kernel.get("shared_steps")):
+        raise ValueError("The shared-step comparison needs its own overlay")
+    controller = "shared_response" if compare_steps else "weighted_response"
+    opts = options(kernel, passive_tau=compare_steps)
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     names, _, scales, score, _ = build_target(args.data, spec)
     force = make_force(score)
@@ -168,12 +173,16 @@ def run(args):
         lens_reconstruction=False,
         smooth_terms=[0, 1, 3],
         reference=FIDUCIAL,
-        controller="weighted_response",
+        controller=controller,
     )
     snapshot(out, log)
     solver, cpu, prep, evolve, jacobian, geometry, decode = build_physics(
-        x[0, :, :6], opts, out, log
+        x[0, :, :6], opts, out, log, controller=controller
     )
+    if compare_steps:
+        from . import shared_force
+
+        methods = shared_force.controls(solver, opts, evolve)
     ss, device = solver.model.SS, solver.gpu
     info = log["common"]
     chi = geometry[0].chi
@@ -207,8 +216,25 @@ def run(args):
         index = len(calls)
         y = jax.device_put(rows, device)
         before = time.perf_counter()
-        state, flags, work, ode_s = evolution(host)
-        prep_s = time.perf_counter() - before - ode_s
+        if compare_steps:
+            physical, bg = jax.block_until_ready(prep(jax.device_put(host, device)))
+            prep_s = time.perf_counter() - before
+            (h, flags, work), control, response_cost = shared_force.evaluate(
+                methods, physical, index
+            )
+            state = (h, physical[-1], bg)
+            ode_s = response_cost["seconds"]["shared"]
+
+            def control_columns():
+                return shared_force.write_control(
+                    out, index, columns, y, control, physical[-1], bg, geometry, recorded[index]
+                )
+
+            if index % 2:
+                response_cost["original_columns_s"] = control_columns()
+        else:
+            state, flags, work, ode_s = evolution(host)
+            prep_s = time.perf_counter() - before - ode_s
         history, times, bg = state
         if history.shape != (5, N, 164, 500, 25):
             raise ValueError("Unexpected physical history")
@@ -232,6 +258,10 @@ def run(args):
                     for k in ("argument", "output", "alias", "temp")
                 }
                 print("First optical call", key, cost[key + "_s"], flush=True)
+        if compare_steps:
+            if index % 2 == 0:
+                response_cost["original_columns_s"] = control_columns()
+            cost["response_comparison"] = response_cost
         c, parts, grad, jac = result["columns"]
         ct, pt, gt = result["transpose"]
         if any(v.devices() != {device} for v in (c, parts, grad, jac, ct, pt, gt, flags)):
@@ -336,4 +366,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("positions", "data", "out"):
         p.add_argument(name, type=Path)
+    p.add_argument("--shared-steps", action="store_true")
     run(p.parse_args())

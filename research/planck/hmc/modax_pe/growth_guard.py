@@ -59,6 +59,16 @@ def upper_bound(x, wave, first):
     return max(BASE, min(LIMIT, first - x, PHASE * RADIATION * math.exp(-x) / wave))
 
 
+def cap_code(condition):
+    """One guarded trial step for either the value or the joint interval kernel."""
+    return f"""            if {condition} and times[1] > t:
+                light = {PHASE * RADIATION!r} * math.exp(-t) / p_local[0]
+                # Numba CUDA MLIR 0.5.2 lowers binary minima only.
+                ceiling = max({BASE}, min({LIMIT}, min(times[1] - t, light)))
+                dt_use = min(dt, ceiling)
+"""
+
+
 def transform(code, *, undo=False):
     from .step_limit import HIERARCHY, PROBE_AT, ceiling
 
@@ -67,15 +77,7 @@ def transform(code, *, undo=False):
             raise ValueError("Missing growth guard marker")
         code = code[: -len(MARKER)]
     old = ceiling(BASE)
-    guarded = (
-        old
-        + f"""            if PREFIX and EARLY and times[1] > t:
-                light = {PHASE * RADIATION!r} * math.exp(-t) / p_local[0]
-                # Numba CUDA MLIR 0.5.2 lowers binary minima only.
-                ceiling = max({BASE}, min({LIMIT}, min(times[1] - t, light)))
-                dt_use = min(dt, ceiling)
-"""
-    )
+    guarded = old + cap_code("PREFIX and EARLY")
     for a, b in ((PROBE_AT, HIERARCHY), (old, guarded)):
         before, after = (b, a) if undo else (a, b)
         if code.count(before) != 1:

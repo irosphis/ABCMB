@@ -150,7 +150,7 @@ def solve(waves, batch, options=Options(), *, value_ffi=None, controller="nomina
         raise ValueError("Expected a positive increasing grid and a nonempty batch")
     if value_ffi is not None and (options.wave_tiles != 1 or options.save_windows):
         raise ValueError("Use a full static mode grid for the FP64 endpoint")
-    response = controller == "weighted_response"
+    response = controller in ("weighted_response", "shared_response")
     if response and not (
         value_ffi is None
         and options.compact
@@ -194,7 +194,7 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
     from . import source_control
 
     guarded = controller == "guarded"
-    response = controller == "weighted_response"
+    response = controller in ("weighted_response", "shared_response")
     rule = source_control.policy("weighted" if guarded or response else controller)
     metric = source_control.scales if rule["norm"] == "sources" else scales
     fac, weights = metric(k_host[::-1], batch)
@@ -204,6 +204,12 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
 
         if describe().get("ceiling_scope") != "growth" or opts.time_axis != "log":
             raise ValueError("Use the tagged growth guard with log scale factor")
+    if controller == "shared_response":
+        from .step_limit import describe
+        from .growth_guard import settings
+
+        if describe().get("shared_steps") != settings():
+            raise ValueError("Load the paired shared-step response overlay")
     if rule["ceiling"] == "first-save":
         from .step_limit import describe
 
@@ -336,6 +342,7 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
                 repeat_control=opts.repeat_control,
                 window_control=opts.window_control,
                 passive_tau=opts.passive_tau,
+                shared_steps=controller == "shared_response",
                 directed_control=opts.directed_control,
                 storage_control=opts.storage_control and reduced == "early",
                 split_quotients=opts.split_quotients,

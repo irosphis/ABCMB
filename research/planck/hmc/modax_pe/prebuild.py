@@ -53,6 +53,12 @@ def configuration(label, source):
         or any(source.get(k) != "probe" for k in ("ordering", "stage_storage", "ceiling_scope"))
     ):
         raise ValueError("Use the isolated ordering and stage-storage overlay")
+    if label == "shared":
+        from .growth_guard import settings
+
+        if source.get("shared_steps") != settings():
+            raise ValueError("Use the tagged shared-step overlay")
+        return variants()["together"]
     return variants()[label]
 
 
@@ -86,7 +92,9 @@ def compile_family(label):
     phases = (0, 2, 3)
     for phase in phases:
         tick = time.perf_counter()
-        system, options, copies, width, params = launch_plan(config, directions, phase)
+        system, options, copies, width, params = launch_plan(
+            config, directions, phase, shared_steps=label == "shared"
+        )
         if not options.cache or system.outputs is not None or width != int(bool(directions)):
             raise ValueError("Unexpected trajectory reader for this cache")
         kernel, block = make_generated_kernel(system, params, options)

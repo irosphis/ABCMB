@@ -53,6 +53,7 @@ def _specialization(
     directed_control=False,
     storage_control=False,
     physical_sources=False,
+    shared_steps=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -103,12 +104,32 @@ def _specialization(
         from .coupling import repeated_control
 
         callback = repeated_control(callback)
+    if shared_steps:
+        from modax import _generated
+
+        if not (
+            getattr(_generated, "ABCMB_SHARED_STEPS", False)
+            and window_control
+            and phase == "early"
+            and directions == 1
+            and compact
+            and split_quotients
+            and time_axis == "log"
+            and lu == "fp32"
+            and not physical_sources
+            and modax.precision == "single"
+        ):
+            raise ValueError("Use the marked four-copy early FP32 response solver")
     if window_control or directed_control or storage_control:
         if full_saves_control:
             raise ValueError("Use tagged controls with selected saves")
         prefix = ("window_" if window_control else "") + ("directed_" if directed_control else "")
         prefix += "slots_" if storage_control else ""
+        if shared_steps:
+            prefix += "shared_"
         hook = selector(prefix + hook.__name__, columns)
+        if shared_steps:
+            hook._abcmb_shared = True
         hook._abcmb_window = window_control
         hook._abcmb_early = phase == "early"
         hook._abcmb_directed = directed_control
@@ -167,7 +188,7 @@ def _specialization(
     return system, options
 
 
-def launch_plan(config, directions, phase, *, physical_sources=False):
+def launch_plan(config, directions, phase, *, physical_sources=False, shared_steps=False):
     """One definition of the CUDA interval variant for profiling and ahead-of-time compilation."""
     from .groups import sizes
 
@@ -194,6 +215,7 @@ def launch_plan(config, directions, phase, *, physical_sources=False):
         config.directed_control,
         config.storage_control and tag == "early",
         physical_sources,
+        shared_steps and tag == "early",
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -299,6 +321,7 @@ def segment(
     value_ffi=None,
     source_weights=None,
     prefix_only=False,
+    shared_steps=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
     columns, batch, waves, states = initial.shape
@@ -329,6 +352,7 @@ def segment(
         directed_control,
         storage_control,
         source_weights is not None,
+        shared_steps,
     )
     if phase is not None:
         sub = layout(phase, compact)
