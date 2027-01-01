@@ -135,7 +135,7 @@ def spline_option(parser):
         nargs="?",
         choices=("all", "hydrogen"),
         const="all",
-        help="Use FP64 Rodas5P on all species or only hydrogen at combined164 split endpoints",
+        help="Use FP64 Rodas5P for combined164, or hydrogen only for live164",
     )
     parser.add_argument(
         "--thermal-batches",
@@ -207,10 +207,11 @@ def check_spline(parser, args):
     if getattr(args, "time_panels", False) and not getattr(args, "fp32_source_products", False):
         parser.error("Time panels require --fp32-source-products on the shared grid")
     if getattr(args, "thermal_rodas", False) and not (
-        getattr(args, "thermal_batches", False) and evolution == "combined164"
+        (getattr(args, "thermal_batches", False) and evolution == "combined164")
+        or (getattr(args, "live_band", False) and args.thermal_rodas == "hydrogen")
     ):
         parser.error(
-            "Rodas5P chemistry needs --thermal-batches and --evolution-profile combined164"
+            "Rodas5P chemistry needs --thermal-batches and --evolution-profile combined164 or --live-band --thermal-rodas hydrogen"
         )
     if getattr(args, "thermal_batches", False) and not (
         getattr(args, "thermal_lu", False) and getattr(args, "panel_opacity", False)

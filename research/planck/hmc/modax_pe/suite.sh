@@ -57,10 +57,14 @@ case "${3:-full}" in
     band-force|shared-force|lane-force|band-hmc)
         positions=$(realpath "${4:?Supply the paired 384-row posterior input}")
         experiment=()
+        shared_live=0
+        if [[ $3 == band-hmc && " $* " == *" --shared-steps "* ]]; then
+            shared_live=1
+        fi
         if [[ $3 == lane-force ]]; then
             python -m modax_pe.lane_saves "$root/scratch/band-src"
             experiment=(--shared-steps)
-        elif [[ $3 == shared-force ]]; then
+        elif [[ $3 == shared-force || $shared_live == 1 ]]; then
             python -m modax_pe.shared_steps "$root/scratch/band-src"
             experiment=(--shared-steps)
         else
@@ -70,10 +74,12 @@ case "${3:-full}" in
         export PYTHONPATH="$root/scratch/band-src:$PYTHONPATH"
         export NUMBA_CACHE_DIR="$root/cache-band"
         export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
-        JAX_PLATFORMS=cpu run compile_together 1800 python -m modax_pe.prebuild \
-            together out/compile_together.json
-        [[ $(cat compile_together.exit) == 0 ]] || exit 4
-        if [[ $3 == shared-force || $3 == lane-force ]]; then
+        if [[ $shared_live == 0 ]]; then
+            JAX_PLATFORMS=cpu run compile_together 1800 python -m modax_pe.prebuild \
+                together out/compile_together.json
+            [[ $(cat compile_together.exit) == 0 ]] || exit 4
+        fi
+        if [[ $3 == shared-force || $3 == lane-force || $shared_live == 1 ]]; then
             JAX_PLATFORMS=cpu run compile_shared 1800 python -m modax_pe.prebuild \
                 shared out/compile_shared.json
             [[ $(cat compile_shared.exit) == 0 ]] || exit 4

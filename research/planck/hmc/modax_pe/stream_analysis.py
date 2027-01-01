@@ -182,11 +182,14 @@ def live_source(s):
     """A full Verlet run with the mixed response is a distinct numerical target."""
     from dataclasses import asdict
     import json
-    from . import band_force
+    from reference.paired_stream import live_label
+    from . import band_force, growth_guard
     from .mode_budget import check_physical
 
     profile = s["live_band"]
+    label = live_label(profile)
     passive = profile.get("passive_tau", False)
+    shared = check_physical(profile["physical"]) == "guarded164"
     if not (
         s.get("endpoint_sky") == "banded-live"
         and s.get("diagnostic_precision")
@@ -199,15 +202,13 @@ def live_source(s):
         and not s.get("pilot_bank")
         and not s.get("common_grid")
         and s.get("integrator") != "split"
-        and profile["controller"] == "weighted_response"
+        and s["kernel"].get("shared_steps") == (growth_guard.settings() if shared else None)
         and profile["derivative"] == "live physical columns"
-        and check_physical(profile["physical"]) == "weighted164"
-        and type(passive) is bool
         and s["options"]
         == json.loads(json.dumps(asdict(band_force.options(s["kernel"], passive_tau=passive))))
     ):
         raise ValueError("Incomplete live 164-mode response contract")
-    return "ABCMB-modax-direct-band164"
+    return label
 
 
 def load_runs(path, report):

@@ -125,3 +125,28 @@ clock distribution of the timed sections and rejects a gap over
 30 seconds. Paired ratios use matched cosmologies. The ABCMB
 projection is reused between methods only if the corresponding
 history checks pass. Hardware memory samples may miss short peaks.
+
+
+
+## Live gradients during sampling
+
+The direct `live164` sampler accepts the same cap with `--shared-steps`.
+It selects the shared CUDA specialization before compilation. The
+optical-depth shortcut is separately selectable with `--passive-tau apply`.
+A third switch, `--thermal-rodas hydrogen`, keeps Kvaerno3 for helium
+and uses [Rodas5P](THERMAL-RODAS.md) for hydrogen. It also enables the
+parallel dense-output reader. The all-species option is excluded from
+the direct response because of its measured sensitivity to a discrete
+helium transition. The default live settings remain unchanged.
+
+```bash
+bash research/planck/hmc/modax_pe/planck2018.sh live164 "$INPUTS" "$WORK" \
+  --chains 32 --blocks 32 --shared-steps --passive-tau apply \
+  --thermal-rodas hydrogen --install
+```
+
+The groups still contain eight distinct cosmologies. Each drift recomputes
+the four evolving directions, the primordial derivatives and the Planck
+force. Each endpoint uses the unmodified SimAll EE table. The chain
+summary stores both the selected evolution and thermal history. Analysis
+and paired CLASS checks read these choices before assigning a source label.

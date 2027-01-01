@@ -318,6 +318,8 @@ def _run(args, ahead=None):
         from . import band_force, live_band
 
         live_band.check(args)
+        if bool(kernel_info.get("shared_steps")) != getattr(args, "shared_steps", False):
+            raise ValueError("Shared step setting must agree with the prepared CUDA overlay")
         opts = band_force.options(kernel_info, passive_tau=bool(getattr(args, "passive_tau", None)))
     else:
         rolled = kernel_info.get("stages") == "rolled"
@@ -376,6 +378,8 @@ def _run(args, ahead=None):
             r,
             ahead=ahead,
             measure_passive=getattr(args, "passive_tau", None) == "measure",
+            shared=getattr(args, "shared_steps", False),
+            hydrogen=getattr(args, "thermal_rodas", None) == "hydrogen",
         )
         begin_host += r["model_s"]
     else:
@@ -478,6 +482,11 @@ if __name__ == "__main__":
         help="Solve the 164-mode mixed-precision equations and six columns at every drift",
     )
     p.add_argument(
+        "--shared-steps",
+        action="store_true",
+        help="Use the growth/phase cap for all four live sensitivities",
+    )
+    p.add_argument(
         "--passive-tau",
         choices=("apply", "measure"),
         help="Skip exactly homogeneous optical-depth responses in live physical groups",
@@ -541,6 +550,8 @@ if __name__ == "__main__":
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
     banded = getattr(args, "live_band", False)
+    if (args.shared_steps or args.thermal_rodas) and not banded:
+        p.error("Shared steps and hydrogen chemistry require live banded derivatives")
     if args.passive_tau and not banded:
         p.error("Use --live-band for the passive optical-depth direction")
     if args.chains > 8 and not banded:

@@ -55,7 +55,7 @@ def calculate(folder, analysis):
     chains = meta["chains"]
     if live:
         matched = (
-            meta["profile"]["name"] == "weighted164"
+            meta["profile"]["name"] in ("weighted164", "guarded164")
             and (meta["first"], chains) in ((129, 8), (65, 32))
             and meta["seed"] == 821379
         )
@@ -102,7 +102,8 @@ def calculate(folder, analysis):
         raise ValueError("Require one ABCMB and one independent CLASS posterior")
     source, base = by_source.popitem()
     ok = (
-        source == "ABCMB-modax-direct-band164"
+        source == meta.get("live_source", "ABCMB-modax-direct-band164")
+        and ("guarded164" in source) == (meta["profile"]["name"] == "guarded164")
         if live
         else source.endswith(
             (

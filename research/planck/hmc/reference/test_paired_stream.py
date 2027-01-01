@@ -99,6 +99,19 @@ def test_live_optics_contract():
     )
     assert design(meta) == range(16, 64)
     assert design(dict(meta, blocks=32, completed=256, chains=32)) == range(8, 32)
+    from reference.paired_stream import live_label
+
+    guarded = dict(
+        live,
+        physical=dict(name="guarded164", modes=164),
+        controller="shared_response",
+        passive_tau=True,
+        chemistry=dict(helium="kvaerno3", hydrogen="rodas5p", dense="parallel"),
+    )
+    assert design(dict(meta, live_band=guarded)) == range(16, 64)
+    assert live_label(guarded) == "ABCMB-modax-direct-guarded164-hydrogen"
+    with pytest.raises(ValueError):
+        live_label(dict(guarded, chemistry=dict(guarded["chemistry"], helium="rodas5p")))
     for override in (
         dict(completed=504),
         dict(seed=8),

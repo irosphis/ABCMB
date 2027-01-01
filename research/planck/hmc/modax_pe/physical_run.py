@@ -270,6 +270,11 @@ def main():
         help="Use the eight-chain direct schedule with fresh 164-mode physical gradients",
     )
     p.add_argument(
+        "--shared-steps",
+        action="store_true",
+        help="Apply the growth and phase ceiling to all four live directions",
+    )
+    p.add_argument(
         "--chains",
         choices=(8, 16, 32, 64),
         type=int,
@@ -386,6 +391,8 @@ def main():
         p.error("Use --bounded-build with a live split schedule")
     check_spline(p, args)
     check_frame(p, args)
+    if args.shared_steps and not args.live_band:
+        p.error("Use --shared-steps with --live-band")
     if args.live_band and (
         args.schedule != "direct"
         or args.endpoint_sky != "packed"
@@ -477,6 +484,10 @@ def main():
         trajectory = [(f, command[command.index(f) + 1]) for f in selected]
         command[4] = "band-hmc"
         command[6:] = [s for pair in trajectory for s in pair]
+        if args.shared_steps:
+            command.append("--shared-steps")
+        if args.thermal_rodas:
+            command.extend(["--thermal-rodas", args.thermal_rodas])
         if chains != 8:
             command.extend(["--chains", str(chains)])
     else:

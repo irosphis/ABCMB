@@ -80,14 +80,17 @@ def grouped(rows, host, device, width, *, prefetch):
     return evaluate(rows, host, device, groups, prefetch=prefetch, columns=True)
 
 
-def build(rows, opts, out, report, *, ahead=None, measure_passive=False):
+def build(
+    rows, opts, out, report, *, ahead=None, measure_passive=False, shared=False, hydrogen=False
+):
     width = band_force.N
     if (len(rows) > width) != (ahead is not None):
         raise ValueError("The live CPU queue must match the physical group layout")
     sample = rows[:width]
     log = {}
+    controller = "shared_response" if shared else "weighted_response"
     solver, cpu, prep, evolve, jacobian, geometry, _ = band_force.build_physics(
-        sample, opts, out, log
+        sample, opts, out, log, controller=controller, hydrogen=hydrogen
     )
     if measure_passive:
         from .save_cost import compare
@@ -106,7 +109,7 @@ def build(rows, opts, out, report, *, ahead=None, measure_passive=False):
             np.asarray(solver.model.PE.k_axis_perturbations),
             opts,
             passive=True,
-            controller="weighted_response",
+            controller=controller,
         )
         print("Passive response ratios", report["passive_comparison"]["paired_speedup"], flush=True)
     host = callback(cpu, sample, ahead=ahead)
@@ -117,7 +120,7 @@ def build(rows, opts, out, report, *, ahead=None, measure_passive=False):
     margin = log["common"]["schedule"]["margin"]
     reference = geometry[0]
     signature = dict(
-        controller="weighted_response",
+        controller=controller,
         reference=band_force.FIDUCIAL,
         chi_sha256=digest(reference.chi),
         measure_sha256=digest(reference.measure),
@@ -130,6 +133,8 @@ def build(rows, opts, out, report, *, ahead=None, measure_passive=False):
     )
     if opts.passive_tau:
         signature["passive_tau"] = True
+    if hydrogen:
+        signature["chemistry"] = {"helium": "kvaerno3", "hydrogen": "rodas5p", "dense": "parallel"}
     report.update(
         model_s=log["model_s"],
         host=log["background"],

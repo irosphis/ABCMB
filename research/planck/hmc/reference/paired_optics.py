@@ -104,6 +104,12 @@ def run(source, data, out, level, workers):
         source_sha256=hashlib.sha256((source / "summary.json").read_bytes()).hexdigest(),
         versions={p: version(p) for p in ("classy", "cobaya", "clipy-like")},
     )
+    if meta.get("live_band"):
+        from reference.paired_stream import live_label
+
+        label = live_label(meta["live_band"])
+        if label != "ABCMB-modax-direct-band164":
+            desc["live_source"] = label
     out.mkdir(exist_ok=True, parents=True)
     config = out / "config.json"
     if config.exists() and json.loads(config.read_text()) != desc:

@@ -97,7 +97,7 @@ def compare(rows, groups, prepare, waves, opts, *, passive=False, controller="no
         if passive:
             details = passive_work(*jax.device_get((left[-1], right[-1])))
             right = (*right[:2], right[-1][..., :6])
-            if controller == "weighted_response":
+            if controller in ("weighted_response", "shared_response"):
                 details.update(
                     bitwise_changes_by_column=np.asarray(differing_bits(left[0], right[0])).tolist()
                 )

@@ -90,7 +90,7 @@ def options(kernel, *, passive_tau=False):
     return opts
 
 
-def build_physics(rows, opts, out, log, *, controller="weighted_response"):
+def build_physics(rows, opts, out, log, *, controller="weighted_response", hydrogen=False):
     """The same direct solve and all six physical derivatives in both entry points."""
     from boltzmann import stages
     from endpoint import Endpoint
@@ -119,8 +119,14 @@ def build_physics(rows, opts, out, log, *, controller="weighted_response"):
     grid = np.asarray(pe.k_axis_perturbations)
     encode, decode = interfaces(pe, Grid())
     start = time.perf_counter()
+    history = activate(solver.model)
+    if hydrogen:
+        from .thermal_dense import parallel_output
+        from .thermal_rodas import HydrogenRodas
+
+        history = parallel_output(history, chemistry=HydrogenRodas)
     _, (native, _, _) = stages(
-        activate(solver.model),
+        history,
         map_recombination=True,
         late_tau=True,
         integral_order=4,

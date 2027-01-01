@@ -30,10 +30,27 @@ def rounds(meta):
     return range(meta["blocks"] // 4, meta["blocks"])
 
 
+def live_label(live):
+    """Identify the integration and chemistry used in a direct 164-mode run."""
+    methods = {
+        ("weighted_response", "weighted164"): "band164",
+        ("shared_response", "guarded164"): "guarded164",
+    }
+    suffix = methods.get((live["controller"], live["physical"]["name"]))
+    if not suffix or type(live.get("passive_tau", False)) is not bool:
+        raise ValueError("Inconsistent live response metadata")
+    if "chemistry" in live:
+        if live["chemistry"] != dict(helium="kvaerno3", hydrogen="rodas5p", dense="parallel"):
+            raise ValueError("Unknown live chemistry")
+        suffix += "-hydrogen"
+    return "ABCMB-modax-direct-" + suffix
+
+
 def live_rounds(meta):
     """Restrict the direct mixed-precision reference to completed live-band runs."""
     live = meta["live_band"]
     model = live["physical"]
+    live_label(live)
     if not (
         meta["name"] == "modax"
         and meta["names"] == NAMES
@@ -50,9 +67,7 @@ def live_rounds(meta):
         and meta["block"] == 8
         and (meta["blocks"], meta["chains"]) in ((64, 8), (32, 32))
         and meta["completed"] == meta["block"] * meta["blocks"]
-        and model["name"] == "weighted164"
         and model["modes"] == 164
-        and live["controller"] == "weighted_response"
         and live["derivative"] == "live physical columns"
         and live["optics"]["compact_lensing"]["lmax"] == 3400
         and len(live["chi_sha256"]) == 64
