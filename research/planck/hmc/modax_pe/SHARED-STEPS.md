@@ -126,32 +126,78 @@ clock distribution of the timed sections and rejects a gap over
 projection is reused between methods only if the corresponding
 history checks pass. Hardware memory samples may miss short peaks.
 
+## Matched sensitivity results on a single T4
 
+[Source](https://github.com/irosphis/ABCMB/tree/268cc054b783324dab79ce1d71f36a3805dd41d6/research/planck/hmc/modax_pe) · [Full comparison](same-board-t4.json) · [First group attribution](same-board-parts.json) · [Independent ABCMB rerun](same-board-repeat.json) · [Private data bundle](https://drive.google.com/file/d/1_QFDeSNiGrvTTw25dUE_7BC1RRST7N0Q/view)
 
-## Partial T4 run for the layout comparison
+Run v235 finished both programs on one 15 GiB Tesla T4. Each row below
+uses the same 48 physical positions in six groups of eight. Timings are
+arithmetic means of the four warm groups, calls 3 through 6. Both programs
+evaluate 164 evolution modes and the full Plik TTTEEE, Commander TT and
+SimAll EE likelihoods without the reconstruction likelihood. The
+smooth force omits the integer lookup derivative. See the `same_board`
+section in the JSON. The older `times_s.conditional_disco` row refers to
+a separate session retained for historical comparisons.
 
-The ABCMB half of run v228 used [revision 268cc05](https://github.com/irosphis/ABCMB/tree/268cc054b783324dab79ce1d71f36a3805dd41d6/research/planck/hmc/modax_pe)
-and six groups of eight positions. The following values were captured
-from the run log before access to the controlling machine was lost.
-They are medians of calls two through six for the **evolution stage**
-only. The normal report uses means of calls three through six.
-The raw bundle and the second program have yet to be recovered, so
-these observations are provisional. They cannot supply a new matched
-DISCO ratio or a sampling speedup.
+| Method | Evolution ms | Projection and score ms | Sum ms | Sum / DISCO | Median clock MHz |
+|---|---:|---:|---:|---:|---:|
+| ABCMB, anchored | 1060.75 | 240.72 | 1301.47 | 1.276 | 1305 |
+| ABCMB, skip proven-zero intervals | 982.72 | 240.72 | 1223.45 | 1.200 | 1320 |
+| ABCMB, also share the early ceiling | 969.88 | 240.88 | 1210.76 | 1.187 | 1312.5 |
+| ABCMB, also interleave writes | 1616.77 | 240.88 | 1857.65 | 1.822 | 1350 |
+| Conditional DISCO | 855.76 | 164.00 | 1019.77 | 1.000 | 1477.5 |
 
-| Evolution of eight positions and their responses | Median s | Time relative to all |
-|---|---:|---:|
-| All directions | 1.060720 | 1.000 |
-| Skip a proven-zero optical-depth interval | 0.984441 | 0.928 |
-| Also share the early ceiling | 0.968348 | 0.913 |
-| Also interleave output lanes | 1.621405 | 1.529 |
+The zero check removes 78.02 ms from evolution with **no changed history
+bits** in any of the five columns. This allows reuse of the anchored
+projection in the table. Of the remaining 203.68 ms difference, 126.96 ms
+(62.3%) comes from evolution and 76.72 ms (37.7%) from projection plus
+scoring. The next projection experiment [factors the response through
+five source fields](LIVE-SOURCES.md). Timing an entire fit requires a
+separate sampling run.
 
-The exact-zero shortcut saved 7.19% of stage time. No saved response
-bits changed across the six groups under this shortcut. The shared
-ceiling saved another 1.63% relative to that arm. Its largest observed
-absolute Plik change was about 0.063. Interleaved output took 67.44%
-longer than the shared control. Keep the existing output order. The
-best next sampling comparison isolates the exact-zero shortcut.
+Sharing the early ceiling removes another 12.69 ms from the sum, with
+a centered log likelihood difference of 0.0234 RMS and a 2.66% median
+change in the scaled cosmological force relative to the anchored
+implementation. No lowE bin changed in that comparison. Interleaving
+writes reproduced the shared history exactly and increased evolution
+time by 66.7%. Keep the original layout and prefer the exact zero check
+when testing a live sampler.
+
+DISCO received the ABCMB reionization midpoint and four derivatives.
+The two codes use different physics and grids. The centered log likelihood
+difference between shared ABCMB and conditional DISCO was 1.022 RMS.
+SimAll changed in 44 of 48 rows. A comparison of the two timings does
+not establish interchangeable posteriors. The maximum discrepancy when
+a CPU Cobaya process rescored each of the three saved sets of skies was below
+$4.33\times10^{-12}$ per component. Both adapters use clipy.
+
+ABCMB produced the host data in 1.168 s per warm group and spent another
+65.95 ms on device preparation, outside the table. Host work can overlap
+device calls across independent groups. DISCO includes its background
+in the timed evolution. The two GPU programs ran consecutively with a
+maximum telemetry gap of 0.349 s. The sampled process-window peaks were
+9247 MiB for ABCMB and 14649 MiB for DISCO. Both measurements include
+other allocations on that device. Short peaks can be missed.
+
+The ABCMB run reused three archived solver images. Its first anchored
+evolution took 45.39 s and its first shared column projection 94.62 s.
+The first conditional DISCO call took 983.12 s after grid setup.
+The private bundle includes cache provenance, package locks, runtime
+samples, calls and a checksum manifest. Its SHA-256 is
+`b06c9f5bbada06a9d5db83ad544bda4f838a63e5d2919796462d1a530a32ba04`.
+
+### Repeatability across T4 sessions
+
+The ABCMB outputs of the interrupted v228 run were recovered. Replaying
+the same revision and input produced identical adaptive counters, work
+and lowE scores in both sessions. The maximum absolute Plik change was below
+$2.98\times10^{-7}$ for the anchored arm and $1.56\times10^{-7}$ for
+the shared arm. The relative norm of the stacked scaled gradient change
+was below $10^{-8}$ for each column implementation. The alternative
+transpose projection had a larger relative change of $8.71\times10^{-7}$.
+Cross-session floating-point differences
+are distinct from the within-session bit comparison of saved histories.
+Only v235 supplies the paired DISCO numbers above.
 
 To repeat with a grouped live force, keep the original step ceiling,
 output order and thermal solver. The optional `measure` run checks
@@ -187,38 +233,3 @@ the four evolving directions, the primordial derivatives and the Planck
 force. Each endpoint uses the unmodified SimAll EE table. The chain
 summary stores both the selected evolution and thermal history. Analysis
 and paired CLASS checks read these choices before assigning a source label.
-
-## Preliminary T4 measurements on 48 matched positions
-
-[Source revision](https://github.com/irosphis/ABCMB/tree/268cc054b783324dab79ce1d71f36a3805dd41d6/research/planck/hmc)
-
-The ABCMB phase finished on a Tesla T4. The following retained
-console summary uses medians of calls 2 through 6. The full paired
-report above uses means of calls 3 through 6. Keep the two statistics
-separate. Each entry times perturbations and sensitivities for eight
-positions. Projection, score, host work and HMC steps are excluded.
-
-| Evolution variant | Median seconds |
-|---|---:|
-| Original anchored four-copy controller | 1.060720 |
-| Omit the passive optical-depth interval | 0.984441 |
-| Passive interval plus shared controller | 0.968348 |
-| Shared controller plus interleaved writes | 1.621405 |
-
-The passive shortcut reduced this median by 7.19%. Comparing all five
-history columns over all six groups detected zero changed bits. The
-shared controller saved a further 1.63% of the passive time. It changed
-the numerical path. The largest absolute score differences from the
-original controller were 0.0628553 for Plik, 0.00030534 for Commander
-and zero for SimAll and the prior. The relative norm of the unscaled
-gradient change over the stacked 27-vectors was 0.00941. This mixes
-different coordinate units. A scientific comparison needs scaled
-forces and a reference. CPU rescoring of the two sets of 48 skies
-agreed within $4.10\times10^{-12}$ per component. Both used clipy.
-
-Prefer the passive shortcut for further trials. The shared controller
-changes scores for little incremental time savings. The interleaved
-writer was slower. Access to the execution host was lost during the
-subsequent DISCO run, before the raw ABCMB batch files were archived.
-These preliminary observations do not provide a same-board DISCO
-ratio or a new end-to-end sampling rate.
