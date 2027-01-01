@@ -128,6 +128,43 @@ history checks pass. Hardware memory samples may miss short peaks.
 
 
 
+## Partial T4 run for the layout comparison
+
+The ABCMB half of run v228 used [revision 268cc05](https://github.com/irosphis/ABCMB/tree/268cc054b783324dab79ce1d71f36a3805dd41d6/research/planck/hmc/modax_pe)
+and six groups of eight positions. The following values were captured
+from the run log before access to the controlling machine was lost.
+They are medians of calls two through six for the **evolution stage**
+only. The normal report uses means of calls three through six.
+The raw bundle and the second program have yet to be recovered, so
+these observations are provisional. They cannot supply a new matched
+DISCO ratio or a sampling speedup.
+
+| Evolution of eight positions and their responses | Median s | Time relative to all |
+|---|---:|---:|
+| All directions | 1.060720 | 1.000 |
+| Skip a proven-zero optical-depth interval | 0.984441 | 0.928 |
+| Also share the early ceiling | 0.968348 | 0.913 |
+| Also interleave output lanes | 1.621405 | 1.529 |
+
+The exact-zero shortcut saved 7.19% of stage time. No saved response
+bits changed across the six groups under this shortcut. The shared
+ceiling saved another 1.63% relative to that arm. Its largest observed
+absolute Plik change was about 0.063. Interleaved output took 67.44%
+longer than the shared control. Keep the existing output order. The
+best next sampling comparison isolates the exact-zero shortcut.
+
+To repeat with a grouped live force, keep the original step ceiling,
+output order and thermal solver. The optional `measure` run checks
+both response implementations during initialization. It uses the
+shortened response in subsequent trajectories. To time a control
+under the same schedule, omit only `--passive-tau measure` and choose
+a new work directory.
+
+~~~bash
+bash research/planck/hmc/modax_pe/planck2018.sh live164 "$INPUTS" "$WORK" \
+  --chains 32 --blocks 32 --passive-tau measure --install
+~~~
+
 ## Live gradients during sampling
 
 The direct `live164` sampler accepts the same cap with `--shared-steps`.
