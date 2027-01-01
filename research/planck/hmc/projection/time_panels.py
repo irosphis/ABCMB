@@ -129,6 +129,13 @@ def transfer(pair, k, matrix, waves, fields, scales, order, scale_pol, norm):
     m, c, p = source_product.channels(
         k, matrix, waves, fields, scales, order, join=False, single=True
     )
+    return contract(pair, waves, m, c, p, scale_pol, norm)
+
+
+def contract(pair, waves, m, c, p, scale_pol, norm):
+    """Apply a projected radial pair to sources indexed by row, wave and moment."""
+    t, e = pair
+    n, nl = t.shape[:2]
     raw = jnp.concatenate((m, c, p * jnp.asarray(scale_pol, p.dtype)), axis=-1).swapaxes(0, 1)
     temp = jnp.einsum("wlt,wbt->wlb", t.reshape(n, nl, -1), raw, precision="highest")
     spin = jnp.einsum("wlt,wbt->wlb", e, p.swapaxes(0, 1), precision="highest")

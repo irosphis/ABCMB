@@ -103,12 +103,19 @@ def operator(ss, blocks, ranges, settings, panels, *, unroll, recompute=False):
     ell = bessel.table_ells(ss.lensing_ells_indices).astype(jnp.float64)
     norm = jnp.sqrt(3.0 / 8.0 * (ell + 2) * (ell + 1) * ell * (ell - 1))
 
-    def apply(cache, fields, scales, weights):
-        if fields.shape != (len(scales), 4, 499, cmb) or weights.shape != (1, len(scales), len(k)):
+    def apply(cache, fields, scales, weights, dscales=None):
+        packed = dscales is not None
+        shape = (len(scales), 4, 499, cmb)
+        if packed and dscales.shape != (4, len(scales)):
+            raise ValueError("Expected four independent scale derivatives")
+        if (
+            fields.shape != ((5, *shape) if packed else shape)
+            or weights.shape != (7 if packed else 1, len(scales), len(k))
+        ):
             raise ValueError("Mismatched wave, time, or batch axis")
         start = cmb - (184 - time_panels.KEEP_MODES)
         small = time_panels.project(fields[..., start:].swapaxes(-1, -2), panels).swapaxes(-1, -2)
-        shape = (1, len(scales), 3, len(ell))
+        shape = (len(weights), len(scales), 3, len(ell))
 
         def one(i, _):
             lo, hi, left, right, _ = blocks[i]
@@ -116,7 +123,21 @@ def operator(ss, blocks, ranges, settings, panels, *, unroll, recompute=False):
             if a == b:
                 return jnp.zeros(shape, jnp.float64)
             args = (cache.tables[i], k, ss.k_node_matrix[:, left:right], k[lo:hi])
-            if lo < time_panels.START_WAVE:
+            if packed:
+                from .packed_bands import transfer
+
+                low = lo < time_panels.START_WAVE
+                tr = transfer(
+                    *args,
+                    fields[..., left:right] if low else small[..., left - start : right - start],
+                    scales,
+                    dscales,
+                    settings.order,
+                    ss.scale_pol,
+                    norm[a:b],
+                    cache.chi if low else None,
+                )
+            elif lo < time_panels.START_WAVE:
                 tr = source_product.PRODUCTS["separate32"](
                     *args,
                     fields[..., left:right],

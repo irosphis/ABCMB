@@ -150,3 +150,38 @@ the four evolving directions, the primordial derivatives and the Planck
 force. Each endpoint uses the unmodified SimAll EE table. The chain
 summary stores both the selected evolution and thermal history. Analysis
 and paired CLASS checks read these choices before assigning a source label.
+
+## Preliminary T4 measurements on 48 matched positions
+
+[Source revision](https://github.com/irosphis/ABCMB/tree/268cc054b783324dab79ce1d71f36a3805dd41d6/research/planck/hmc)
+
+The ABCMB phase finished on a Tesla T4. The following retained
+console summary uses medians of calls 2 through 6. The full paired
+report above uses means of calls 3 through 6. Keep the two statistics
+separate. Each entry times perturbations and sensitivities for eight
+positions. Projection, score, host work and HMC steps are excluded.
+
+| Evolution variant | Median seconds |
+|---|---:|
+| Original anchored four-copy controller | 1.060720 |
+| Omit the passive optical-depth interval | 0.984441 |
+| Passive interval plus shared controller | 0.968348 |
+| Shared controller plus interleaved writes | 1.621405 |
+
+The passive shortcut reduced this median by 7.19%. Comparing all five
+history columns over all six groups detected zero changed bits. The
+shared controller saved a further 1.63% of the passive time. It changed
+the numerical path. The largest absolute score differences from the
+original controller were 0.0628553 for Plik, 0.00030534 for Commander
+and zero for SimAll and the prior. The relative norm of the unscaled
+gradient change over the stacked 27-vectors was 0.00941. This mixes
+different coordinate units. A scientific comparison needs scaled
+forces and a reference. CPU rescoring of the two sets of 48 skies
+agreed within $4.10\times10^{-12}$ per component. Both used clipy.
+
+Prefer the passive shortcut for further trials. The shared controller
+changes scores for little incremental time savings. The interleaved
+writer was slower. Access to the execution host was lost during the
+subsequent DISCO run, before the raw ABCMB batch files were archived.
+These preliminary observations do not provide a same-board DISCO
+ratio or a new end-to-end sampling rate.

@@ -66,8 +66,10 @@ def columns(sky, args, tangents):
     return jax.vmap(lambda *t: jax.jvp(sky, args, t), out_axes=(None, 0))(*seeds)
 
 
-def operator(ss, info, force=None):
+def operator(ss, info, force=None, *, packed=False):
     """Return spectrum JVPs, or contract one smooth Planck cotangent per row."""
+    if packed and force is not None:
+        raise ValueError("The packed forward path returns all spectral columns")
     spec = shared_sky.Schedule(**info["schedule"])
     rule = info["time_projection"]
     if info["long_count"] or rule["rule"] != "band120":
@@ -82,6 +84,10 @@ def operator(ss, info, force=None):
         if (force is None) != (rows is None) or dpt is None or small:
             raise ValueError("Supply physical response columns and rows for a pullback only")
         args, dots = observations(ss, spec, cache, context, pt, dpt, z, dz, dp)
+        if packed:
+            from .packed_bands import columns as packed_columns
+
+            return packed_columns(ss, high, cache, context, args, dots)
         sky = transfer(ss, high, cache, context)
         if rows is None:
             return columns(sky, args, dots)
