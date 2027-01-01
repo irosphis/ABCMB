@@ -135,11 +135,12 @@ if __name__ == "__main__":
     mode.add_argument("--channel-products", action="store_true")
     mode.add_argument("--residual-replay", action="store_true")
     mode.add_argument("--compact-replay", action="store_true")
+    mode.add_argument("--ray-replay", action="store_true")
     parser.add_argument("--save-midpoint", action="store_true")
     opts = parser.parse_args()
     if opts.save_midpoint and not opts.primary_replay:
         parser.error("The value-only DISCO comparison requires --primary-replay")
-    if opts.channel_products or opts.residual_replay or opts.compact_replay:
+    if opts.channel_products or opts.residual_replay or opts.compact_replay or opts.ray_replay:
         from . import primary_replay
 
         primary_replay.run(
@@ -148,6 +149,7 @@ if __name__ == "__main__":
             products=opts.channel_products,
             residual=opts.residual_replay,
             compact=opts.compact_replay,
+            rays=opts.ray_replay,
         )
         raise SystemExit(0)
     if opts.primary_replay:

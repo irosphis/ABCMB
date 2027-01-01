@@ -29,7 +29,29 @@ def check_log(folder, log, x, ids, source):
     ell = np.arange(2, 3763)
     systems = LAYOUTS
     matrices = (("cubic", 3), ("quintic", 5))
-    if "compact_methods" in grid:
+    if "ray_methods" in grid:
+        from projection import time_panels, compact_projector, ray_bands
+        from .compact_replay import RAY_METHODS
+        from .thermal_values import endpoint_settings
+
+        band = grid["band_layout"]
+        policy_record = band["time_projection"]
+        crop = ray_bands.metadata(grid["tiles"], policy_record["ranges"], policy_record["clock"])
+        if (
+            grid["ray_methods"] != list(RAY_METHODS)
+            or grid["compact_lensing"] != compact_projector.metadata()
+            or any(grid[k] != v for k, v in time_panels.metadata(grid["tiles"]).items())
+            or any(band[k] != v for k, v in crop.items())
+            or grid["schedule"] != band["schedule"]
+            or grid["tiles"] != band["tiles"]
+            or "double_build" in log
+            or log.get("endpoint_thermal")
+            != endpoint_settings(opacity=True, thermal_lu=True, batch_width=8)
+        ):
+            raise ValueError("Changed line-of-sight or physical endpoint settings")
+        systems = {"sss": RAY_METHODS}
+        matrices = matrices[1:]
+    elif "compact_methods" in grid:
         from projection import time_panels, compact_projector
         from .compact_replay import METHODS
         from .thermal_values import endpoint_settings
@@ -103,7 +125,11 @@ def check_log(folder, log, x, ids, source):
         or log["refinement"]["max_step"] != 0.03
         or log["precision_by_system"] != {k: policy(k) for k in systems}
         or grid["storage"] != "float32"
-        or ("compact_methods" not in grid and 2 * grid["table_bytes"] != grid["master_table_bytes"])
+        or (
+            "ray_methods" not in grid
+            and "compact_methods" not in grid
+            and 2 * grid["table_bytes"] != grid["master_table_bytes"]
+        )
     ):
         raise ValueError("Incomplete precision or endpoint contract")
     np.testing.assert_array_equal(ids, log["rounds"])
@@ -133,7 +159,10 @@ def angular_cost(log):
     """Use matched, same-history projection timings. Across-process DISCO times are separate."""
     grid = log.get("common", {})
     products = (
-        grid.get("channel_products") or grid.get("residual_methods") or grid.get("compact_methods")
+        grid.get("channel_products")
+        or grid.get("residual_methods")
+        or grid.get("compact_methods")
+        or grid.get("ray_methods")
     )
     tags = products or ("corrected", "offset", "batch")
     x = np.asarray(
@@ -180,7 +209,11 @@ def report(out, control, tight, bands_data=None):
     flat, recorded = validate_rows(x, d, ids, population=True)
     systems = check_log(folder, log, flat, ids, base["stream_sha256"])
     products = "channel_products" in log["common"]
-    residual = "residual_methods" in log["common"] or "compact_methods" in log["common"]
+    residual = (
+        "residual_methods" in log["common"]
+        or "compact_methods" in log["common"]
+        or "ray_methods" in log["common"]
+    )
     sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
     for regime, methods in systems.items():
         for name in methods:

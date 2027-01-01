@@ -99,7 +99,7 @@ def angles(ss, mode):
     return apply
 
 
-def make(ss, cache, info, mode):
+def make(ss, cache, info, mode, *, native=True):
     """Bind the very same transfer and quadrature as the 224-column control."""
     blocks = info["tiles"]
     spec = shared_sky.Schedule(**info["schedule"])
@@ -109,7 +109,9 @@ def make(ss, cache, info, mode):
     def apply(table, fields, scales, weights):
         return high(table, plan, fields, scales, weights)
 
-    _, low = long_waves.make(ss, cache.chi, spec, width=info["long_count"])
+    low = None
+    if native:
+        _, low = long_waves.make(ss, cache.chi, spec, width=info["long_count"])
     return common_grid.projector(
         ss, blocks, spec, low, angles(ss, mode), lens_width=None, high_wave=apply
     )
@@ -130,3 +132,44 @@ def metadata():
         potential_dtype="float64",
         interpolation="natural-logL-scaled",
     )
+
+
+def clock_at(bg, saves):
+    """Pin the band to the physical reference, before any Metropolis proposal."""
+    from . import ray_bands
+
+    distance = jax.vmap(lambda b: b.tau0 - b.tau(b.lna_rec))(bg[0])[0]
+    return ray_bands.epochs(saves[0][0], distance)
+
+
+def band_layout(ss, chi, measure, clock, *, native):
+    """Assemble the radial table once. Both quadrature choices can share it."""
+    from dataclasses import asdict
+    from . import ray_bands
+
+    spec = shared_sky.Schedule(radials=3, bounded=True, reduce_waves=True, order=6)
+    blocks, cache, info, high = ray_bands.builder(ss, chi, measure, spec, clock)
+    aux, low = long_waves.make(ss, cache.chi, spec, width=128) if native else ((), None)
+    info.update(
+        tiles=blocks,
+        method="offset-batch",
+        schedule=asdict(spec),
+        lens_width=None,
+        long_count=128 if native else 0,
+        coordinate_system="rescaled and moving" if native else "rescaled",
+    )
+
+    def bind(moving):
+        if moving and low is None:
+            raise ValueError("Missing physical low-wave quadrature")
+        return common_grid.projector(
+            ss,
+            blocks,
+            spec,
+            low if moving else None,
+            angles(ss, "local"),
+            lens_width=None,
+            high_wave=high,
+        )
+
+    return bind, cache, aux, info

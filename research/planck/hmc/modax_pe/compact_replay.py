@@ -51,3 +51,42 @@ def layouts(solver, decode, score, chi, measure, n):
         control_wigner_bytes=solver.angular[0].nbytes,
     )
     return project, info, cache.chi[0]
+
+
+RAY_METHODS = ("local", "uniform", "guard", "band")
+
+
+def ray_layouts(solver, decode, score, chi, measure, n, clock):
+    """Separate the common low-wave quadrature from the k/time/ell mask."""
+    ss = solver.model.SS
+    quintic = matrix(*basis(ss), degree=5, dl=False)
+    lens = lens_map.build(ss, compact=True)
+    optics = replace((compact_lens.build(), lens), quintic)
+    from projection import time_panels, shared_sky
+    from dataclasses import asdict
+
+    spec = shared_sky.Schedule(radials=3, bounded=True, reduce_waves=True, order=6)
+    blocks, wide, info, _ = time_panels.builder(ss, chi, measure, spec)
+    info.update(tiles=blocks, schedule=asdict(spec), long_count=128)
+    bind, narrow, aux, cropped = compact_projector.band_layout(ss, chi, measure, clock, native=True)
+    if cropped["tiles"] != blocks:
+        raise ValueError("Changed wave tiles across the two optical supports")
+    calls = (
+        compact_projector.make(ss, wide, info, "local"),
+        compact_projector.make(ss, wide, info, "local", native=False),
+        bind(True),
+        bind(False),
+    )
+    project = {}
+    for i, (key, raw) in enumerate(zip(RAY_METHODS, calls, strict=True)):
+        call = partial(raw, product=PRODUCTS["separate32"])
+        geometry = (wide if i < 2 else narrow, optics, aux if i % 2 == 0 else ())
+        project[key] = score_map(pipeline.projection(decode, call, n), score), geometry
+    jax.block_until_ready((wide, narrow, optics, aux))
+    info.update(
+        ray_methods=list(RAY_METHODS),
+        band_layout=cropped,
+        quintic_sha256=digest(quintic),
+        compact_lensing=compact_projector.metadata(),
+    )
+    return project, info, wide.chi[0]

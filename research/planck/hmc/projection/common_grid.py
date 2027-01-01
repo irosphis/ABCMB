@@ -64,19 +64,27 @@ def projector(ss, blocks, settings, low, angular, *, lens_width=2, high_wave=Non
             return shared_sky.shift_time(coarse, chi, cache.chi, cache.measure, settings)
 
         fields, scales = jax.vmap(source)(pt, *z)
-        native = low(small, z, None, pt, None)
-        nodes = reduce_nodes(
-            ss,
-            cache,
-            blocks,
-            settings,
-            fields,
-            scales,
-            native,
-            z[1],
-            product=product,
-            high_wave=high_wave,
-        )
+        if low is None:
+            from .source_product import PRODUCTS
+
+            if high_wave is None or product is not PRODUCTS["separate32"]:
+                raise ValueError("Single-grid integration requires a complete FP32 transfer map")
+            w = wave_sum.weights(ss, scales, None, z[1], None)
+            nodes = high_wave(cache, fields, scales, w)[0]
+        else:
+            native = low(small, z, None, pt, None)
+            nodes = reduce_nodes(
+                ss,
+                cache,
+                blocks,
+                settings,
+                fields,
+                scales,
+                native,
+                z[1],
+                product=product,
+                high_wave=high_wave,
+            )
 
         def lens(q):
             return angular(context, q, None)[0]

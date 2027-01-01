@@ -19,11 +19,15 @@ from .split_model import endpoint_sky
 FIDUCIAL = (0.02237, 0.12, 0.674, 0.0544, 3.044522437723423, 0.9649)
 
 
-def reference(solver, cpu, prep, n):
+def reference(solver, cpu, prep, n, *, with_clock=False):
     """Fix the map in a separate callback before reading experimental rows."""
     rows = np.broadcast_to(np.array(FIDUCIAL, dtype=float), (n, 6)).copy()
     physical, bg = prep(jax.device_put(cpu(rows), solver.gpu))
     chi, measure = pipeline.geometry(solver.model.SS, bg[0], physical[-1])
+    if with_clock:
+        from projection.compact_projector import clock_at
+
+        return chi[0], measure[0], clock_at(bg[0], physical[-1])
     return chi[0], measure[0]
 
 

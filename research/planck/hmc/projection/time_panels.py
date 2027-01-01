@@ -115,10 +115,11 @@ def transfer(pair, k, matrix, waves, fields, scales, order, scale_pol, norm):
     """Temperature and E transfers on one wave tile after the change of time basis."""
     t, e = pair
     n, nl = t.shape[:2]
+    channels = fields.shape[2]
     if (
-        t.shape != (n, nl, 3, CHANNELS)
-        or e.shape != (n, nl, CHANNELS)
-        or fields.shape[2] != CHANNELS
+        t.shape != (n, nl, 3, channels)
+        or e.shape != (n, nl, channels)
+        or channels == 0
         or n != len(waves)
     ):
         raise ValueError("Mismatched projected time axes")
