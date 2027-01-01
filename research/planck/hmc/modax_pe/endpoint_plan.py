@@ -105,6 +105,11 @@ def check_frame(parser, args):
 
 def spline_option(parser):
     parser.add_argument(
+        "--projection-profile",
+        choices=("compact", "disco"),
+        help="Opt into the ABCMB compact lens with the full (compact) or DISCO-like band (disco). Sets the shared-grid projection flags.",
+    )
+    parser.add_argument(
         "--lens-residual",
         type=float,
         choices=(1.0, 0.125),
@@ -151,6 +156,23 @@ def projection_pair(variant, common):
 
 
 def check_spline(parser, args):
+    profile = getattr(args, "projection_profile", None)
+    if profile is not None:
+        if (
+            profile not in ("compact", "disco")
+            or getattr(args, "lens_residual", None) is not None
+            or getattr(args, "primary_spline", None) not in (None, "quintic")
+            or getattr(args, "endpoint_sky", "packed")
+            not in ("native", "packed", "ordered-offset-batch")
+            or (profile == "disco" and getattr(args, "time_panels", False))
+        ):
+            parser.error(
+                "The profile selects its own angular map, time rule and quintic C-ell interpolation"
+            )
+        args.endpoint_sky = "ordered-offset-batch"
+        args.primary_spline = "quintic"
+        args.common_grid = args.single_tables = args.fp32_source_products = True
+        args.time_panels = profile == "compact"
     if getattr(args, "lens_residual", None) is not None and not (
         args.lens_residual in (1.0, 0.125)
         and getattr(args, "common_grid", False)

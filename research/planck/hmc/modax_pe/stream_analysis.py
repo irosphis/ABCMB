@@ -130,16 +130,14 @@ def sky_source(split, grid, phase=None, spline=None):
             source += "-lu"
         if thermal.get("output") == "parallel-hermite":
             source += "-batched"
-    if grid and grid.get("source_products") is not None:
-        from .common_value import check_products
+    if grid:
+        from .common_value import check_products, check_profile
 
-        check_products(grid)
-        source += "-source32"
-    if grid and grid.get("time_projection") is not None:
-        from .common_value import check_products
-
-        check_products(grid)
-        source += "-time224"
+        if check_products(grid) is not None:
+            source += "-source32"
+        profile = check_profile(grid)
+        if grid.get("time_projection") is not None:
+            source += "-time224" if profile is None else "-" + profile
     if grid and grid.get("lens_residual") is not None:
         from .common_value import check_residual
 
@@ -263,6 +261,7 @@ def analyze(base, out, controls):
         source_products=(s.get("common_grid") or {}).get("source_products"),
         time_projection=(s.get("common_grid") or {}).get("time_projection"),
         lens_residual=(s.get("common_grid") or {}).get("lens_residual"),
+        projection_profile=(s.get("common_grid") or {}).get("projection_profile"),
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
         column_pullback=s.get("column_pullback", False),
@@ -342,6 +341,7 @@ def analyze(base, out, controls):
         source_products=(s.get("common_grid") or {}).get("source_products"),
         time_projection=(s.get("common_grid") or {}).get("time_projection"),
         lens_residual=(s.get("common_grid") or {}).get("lens_residual"),
+        projection_profile=(s.get("common_grid") or {}).get("projection_profile"),
         radial_coverage=coverage,
         warm_frame=s.get("warm_frame"),
         endpoint_projection=s["projection"],

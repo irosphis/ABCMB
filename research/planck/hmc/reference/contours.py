@@ -62,6 +62,13 @@ CAPTION.update({
 })
 
 CAPTION.update({
+    key + suffix: title.split(", ")[0] + ", " + label
+    for key, title in CAPTION.items() if key.endswith("-source32")
+    for suffix, label in (("-compact", "compact lens, 224 times"),
+                          ("-disco", "compact lens, banded LOS"))
+})
+
+CAPTION.update({
     key + "-time224": title + ", 224 time columns"
     for key, title in CAPTION.items() if key.endswith("-source32")
 })

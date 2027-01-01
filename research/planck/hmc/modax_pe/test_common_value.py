@@ -214,3 +214,59 @@ def test_lens_residual_requires_named_batch():
     ):
         with pytest.raises(SystemExit):
             check_spline(parser, SimpleNamespace(**dict(opts, **patch)))
+
+
+@pytest.mark.parametrize("name", ["compact", "disco"])
+def test_opt_in_lens_profile(name):
+    import argparse
+    from types import SimpleNamespace
+    from projection import compact_projector, time_panels, ray_bands
+    from .endpoint_plan import check_spline, spline_option
+    from .common_value import check_profile, check_products
+
+    parser = argparse.ArgumentParser()
+    spline_option(parser)
+    args = parser.parse_args(["--projection-profile", name])
+    args.endpoint_sky = "native"
+    check_spline(parser, args)
+    assert args.endpoint_sky == "ordered-offset-batch"
+    assert args.primary_spline == "quintic" and args.common_grid
+    assert args.single_tables and args.fp32_source_products
+    assert args.time_panels == (name == "compact")
+    for change in (
+        dict(lens_residual=0.125),
+        dict(primary_spline="weighted"),
+        dict(endpoint_sky="ordered-sweep"),
+    ):
+        with pytest.raises(SystemExit):
+            check_spline(parser, SimpleNamespace(**dict(vars(args), **change)))
+
+    blocks = [(i * 192, (i + 1) * 192, 122, 184, 127) for i in range(13)]
+    info = time_panels.metadata(blocks)
+    if name == "disco":
+        info = ray_bands.metadata(
+            blocks, [(0, 125)] * 13, dict(late_index=245, last_scattering=13872.0)
+        )
+    record = dict(
+        name=name,
+        angular=compact_projector.metadata(),
+        weights_sha256="e" * 64,
+        matter="local-cubic",
+    )
+    info.update(
+        method="offset-batch",
+        tiles=blocks,
+        source_products="separate32",
+        long_count=0,
+        projection_profile=record,
+    )
+    assert check_profile(info) == name and check_products(info) == "separate32"
+    for change in (
+        dict(long_count=128),
+        dict(lens_residual={}),
+        dict(projection_profile=dict(record, name="other")),
+    ):
+        with pytest.raises(ValueError):
+            check_profile(dict(info, **change))
+    with pytest.raises(ValueError):
+        check_products(dict(info, table_bytes=info["table_bytes"] + 1))

@@ -48,13 +48,77 @@ def check_products(info):
     if product is not None and (product != "separate32" or info.get("storage") != "float32"):
         raise ValueError("Inconsistent source product precision")
     if info.get("time_projection") is not None:
-        from projection.time_panels import metadata
+        from projection import time_panels, ray_bands
 
-        if product != "separate32" or any(
-            info.get(k) != v for k, v in metadata(info.get("tiles", ())).items()
-        ):
+        rule = info["time_projection"]
+        blocks = info.get("tiles", ())
+        if rule.get("rule") == "band120":
+            expected = ray_bands.metadata(blocks, rule["ranges"], rule["clock"])
+        else:
+            expected = time_panels.metadata(blocks)
+        if product != "separate32" or any(info.get(k) != v for k, v in expected.items()):
             raise ValueError("Invalid time basis or projected radial layout")
     return product
+
+
+def check_profile(info):
+    value = info.get("projection_profile")
+    rule = (info.get("time_projection") or {}).get("rule")
+    if value is None:
+        if rule == "band120":
+            raise ValueError("Missing banded projection profile")
+        return None
+    from projection.compact_projector import metadata
+
+    name = value["name"]
+    if (
+        name not in ("compact", "disco")
+        or rule != ("band120" if name == "disco" else "legendre224")
+        or info["long_count"] != 0
+        or info.get("lens_residual") is not None
+        or info["method"] != "offset-batch"
+        or value["angular"] != metadata()
+        or value["matter"] != "local-cubic"
+        or len(value["weights_sha256"]) != 64
+        or info.get("source_products") != "separate32"
+    ):
+        raise ValueError("Inconsistent compact projection metadata")
+    return name
+
+
+def profile_layout(ss, profile, chi, measure, bg, saves):
+    """Construct an opt-in single-grid endpoint, leaving the moving fallback untouched."""
+    from dataclasses import asdict
+    from projection import compact_lens, compact_projector, shared_sky, time_panels
+
+    if profile == "disco":
+        clock = compact_projector.clock_at(bg, saves)
+        bind, cache, _, info = compact_projector.band_layout(ss, chi, measure, clock, native=False)
+        raw = bind(False)
+    elif profile == "compact":
+        spec = shared_sky.Schedule(radials=3, bounded=True, reduce_waves=True, order=6)
+        blocks, cache, info, _ = time_panels.builder(ss, chi, measure, spec)
+        info.update(
+            tiles=blocks,
+            method="offset-batch",
+            schedule=asdict(spec),
+            lens_width=None,
+            long_count=0,
+            coordinate_system="rescaled",
+        )
+        raw = compact_projector.make(ss, cache, info, "local", native=False)
+    else:
+        raise ValueError("Invalid projection profile")
+    small = compact_lens.build()
+    info["projection_profile"] = dict(
+        name=profile,
+        angular=compact_projector.metadata(),
+        matter="local-cubic",
+        weights_sha256=digest(
+            jnp.concatenate((small.weights, small.nodes, small.interpolate.ravel()))
+        ),
+    )
+    return raw, cache, small, info
 
 
 def check_residual(info):
@@ -115,6 +179,7 @@ def build(
     fp32_source_products=False,
     project_time=False,
     residual_fraction=None,
+    profile=None,
 ):
     from projection import angular, common_grid
     from .common_endpoints import FIDUCIAL
@@ -131,25 +196,39 @@ def build(
     if residual is not None:
         angles = angular.CorrectionGeometry(*ctx[0]) if residual_fraction == 1.0 else extra
         ctx = (angles, ctx[1])
-    raw, (cache, _, low), info = common_grid.build(
-        ss,
-        solver.angular,
-        chi[0],
-        measure[0],
-        method=method,
-        lens_width=2,
-        radials=3,
-        context=ctx,
-        single_tables=single_tables,
-        project_time=project_time,
-        residual=residual is not None,
-    )
+    if profile is not None:
+        if (
+            residual is not None
+            or method != "offset-batch"
+            or not (single_tables and fp32_source_products)
+        ):
+            raise ValueError("A compact profile owns the shared FP32 endpoint")
+        raw, cache, extra, info = profile_layout(
+            ss, profile, chi[0], measure[0], background[0], physical[-1]
+        )
+        low = ()
+    else:
+        raw, (cache, _, low), info = common_grid.build(
+            ss,
+            solver.angular,
+            chi[0],
+            measure[0],
+            method=method,
+            lens_width=2,
+            radials=3,
+            context=ctx,
+            single_tables=single_tables,
+            project_time=project_time,
+            residual=residual is not None,
+        )
     if residual is not None:
         info["lens_residual"] = residual
         check_residual(info)
     shared = pipeline.projection(decode, bind_products(raw, info, fp32_source_products), rows)
     margin = info["schedule"]["margin"]
-    inputs = jax.block_until_ready((arrays, cache, low if residual is None else (low, extra)))
+    check_profile(info)
+    narrow = residual is not None or profile is not None
+    inputs = jax.block_until_ready((arrays, cache, (low, extra) if narrow else low))
     info.update(
         fiducial=FIDUCIAL,
         reference_sha256=digest((chi[0], measure[0])),
@@ -168,7 +247,7 @@ def build(
         def candidate():
             optics = full[1]
             auxiliary = small
-            if residual is not None:
+            if narrow:
                 auxiliary, extra = small
                 angles = (
                     angular.CorrectionGeometry(*optics[0]) if residual_fraction == 1.0 else extra
@@ -191,6 +270,7 @@ def audit(ratio, info, rounds, chains):
         raise ValueError("Missing or invalid trial distance ratios")
     check_products(info)
     check_residual(info)
+    check_profile(info)
     storage = info["storage"]
     if storage not in ("float32", "float64") or info["schedule"]["radials"] != 3:
         raise ValueError("Expected three radial families with recorded table precision")

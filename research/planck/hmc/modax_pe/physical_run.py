@@ -481,7 +481,9 @@ def main():
             command.append("--single-tables")
         if args.fp32_source_products:
             command.append("--fp32-source-products")
-        if args.time_panels:
+        if args.projection_profile:
+            command.extend(["--projection-profile", args.projection_profile])
+        elif args.time_panels:
             command.append("--time-panels")
         if getattr(args, "lens_residual", None) is not None:
             command.extend(["--lens-residual", str(args.lens_residual)])

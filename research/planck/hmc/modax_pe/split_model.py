@@ -307,6 +307,7 @@ def build(
             fp32_source_products=getattr(args, "fp32_source_products", False),
             project_time=getattr(args, "time_panels", False),
             residual_fraction=getattr(args, "lens_residual", None),
+            profile=getattr(args, "projection_profile", None),
         )
         if log.get("endpoint_thermal"):
             log["common_grid"]["endpoint_thermal"] = log["endpoint_thermal"]
