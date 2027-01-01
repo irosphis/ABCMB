@@ -67,6 +67,17 @@ def test_weighted_endpoint_contract(name):
         for override in ({"history_fields": 25}, {"guard": {}}, {"controller": "weighted"}):
             with pytest.raises(ValueError):
                 mode_budget.check_physical(dict(record, **override))
+    elif name == "direct164":
+        assert record["controller"] == "weighted" and record["history_fields"] == 5
+        assert "guard" not in record
+        for change in (dict(history_fields=25), dict(guard={}), dict(controller="guarded")):
+            with pytest.raises(ValueError):
+                mode_budget.check_physical(dict(record, **change))
+        with pytest.raises(SystemExit):
+            check_spline(
+                parser,
+                SimpleNamespace(**dict(vars(args), thermal_rodas=True, thermal_batches=True)),
+            )
     else:
         with pytest.raises(ValueError):
             mode_budget.check_physical(dict(record, history_fields=5))

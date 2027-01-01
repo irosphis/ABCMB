@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 
 # Shared by the standard-library launcher and the two physical drivers.
+FIVE_FIELD = ("direct164", "combined164")
+EVOLUTION_SIZES = {"weighted200": 200, "weighted164": 164, "direct164": 164, "combined164": 164}
 FULL_ANGLES = ("combined", "grouped", "offset")
 BATCH_SKIES = ("ordered-offset-batch",)
 TABLE_SKIES = tuple("ordered-" + angular for angular in FULL_ANGLES) + BATCH_SKIES
@@ -47,9 +49,9 @@ class EndpointPlan:
             raise ValueError("Prefetch exactly when multiple endpoint batches are present")
         if rolling and self.batches != 2:
             raise ValueError("Rolling execution requires exactly two independent endpoint batches")
-        if self.rows == 32 and common and evolution != "combined164":
+        if self.rows == 32 and common and evolution not in FIVE_FIELD:
             raise ValueError(
-                "32 rows require the moving FP64 projection or the five-field combined164 observer"
+                "32 rows require the moving FP64 projection or a five-field observer"
             )
 
     def launch(self, waves, images, *, five=False):
@@ -83,7 +85,7 @@ def frame_option(parser):
     parser.add_argument(
         "--measure-width",
         action="store_true",
-        help="Replay 32-row batches as two 16-row calls before starting the combined164 sampler",
+        help="Replay 32-row batches as two 16-row calls before starting a five-field sampler",
     )
     parser.add_argument(
         "--warm-frame",
@@ -114,8 +116,8 @@ def check_frame(parser, args):
 def spline_option(parser):
     parser.add_argument(
         "--evolution-profile",
-        choices=("weighted200", "weighted164", "combined164"),
-        help="Select the weighted 200- or 164-mode grid, or combined164 for the growth cap and five fields.",
+        choices=tuple(EVOLUTION_SIZES),
+        help="Use direct164 for five fields with ordinary steps or combined164 for the growth cap.",
     )
     parser.add_argument(
         "--projection-profile",
@@ -180,7 +182,7 @@ def check_spline(parser, args):
     evolution = getattr(args, "evolution_profile", None)
     if evolution is not None:
         if (
-            evolution not in ("weighted200", "weighted164", "combined164")
+            evolution not in EVOLUTION_SIZES
             or getattr(args, "phase_precision", None) not in (None, "sss")
             or getattr(args, "projection_profile", None) not in (None, "disco")
             or not getattr(args, "pilot_bank", None)

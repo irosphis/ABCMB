@@ -11,7 +11,7 @@ import numpy as np
 from dynamics import amplitude_coordinates, coordinates
 from score import make_force, pullback
 
-from .endpoint_plan import BATCH_SKIES
+from .endpoint_plan import BATCH_SKIES, EVOLUTION_SIZES, FIVE_FIELD
 from .stream import FULL_SKIES
 from .direct_hmc import block, value_force
 from .measure import begin, digest, measured, save, snapshot, timed
@@ -275,7 +275,7 @@ def _run(args, ahead, finish=None):
         from .double_launch import TARGET
         from .phase_precision import policy
 
-        if args.evolution_profile == "combined164":
+        if args.evolution_profile in FIVE_FIELD:
             from .growth_guard import kernel
 
             if args.phase_precision != "sss" or r["kernel"] != kernel():
@@ -305,7 +305,7 @@ def _run(args, ahead, finish=None):
     evolution = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
     r["external_ode"] = bank is not None and args.modax_endpoint
     design = None
-    if args.evolution_profile in ("weighted164", "combined164"):
+    if EVOLUTION_SIZES.get(args.evolution_profile) == 164:
         from .mode_budget import DESIGN
 
         design = DESIGN
@@ -748,9 +748,9 @@ if __name__ == "__main__":
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
     if args.measure_width and not (
-        args.chain_groups * 16 == args.chains and args.evolution_profile == "combined164"
+        args.chain_groups * 16 == args.chains and args.evolution_profile in FIVE_FIELD
     ):
-        p.error("Use --measure-width for 32-row combined164 endpoints")
+        p.error("Use --measure-width for 32-row five-field endpoints")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid
@@ -759,11 +759,12 @@ if __name__ == "__main__":
         and args.modax_endpoint
         and (
             args.chain_groups * 8 == args.chains
-            or (args.chain_groups * 16 == args.chains and args.evolution_profile == "combined164")
+            or (args.chain_groups * 16 == args.chains and args.evolution_profile in FIVE_FIELD)
         )
     ):
         p.error(
-            "Phase trials need a pilot bank, 16-row or combined164 32-row endpoints and ordered compact FP32 tables"
+            "Phase trials need a pilot bank, 16-row or five-field 32-row endpoints "
+            "and ordered compact FP32 tables"
         )
     if args.single_tables and not args.common_grid:
         p.error("--single-tables requires --common-grid")

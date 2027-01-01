@@ -80,14 +80,30 @@ Choose a new work directory for each configuration.
 | `time224` | 200 | 224 | Full | Original |
 | `band200` | 200 | 120 | Compact | Original |
 | `weighted164` | 164 | 120 | Compact | Source-weighted |
+| `direct164` | 164 | 120 | Compact | Source-weighted, ordinary step ceiling, five fields |
 | `combined164` | 164 | 120 | Compact | Source-weighted, growth cap, five fields |
 
 These choices preserve the original ABCMB equations and full Planck
-data vector. All four are mixed-precision research settings. None
+data vector. All five are mixed-precision research settings. None
 is an all-FP64 reference. The [matched runs](BANDED-CHAINS.md) give
 sampling rates, parameter constraints and the residuals against
 CLASS. The generated sampler arguments matched the three archived
 launches after normalizing the local path to the verified bank.
+
+Select `direct164` to store the same five physical fields as `combined164`
+while retaining the time-step rule of `weighted164`. In the
+[paired device replay](GROWTH-GUARD.md) the observer alone reduced
+the mean device time for 16 models from 343.28 to 303.56 ms. Its
+centered RMS change in log likelihood was 0.000144 over 1,152 inputs.
+This replay predates the end-to-end preset. Its sampling rate has
+not been measured. Use a fresh work directory and the default Kvaerno3
+chemistry. Both five-field profiles load the same isolated source
+overlay. Only `combined164` tags the early phase for the growth cap.
+
+~~~bash
+bash "$RUN" direct164 "$INPUTS" "$WORK" --prepare-only
+bash "$RUN" direct164 "$INPUTS" "$WORK" --install
+~~~
 
 Select `combined164` for a [guarded early interval and five saved
 fields](GROWTH-GUARD.md). It uses the same two input files, proposal,

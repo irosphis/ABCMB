@@ -40,7 +40,7 @@ def discrepancies(first, second):
     return jnp.count_nonzero(first != second), jnp.max(jnp.abs(first - second))
 
 
-def observer_images(options, count):
+def observer_images(options, count, *, guarded=True):
     """Check the generated SSS launch, including the early prefix and five-field hook."""
     from dataclasses import replace
     from .reader import gpu_resources
@@ -51,7 +51,7 @@ def observer_images(options, count):
             options,
             lu="fp32",
             split_quotients=True,
-            window_control=phase == 0,
+            window_control=guarded and phase == 0,
             max_directions_per_thread=1,
         )
         info = gpu_resources(config, 0, count, phase, physical_sources=True)

@@ -93,6 +93,7 @@ def build(
     from research.planck.hmc.operator.device.coefficients import Grid
     from research.planck.hmc.operator.device.stages import interfaces
 
+    from .endpoint_plan import FIVE_FIELD
     from .evolution import solve
     from .chain_groups import evaluate
     from .live import settings
@@ -166,7 +167,7 @@ def build(
     log["saha_panels"] = args.saha_panels
     encode, decode = interfaces(pe, Grid())
     k = np.asarray(pe.k_axis_perturbations)
-    five = getattr(args, "evolution_profile", None) == "combined164"
+    five = getattr(args, "evolution_profile", None) in FIVE_FIELD
     if five:
         from . import source_tiles
 
@@ -282,7 +283,7 @@ def build(
                 or not (len(value_example) == 16 or (one_mode and five))
             ):
                 raise ValueError(
-                    "Use 16-row SSS or 32-row combined164 endpoints with a verified bank"
+                    "Use 16-row SSS or 32-row five-field endpoints with a verified bank"
                 )
             setting = physical_record(args.evolution_profile, solver.model)
             target_options["evolution_profile"] = setting
@@ -306,7 +307,7 @@ def build(
                 from .warp_cost import observer_images
 
                 images = log["observer_images"] = observer_images(
-                    target_opts, len(value_example) * len(k)
+                    target_opts, len(value_example) * len(k), guarded=control == "guarded"
                 )
             else:
                 images = log["double_build"]["images"]

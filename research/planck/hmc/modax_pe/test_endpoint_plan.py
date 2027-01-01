@@ -99,7 +99,8 @@ def test_saved_layout():
         validate_split(s)
 
 
-def test_warp_observer_keeps_pair_order_and_all_background_leaves():
+@pytest.mark.parametrize("name", ["direct164", "combined164"])
+def test_warp_observer_keeps_pair_order_and_all_background_leaves(name):
     from .stream_analysis import validate_split
     from .phase_precision import policy
     from .growth_guard import kernel as descriptor
@@ -119,9 +120,9 @@ def test_warp_observer_keeps_pair_order_and_all_background_leaves():
     assert len(report["groups"]) == 2
     assert all(call["changed"] == 0 for group in report["groups"] for call in group)
     plan = EndpointPlan(64, 32)
-    plan.validate(common=True, prefetch=True, rolling=True, evolution="combined164")
+    plan.validate(common=True, prefetch=True, rolling=True, evolution=name)
     images = [dict(block=32, grid=164, trajectories=5248) for _ in range(3)]
-    profile = dict(name="combined164")
+    profile = dict(name=name)
     precision = policy("sss")
     grid = dict(evolution_profile=profile, storage="float32", group_width=32, optical_width=16)
     s = dict(
@@ -153,3 +154,22 @@ def test_warp_observer_keeps_pair_order_and_all_background_leaves():
         validate_split(dict(s, common_grid=dict(grid, optical_width=32)))
     with pytest.raises(ValueError, match="grid"):
         validate_split(dict(s, observer_images=[dict(block=32, grid=82, trajectories=2624)] * 3))
+
+
+@pytest.mark.parametrize("guarded", [True, False])
+def test_observer_resource_probe_uses_actual_prefix(monkeypatch, guarded):
+    from . import reader
+    from .evolution import Options
+    from .warp_cost import observer_images
+
+    seen = []
+
+    def resources(config, directions, count, phase, *, physical_sources):
+        seen.append((phase, config.window_control))
+        assert directions == 0 and physical_sources
+        return dict(grid=(count // 32,), block=(32,))
+
+    monkeypatch.setattr(reader, "gpu_resources", resources)
+    opts = Options(compact=True, early_system=True, drop_frozen=True, scan_phases=True)
+    observer_images(opts, 32 * 164, guarded=guarded)
+    assert seen == [(0, guarded), (2, False), (3, False)]

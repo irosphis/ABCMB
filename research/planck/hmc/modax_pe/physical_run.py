@@ -20,6 +20,7 @@ import urllib.request
 
 if __package__:
     from .endpoint_plan import (
+        FIVE_FIELD,
         SPLINE_SKIES,
         TABLE_SKIES,
         EndpointPlan,
@@ -30,6 +31,7 @@ if __package__:
     )
 else:
     from endpoint_plan import (
+        FIVE_FIELD,
         SPLINE_SKIES,
         TABLE_SKIES,
         EndpointPlan,
@@ -457,18 +459,19 @@ def main():
     elif chains != default_chains:
         p.error("Changing the population requires the live band or a verified response bank")
     if args.measure_width and not (
-        plan and plan.rows == 32 and args.evolution_profile == "combined164"
+        plan and plan.rows == 32 and args.evolution_profile in FIVE_FIELD
     ):
-        p.error("Use --measure-width for combined164 with --endpoint-rows 32")
+        p.error("Use --measure-width for a five-field profile with --endpoint-rows 32")
     if args.phase_precision and not (
         args.pilot_bank is not None
         and args.common_grid
         and args.single_tables
         and args.endpoint_sky in TABLE_SKIES
-        and (plan.rows == 16 or (plan.rows == 32 and args.evolution_profile == "combined164"))
+        and (plan.rows == 16 or (plan.rows == 32 and args.evolution_profile in FIVE_FIELD))
     ):
         p.error(
-            "Phase trials need a pilot bank, 16-row or combined164 32-row endpoints and ordered compact FP32 tables"
+            "Phase trials need a pilot bank, 16-row or five-field 32-row endpoints "
+            "and ordered compact FP32 tables"
         )
     if args.single_tables and not args.common_grid:
         p.error("--single-tables requires --common-grid")

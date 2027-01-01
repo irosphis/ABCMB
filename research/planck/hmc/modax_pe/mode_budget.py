@@ -9,11 +9,12 @@ import jax.numpy as jnp
 import numpy as np
 
 from . import pipeline, source_control, growth_guard
+from .endpoint_plan import EVOLUTION_SIZES, FIVE_FIELD
 from .measure import digest
 
 
 DESIGN = Path(__file__).with_name("lcdm148.json")
-SIZES = {"weighted200": 200, "weighted164": 164, "combined164": 164}
+SIZES = EVOLUTION_SIZES
 # The 25-field guarded response belongs to the live sensitivity experiment.
 # The corresponding frozen-bank sampler uses the five-field observer.
 RECORD_SIZES = {**SIZES, "guarded164": 164}
@@ -48,11 +49,9 @@ def physical_record(name, model):
         counts=list(COUNTS[n]),
     )
     if name in ("combined164", "guarded164"):
-        result.update(
-            controller="guarded",
-            guard=growth_guard.settings(),
-            history_fields=5 if name == "combined164" else 25,
-        )
+        result.update(controller="guarded", guard=growth_guard.settings())
+    if name in FIVE_FIELD or name == "guarded164":
+        result["history_fields"] = 5 if name in FIVE_FIELD else 25
     return result
 
 
@@ -60,12 +59,12 @@ def check_physical(record):
     name = record["name"]
     n = RECORD_SIZES.get(name)
     guarded = name in ("combined164", "guarded164")
-    width = 5 if name == "combined164" else 25
+    width = 5 if name in FIVE_FIELD else (25 if guarded else None)
     if (
         n is None
         or record["controller"] != ("guarded" if guarded else "weighted")
         or record.get("guard") != (growth_guard.settings() if guarded else None)
-        or record.get("history_fields") != (width if guarded else None)
+        or record.get("history_fields") != width
         or record["modes"] != n
         or record["cmb"] != n - 16
         or record["counts"] != list(COUNTS[n])

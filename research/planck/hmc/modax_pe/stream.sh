@@ -53,9 +53,10 @@ for flag in "$@"; do
         break
     fi
 done
-if [[ " $* " == *" --evolution-profile combined164 "* || " $* " == *" --evolution-profile=combined164 "* ]]; then
+observer_profile='[[:space:]]--evolution-profile[=[:space:]](combined164|direct164)[[:space:]]'
+if [[ " $* " =~ $observer_profile ]]; then
     if [[ $driver != modax_pe.run_split || ${kernel_flags[*]} != "--selected-saves" ]]; then
-        echo "Use the combined observer only in the selected-save split driver"
+        echo "Use the five-field observer only in the selected-save split driver"
         exit 2
     fi
     python -m modax_pe.growth_guard "$root/scratch/stream-src"

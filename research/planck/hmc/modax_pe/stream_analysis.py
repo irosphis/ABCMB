@@ -13,7 +13,7 @@ from reference.limits import run as compare_limits
 from reference.samples import NAMES, read_json
 
 from .compare_interior import round_trip
-from .endpoint_plan import TABLE_SKIES
+from .endpoint_plan import FIVE_FIELD, TABLE_SKIES
 from .replay_direct import audit
 
 
@@ -35,7 +35,7 @@ def validate_split(s):
             common=s.get("common_grid"),
             evolution=name,
         )
-        five = mode == "sss" and name == "combined164"
+        five = mode == "sss" and name in FIVE_FIELD
         if five:
             grid = s["common_grid"]
             if grid.get("group_width") != 32 or grid.get("optical_width") != 16:
@@ -57,11 +57,11 @@ def validate_split(s):
         from .phase_precision import policy
 
         expected = dict(source_sha256=TARGET, max_step=0.03, saves="selection")
-        if (options.get("evolution_profile") or {}).get("name") == "combined164":
+        if (options.get("evolution_profile") or {}).get("name") in FIVE_FIELD:
             from .growth_guard import kernel
 
             if mode != "sss":
-                raise ValueError("Use the combined observer only with single-precision stages")
+                raise ValueError("Use the five-field observer only with single-precision stages")
             expected = kernel()
         if not (
             mode in ("dss", "sss")

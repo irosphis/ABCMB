@@ -3,7 +3,7 @@
 # The Python driver verifies the required inputs, ESA files and GPU environment.
 set -euo pipefail
 if (( $# < 3 )); then
-    echo "Usage: bash planck2018.sh {time224|band200|weighted164|combined164|live164} INPUTS WORK [--prepare-only|--install] [--data PATH]" >&2
+    echo "Usage: bash planck2018.sh {time224|band200|weighted164|direct164|combined164|live164} INPUTS WORK [--prepare-only|--install] [--data PATH]" >&2
     exit 2
 fi
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -17,7 +17,7 @@ case "$profile" in
     time224) optics=(--endpoint-sky ordered-offset-batch --primary-spline quintic
               --common-grid --single-tables --fp32-source-products --time-panels) ;;
     band200) optics=(--projection-profile disco) ;;
-    weighted164|combined164) optics=(--evolution-profile "$profile") ;;
+    weighted164|direct164|combined164) optics=(--evolution-profile "$profile") ;;
     *) echo "Unknown Planck profile: $profile" >&2; exit 2 ;;
 esac
 width=(--wide-endpoint)
