@@ -33,6 +33,40 @@ relative file paths, a null byte after each path and the corresponding
 binary SHA-256 digests. The separate [clipy pin](cu13.txt) provides
 the JAX likelihood code.
 
+## Three measured 32-chain settings
+
+Extract the [two sampler inputs](https://drive.google.com/file/d/1gOPZkECUhgkXLuRFhXw7SmW_y6c3cUzb/view)
+into `$INPUTS`. The owner's Drive permission is required. Alternatively
+use the `results` directory of the [weighted run archive](BANDED-CHAINS.md#reproduction-files).
+The [launcher](planck2018.sh) checks both files via the existing driver.
+It accepts a work directory, downloads and checks the ESA baseline on
+first use, and writes the expanded arguments to `invocation.json`.
+From the repository root run the following with a fresh `$WORK`.
+
+~~~bash
+RUN=research/planck/hmc/modax_pe/planck2018.sh
+bash "$RUN" weighted164 "$INPUTS" "$WORK" --prepare-only
+bash "$RUN" weighted164 "$INPUTS" "$WORK" --install
+~~~
+
+For local data add `--data "$DATA"` on both lines. Each command uses
+32 chains, one physical solve per proposal, 384 rounds, seed 728391,
+and the same pilot bank. Only the second command starts sampling.
+Choose a new work directory for each configuration.
+
+| Argument | ABCMB modes | High-wave time columns | Angular rule | Perturbation error |
+|---|---:|---:|---|---|
+| `time224` | 200 | 224 | Full | Original |
+| `band200` | 200 | 120 | Compact | Original |
+| `weighted164` | 164 | 120 | Compact | Source-weighted |
+
+These choices preserve the original ABCMB equations and full Planck
+data vector. All three are mixed-precision research settings. None
+is an all-FP64 reference. The [matched runs](BANDED-CHAINS.md) give
+sampling rates, parameter constraints and the residuals against
+CLASS. The generated sampler arguments matched the three archived
+launches after normalizing the local path to the verified bank.
+
 ## Commands
 
 From the repository root, set the paths to the downloaded pilot and
