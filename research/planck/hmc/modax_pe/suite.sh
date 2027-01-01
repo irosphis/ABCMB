@@ -54,10 +54,13 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
-    band-force|shared-force|band-hmc)
+    band-force|shared-force|lane-force|band-hmc)
         positions=$(realpath "${4:?Supply the paired 384-row posterior input}")
         experiment=()
-        if [[ $3 == shared-force ]]; then
+        if [[ $3 == lane-force ]]; then
+            python -m modax_pe.lane_saves "$root/scratch/band-src"
+            experiment=(--shared-steps)
+        elif [[ $3 == shared-force ]]; then
             python -m modax_pe.shared_steps "$root/scratch/band-src"
             experiment=(--shared-steps)
         else
@@ -70,10 +73,15 @@ case "${3:-full}" in
         JAX_PLATFORMS=cpu run compile_together 1800 python -m modax_pe.prebuild \
             together out/compile_together.json
         [[ $(cat compile_together.exit) == 0 ]] || exit 4
-        if [[ $3 == shared-force ]]; then
+        if [[ $3 == shared-force || $3 == lane-force ]]; then
             JAX_PLATFORMS=cpu run compile_shared 1800 python -m modax_pe.prebuild \
                 shared out/compile_shared.json
             [[ $(cat compile_shared.exit) == 0 ]] || exit 4
+        fi
+        if [[ $3 == lane-force ]]; then
+            JAX_PLATFORMS=cpu run compile_lanes 1800 python -m modax_pe.prebuild \
+                lanes out/compile_lanes.json
+            [[ $(cat compile_lanes.exit) == 0 ]] || exit 4
         fi
         if [[ $3 == band-hmc ]]; then
             shift 4

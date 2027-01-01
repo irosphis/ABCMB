@@ -131,7 +131,9 @@ def _phases(step, state, count, scan):
     return state, jnp.stack(trials, -2)
 
 
-def solve(waves, batch, options=Options(), *, value_ffi=None, controller="nominal"):
+def solve(
+    waves, batch, options=Options(), *, value_ffi=None, controller="nominal", lane_output=False
+):
     """Build a JAX function on the packed inputs returned by device.stages.encode.
 
     The original solver uses distinct tolerances above k=0.01 and
@@ -151,6 +153,13 @@ def solve(waves, batch, options=Options(), *, value_ffi=None, controller="nomina
     if value_ffi is not None and (options.wave_tiles != 1 or options.save_windows):
         raise ValueError("Use a full static mode grid for the FP64 endpoint")
     response = controller in ("weighted_response", "shared_response")
+    if lane_output and (
+        controller != "shared_response"
+        or options.wave_tiles != 1
+        or options.save_windows
+        or not options.passive_tau
+    ):
+        raise ValueError("Lane output requires a single shared-step group with passive tau")
     if response and not (
         value_ffi is None
         and options.compact
@@ -187,10 +196,12 @@ def solve(waves, batch, options=Options(), *, value_ffi=None, controller="nomina
         template = _reader(k_host[grid[0][0]], batch, options)
         return tiled(template, k_host, batch, len(KEEP), options.aligned, grid)
 
-    return _reader(k_host, batch, options, value_ffi=value_ffi, controller=controller)
+    return _reader(
+        k_host, batch, options, value_ffi=value_ffi, controller=controller, lane_output=lane_output
+    )
 
 
-def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
+def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal", lane_output=False):
     from . import source_control
 
     guarded = controller == "guarded"
@@ -199,6 +210,8 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
     metric = source_control.scales if rule["norm"] == "sources" else scales
     fac, weights = metric(k_host[::-1], batch)
     reader = phase_precision.bind(segment, value_ffi)
+    if lane_output:
+        reader = partial(reader, lane_output=True)
     if guarded:
         from .step_limit import describe
 

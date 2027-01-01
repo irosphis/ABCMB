@@ -182,7 +182,7 @@ def run(args):
     if compare_steps:
         from . import shared_force
 
-        methods = shared_force.controls(solver, opts, evolve)
+        methods = shared_force.controls(solver, opts, evolve, lanes="lane_saves" in kernel)
     ss, device = solver.model.SS, solver.gpu
     info = log["common"]
     chi = geometry[0].chi

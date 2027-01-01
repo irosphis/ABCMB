@@ -88,6 +88,11 @@ def describe():
     code = source().read_bytes()
     digest = sha256(code).hexdigest()
     tag = {}
+    if b"ABCMB_LANE_SAVES = 8" in code:
+        from .lane_saves import LANES, transform
+
+        code = transform(code.decode(), undo=True).encode()
+        tag["lane_saves"] = LANES
     if b"ABCMB_SHARED_STEPS = True" in code:
         from .shared_steps import transform
         from .growth_guard import settings

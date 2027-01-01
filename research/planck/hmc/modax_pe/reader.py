@@ -54,6 +54,7 @@ def _specialization(
     storage_control=False,
     physical_sources=False,
     shared_steps=False,
+    lane_output=False,
 ):
     columns, hook = (READ, read) if directions else (KEEP, keep)
     method = modax.Rodas5P(
@@ -120,6 +121,22 @@ def _specialization(
             and modax.precision == "single"
         ):
             raise ValueError("Use the marked four-copy early FP32 response solver")
+    if lane_output:
+        from modax import _generated
+        from .lane_saves import LANES
+
+        if not (
+            getattr(_generated, "ABCMB_LANE_SAVES", 0) == LANES
+            and window_control
+            and compact
+            and directions == 1
+            and phase is not None
+            and split_quotients
+            and time_axis == "log"
+            and not physical_sources
+            and modax.precision == "single"
+        ):
+            raise ValueError("Require the lane-output FP32 sensitivity overlay")
     if window_control or directed_control or storage_control:
         if full_saves_control:
             raise ValueError("Use tagged controls with selected saves")
@@ -127,7 +144,11 @@ def _specialization(
         prefix += "slots_" if storage_control else ""
         if shared_steps:
             prefix += "shared_"
+        if lane_output:
+            prefix += "lane_"
         hook = selector(prefix + hook.__name__, columns)
+        if lane_output:
+            hook._abcmb_lanes = True
         if shared_steps:
             hook._abcmb_shared = True
         hook._abcmb_window = window_control
@@ -188,7 +209,9 @@ def _specialization(
     return system, options
 
 
-def launch_plan(config, directions, phase, *, physical_sources=False, shared_steps=False):
+def launch_plan(
+    config, directions, phase, *, physical_sources=False, shared_steps=False, lane_output=False
+):
     """One definition of the CUDA interval variant for profiling and ahead-of-time compilation."""
     from .groups import sizes
 
@@ -216,6 +239,7 @@ def launch_plan(config, directions, phase, *, physical_sources=False, shared_ste
         config.storage_control and tag == "early",
         physical_sources,
         shared_steps and tag == "early",
+        lane_output,
     )
     params = 9 if config.compact else 3
     if tag is not None:
@@ -322,6 +346,7 @@ def segment(
     source_weights=None,
     prefix_only=False,
     shared_steps=False,
+    lane_output=False,
 ):
     """Return a full endpoint and only the evolving saved fields when reduced."""
     columns, batch, waves, states = initial.shape
@@ -353,6 +378,7 @@ def segment(
         storage_control,
         source_weights is not None,
         shared_steps,
+        lane_output,
     )
     if phase is not None:
         sub = layout(phase, compact)
@@ -461,6 +487,10 @@ def segment(
             settings=settings,
             return_stats=True,
         )
+    if lane_output:
+        from .lane_saves import restore
+
+        q = restore(q)
     if window_control:
         last, q = last[reverse], q[reverse]
         stats = {k: stats[k][reverse] for k in ("accepted_steps", "rejected_steps", "loop_steps")}

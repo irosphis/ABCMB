@@ -53,7 +53,9 @@ def configuration(label, source):
         or any(source.get(k) != "probe" for k in ("ordering", "stage_storage", "ceiling_scope"))
     ):
         raise ValueError("Use the isolated ordering and stage-storage overlay")
-    if label == "shared":
+    if label in ("shared", "lanes"):
+        if label == "lanes" and source.get("lane_saves") != 8:
+            raise ValueError("Use the tagged lane-save overlay")
         from .growth_guard import settings
 
         if source.get("shared_steps") != settings():
@@ -93,7 +95,11 @@ def compile_family(label):
     for phase in phases:
         tick = time.perf_counter()
         system, options, copies, width, params = launch_plan(
-            config, directions, phase, shared_steps=label == "shared"
+            config,
+            directions,
+            phase,
+            shared_steps=label in ("shared", "lanes"),
+            lane_output=label == "lanes",
         )
         if not options.cache or system.outputs is not None or width != int(bool(directions)):
             raise ValueError("Unexpected trajectory reader for this cache")

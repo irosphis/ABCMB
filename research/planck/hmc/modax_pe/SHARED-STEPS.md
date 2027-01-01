@@ -56,3 +56,34 @@ or warmup. Report all orders and summarize the final four. Save the
 original and shared spectra, likelihood terms and gradients for direct
 comparison and independent rescoring. Only the early CUDA image may
 differ. Subsequent images must match the original SHA-256 digests.
+
+
+## Optional GPU write layout
+
+A sensitivity trajectory emits a primal and a tangent at each save.
+In the original device code, adjacent lanes writing the same moment
+address rows that can be more than 100 kB apart. The
+[optional writer](lane_saves.py) permutes the existing output buffer.
+It changes neither its size nor the ordering of the scalar arithmetic.
+
+For groups of $g=8$ lanes, trajectory $i=gI+r$, slot $s=gS+q$,
+flattened field $j$ and $w$ scalar fields per slot, write
+
+$$
+(i,sw+j) \longmapsto (gI+q,\,g(Sw+j)+r).
+$$
+
+When eight lanes reach the same output, their FP32 writes now fit in
+one aligned 32-byte sector. Different adaptive step counts can still
+lead to divergent saves. Incomplete tiles keep the old addresses.
+A transpose on the returned JAX array restores the original ordering
+before the solver undoes the trajectory permutation. The synchronized
+measurement includes restoration.
+
+Use `lane-force` in place of `shared-force` for the extra arm. It is
+adjacent to the shared control, alternating which goes first. All
+control measurements retain their relative order. The audit compares
+every returned history bit on the device, including signed zero, along
+with status words and counters. Changed work or a changed bit disqualifies
+the layout from selection as an equivalent optimization. A shorter
+write span alone is insufficient to justify using this option.

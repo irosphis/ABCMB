@@ -12,7 +12,7 @@ from .save_cost import differences, differing_bits, passive_work
 ORDERS = tuple(permutations(("all", "passive", "shared")))
 
 
-def controls(solver, opts, shared):
+def controls(solver, opts, shared, *, lanes=False):
     from .evolution import solve
     from .band_force import N
 
@@ -24,7 +24,35 @@ def controls(solver, opts, shared):
         config = replace(opts, passive_tau=skip)
         return jax.jit(solve(k, N, config, controller="weighted_response"))
 
-    return {"all": build(False), "passive": build(True), "shared": shared}
+    methods = {"all": build(False), "passive": build(True), "shared": shared}
+    if lanes:
+        methods["lanes"] = jax.jit(
+            solve(k, N, opts, controller="shared_response", lane_output=True)
+        )
+    return methods
+
+
+def schedule(index, lanes):
+    """Preserve every original order and alternate the adjacent layout comparison."""
+    base = ORDERS[index % len(ORDERS)]
+    if not lanes:
+        return base
+    i = base.index("shared") + (index % 2 == 0)
+    return (*base[:i], "lanes", *base[i:])
+
+
+def lane_comparison(shared, packed):
+    ok, absolute, relative = jax.device_get(differences(shared, packed))
+    changed = np.asarray(differing_bits(shared[0], packed[0]))
+    if not np.isfinite([absolute, relative]).all():
+        raise ArithmeticError("Nonfinite lane-save result")
+    return dict(
+        same_status_and_work=bool(ok),
+        bitwise_changes=changed.tolist(),
+        max_abs=absolute.tolist(),
+        l2=relative.tolist(),
+        exact=bool(ok and not np.any(changed)),
+    )
 
 
 def work_sums(work):
@@ -50,7 +78,7 @@ def work_sums(work):
 
 def evaluate(methods, physical, index):
     """Measure only synchronized device evolution and keep both numerical targets."""
-    order = ORDERS[index % len(ORDERS)]
+    order = schedule(index, "lanes" in methods)
     result, elapsed = {}, {}
     for name in order:
         result[name], elapsed[name] = measured(methods[name], *physical)
@@ -69,6 +97,8 @@ def evaluate(methods, physical, index):
         counters={k: work_sums(w) for k, w in work.items()},
         **counts,
     )
+    if "lanes" in methods:
+        report["layout"] = lane_comparison(shared, result["lanes"])
     return shared, original, report
 
 

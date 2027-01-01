@@ -4,7 +4,7 @@ import numpy as np
 from . import growth_guard, mode_budget
 from .optics_record import ratio
 from .residual_record import read
-from .shared_force import ORDERS, work_sums
+from .shared_force import ORDERS, schedule, work_sums
 
 
 def check(root, log, original, new, fp64, scales):
@@ -29,7 +29,9 @@ def check(root, log, original, new, fp64, scales):
     compare_times = []
     work = []
     bits = []
-    for i, order in enumerate(ORDERS):
+    lanes = "lane_saves" in kernel
+    for i in range(len(ORDERS)):
+        order = schedule(i, lanes)
         row = log["calls"][str(i)]
         pair = row["response_comparison"]
         cost = pair["seconds"]
@@ -62,7 +64,7 @@ def check(root, log, original, new, fp64, scales):
     if not (np.isfinite(hot).all() and (hot > 0).all()) or np.shape(bits) != (6, 5):
         raise ValueError("Missing timing or FP64 history checks")
     old, skip, matched, proj, other = hot.T
-    return dict(
+    result = dict(
         controller=log["controller"],
         guard=kernel["shared_steps"],
         shared_images=b,
@@ -80,3 +82,28 @@ def check(root, log, original, new, fp64, scales):
         fp64_to_original=compare(fp64, original, scales),
         original_to_shared=compare(original, new, scales),
     )
+    if lanes:
+        extra = read(root / "compile_lanes.json")
+        if extra["variant"] != "lanes" or extra["kernel"] != kernel or kernel["lane_saves"] != 8:
+            raise ValueError("Missing coalesced output images")
+        paired = [log["calls"][str(i)]["response_comparison"] for i in range(len(ORDERS))]
+        records = [p["layout"] for p in paired]
+        lane_seconds = np.asarray([p["seconds"]["lanes"] for p in paired])
+        if not np.all(np.isfinite(lane_seconds) & (lane_seconds > 0)):
+            raise ValueError("Invalid device timings in layout comparison")
+        for p, rec in zip(paired, records, strict=True):
+            valid = rec["same_status_and_work"] and not np.any(rec["bitwise_changes"])
+            same = p["counters"]["lanes"] == p["counters"]["shared"]
+            if rec["exact"] != valid or (valid and (not same or np.any(rec["max_abs"]))):
+                raise ValueError("Inconsistent lane output check")
+        result["lane_layout"] = dict(
+            exact=all(p["exact"] for p in records),
+            changes=np.sum([p["bitwise_changes"] for p in records], axis=0).tolist(),
+            max_abs=np.max([p["max_abs"] for p in records], axis=0).tolist(),
+            l2=np.max([p["l2"] for p in records], axis=0).tolist(),
+            images=[i["sha256"] for i in extra["images"]],
+            timings_s=lane_seconds.tolist(),
+            mean_s=float(lane_seconds[2:].mean()),
+            shared_over_lanes=ratio(matched, lane_seconds[2:]),
+        )
+    return result
