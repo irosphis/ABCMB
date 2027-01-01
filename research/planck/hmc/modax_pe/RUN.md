@@ -339,6 +339,37 @@ The bridge uses the original and tighter CLASS scores on the same
 same directory before use. The original CLASS chains retain their
 own numerical settings throughout.
 
+### Comparing the 32-chain runs
+
+For a full numerical comparison, extract the fitted full-angle
+control, the banded 200-mode run and the banded weighted164 run.
+Use directories `FRAME`, `BAND` and `WEIGHTED`. Each directory
+should contain `out/stream`, `run` and `results` as packaged by
+the experiment. The reporting code also accepts live experiment
+directories with `cuda/runtime`, `cuda/out` and `analysis`.
+
+~~~bash
+python -m modax_pe.optics_chains banded-chains.json FRAME BAND WEIGHTED
+python -m modax_pe.optics_pages banded-chains.json optical-resolution.json pages
+pdfunite pages/costs.pdf timing.pdf \
+  WEIGHTED/results/analysis/ABCMB-split-vs-class.pdf \
+  pages/attribution.pdf ABCMB-Planck-GPU.pdf
+~~~
+
+To recompute the original CLASS reference on retained positions,
+use the isolated CPU environment. The output directory can be
+new or contain completed groups from the same run and resolution.
+The script verifies saved rows, scores and input spectra before reuse.
+
+~~~bash
+python -m reference.paired_optics BAND/out/stream "$DATA" class-base \
+  --level base --workers 3
+~~~
+
+This selects one full round every eight after warmup, 36 rounds
+of 32 chains. Changing the input run or the CLASS resolution
+requires a new output directory.
+
 ### Physical gradients at every drift
 
 For fresh physical spectrum derivatives at **every** drift, run the
