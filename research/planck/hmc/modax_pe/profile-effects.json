@@ -1,0 +1,341 @@
+{
+  "input_sha256": "366ded922ebfdc738b4b9a06d0a285832f0cf412f802989452f273d41d2d68d1",
+  "device": {
+    "weighted164": {
+      "stage_ratio": 2.179618376626008,
+      "evolution_gap_s": 0.142625515983345,
+      "optical_gap_s": 0.04315714908333159,
+      "evolution_share": 0.7677008828146444
+    },
+    "guarded164": {
+      "stage_ratio": 1.8298267702584918,
+      "evolution_gap_s": 0.08571893369999847,
+      "optical_gap_s": 0.04497369704999984,
+      "evolution_share": 0.6558819208710402
+    },
+    "direct164": {
+      "stage_ratio": 1.927418473777085,
+      "evolution_gap_s": 0.11843070493334645,
+      "optical_gap_s": 0.027632021033326744,
+      "evolution_share": 0.8108208589806035
+    },
+    "combined164": {
+      "stage_ratio": 1.567588891955345,
+      "evolution_gap_s": 0.06244258051668225,
+      "optical_gap_s": 0.026949191516670613,
+      "evolution_share": 0.6985271585553128
+    }
+  },
+  "paired": {
+    "band200_to_weighted164": {
+      "different_decisions": 1007,
+      "parameters": {
+        "omega_b": {
+          "shift_in_bank_sd": -0.012825612157772675,
+          "se_in_bank_sd": 0.00763881561520213,
+          "paired_t": -1.6790053332676624,
+          "chain_correlation": 0.7966154472164287,
+          "replay": -0.0006349204856727864,
+          "replay_mcse": 0.00017724190818269888
+        },
+        "omega_c": {
+          "shift_in_bank_sd": 0.008893672315313466,
+          "se_in_bank_sd": 0.006010932981183952,
+          "paired_t": 1.4795826776231518,
+          "chain_correlation": 0.8832906911497436,
+          "replay": -0.00017023541158211778,
+          "replay_mcse": 0.00017630288170771778
+        },
+        "h": {
+          "shift_in_bank_sd": -0.012216403396052351,
+          "se_in_bank_sd": 0.006495298010903866,
+          "paired_t": -1.8808072201682327,
+          "chain_correlation": 0.8664889147980969,
+          "replay": -0.00013046172175843897,
+          "replay_mcse": 0.0001763525170790661
+        },
+        "tau": {
+          "shift_in_bank_sd": -0.0011193592179920314,
+          "se_in_bank_sd": 0.00982842875840752,
+          "paired_t": -0.1138899457387326,
+          "chain_correlation": 0.7568796635370798,
+          "replay": 0.0008341501702732719,
+          "replay_mcse": 0.0001618429375167122
+        },
+        "ln1e10As": {
+          "shift_in_bank_sd": -0.0005253666326541351,
+          "se_in_bank_sd": 0.009230714897315802,
+          "paired_t": -0.05691505354660085,
+          "chain_correlation": 0.7901389577409095,
+          "replay": 0.0006492367339500936,
+          "replay_mcse": 0.00016874011119412445
+        },
+        "ns": {
+          "shift_in_bank_sd": -0.0035136601158949677,
+          "se_in_bank_sd": 0.009246837740828353,
+          "paired_t": -0.3799850515793961,
+          "chain_correlation": 0.738687143404029,
+          "replay": -0.0008396076081270406,
+          "replay_mcse": 0.0001857277951617825
+        }
+      }
+    },
+    "weighted164_to_combined164": {
+      "different_decisions": 1049,
+      "parameters": {
+        "omega_b": {
+          "shift_in_bank_sd": 0.009524229476048479,
+          "se_in_bank_sd": 0.007410909281861536,
+          "paired_t": 1.2851634143409862,
+          "chain_correlation": 0.8037349876572076,
+          "replay": 0.0036695686455303126,
+          "replay_mcse": 0.0007235487200780896
+        },
+        "omega_c": {
+          "shift_in_bank_sd": -0.011493600833881198,
+          "se_in_bank_sd": 0.006973725033621325,
+          "paired_t": -1.6481293395522343,
+          "chain_correlation": 0.8355048265356857,
+          "replay": 0.002251531873543232,
+          "replay_mcse": 0.0008004034522237121
+        },
+        "h": {
+          "shift_in_bank_sd": 0.014125799161161589,
+          "se_in_bank_sd": 0.006794620223413509,
+          "paired_t": 2.078968168446803,
+          "chain_correlation": 0.8461764326002628,
+          "replay": 0.0008079266734844732,
+          "replay_mcse": 0.0007895480694162955
+        },
+        "tau": {
+          "shift_in_bank_sd": 0.0025851307454633848,
+          "se_in_bank_sd": 0.00885780762150707,
+          "paired_t": 0.2918476959452806,
+          "chain_correlation": 0.776277408981445,
+          "replay": 0.00047173292578433167,
+          "replay_mcse": 0.0007071318825130049
+        },
+        "ln1e10As": {
+          "shift_in_bank_sd": -0.005637583858330563,
+          "se_in_bank_sd": 0.008601001127149805,
+          "paired_t": -0.6554567049799634,
+          "chain_correlation": 0.7737102357204407,
+          "replay": 0.0002848916449419682,
+          "replay_mcse": 0.0007228372009151967
+        },
+        "ns": {
+          "shift_in_bank_sd": 0.0056684776784035,
+          "se_in_bank_sd": 0.008188174059224219,
+          "paired_t": 0.6922761579570714,
+          "chain_correlation": 0.7697530707922879,
+          "replay": -0.0014725949479752092,
+          "replay_mcse": 0.0007561317203844262
+        }
+      }
+    },
+    "combined164_to_hydrogen": {
+      "different_decisions": 917,
+      "parameters": {
+        "omega_b": {
+          "shift_in_bank_sd": -0.0009640327088362761,
+          "se_in_bank_sd": 0.00567814384485082,
+          "paired_t": -0.16977955035614353,
+          "chain_correlation": 0.89112225577953,
+          "replay": -0.00003162113249231247,
+          "replay_mcse": 0.00006616776574606456
+        },
+        "omega_c": {
+          "shift_in_bank_sd": 0.006506193547430231,
+          "se_in_bank_sd": 0.006106572298657635,
+          "paired_t": 1.0654411721057395,
+          "chain_correlation": 0.8814100452485718,
+          "replay": -0.000002183931987092411,
+          "replay_mcse": 0.00007761092489865453
+        },
+        "h": {
+          "shift_in_bank_sd": -0.0053367901171542925,
+          "se_in_bank_sd": 0.005746046932198458,
+          "paired_t": -0.9287759358958834,
+          "chain_correlation": 0.8969584815430238,
+          "replay": 0.000010042508457170036,
+          "replay_mcse": 0.00007562441604056468
+        },
+        "tau": {
+          "shift_in_bank_sd": -0.002853024367011638,
+          "se_in_bank_sd": 0.007295679037611868,
+          "paired_t": -0.39105672718101553,
+          "chain_correlation": 0.8570367806081506,
+          "replay": 0.00011204479381124243,
+          "replay_mcse": 0.00006819953976336501
+        },
+        "ln1e10As": {
+          "shift_in_bank_sd": 0.001322869264780877,
+          "se_in_bank_sd": 0.007404465881318782,
+          "paired_t": 0.17865829703104336,
+          "chain_correlation": 0.8493124596413784,
+          "replay": 0.00012642288034516458,
+          "replay_mcse": 0.00007036380031852192
+        },
+        "ns": {
+          "shift_in_bank_sd": -0.013853626481577008,
+          "se_in_bank_sd": 0.006197866730259431,
+          "paired_t": -2.2352249708662453,
+          "chain_correlation": 0.8638787994314183,
+          "replay": -0.0000701659248482084,
+          "replay_mcse": 0.00007748507394616121
+        }
+      }
+    },
+    "band200_to_combined164": {
+      "different_decisions": 1078,
+      "parameters": {
+        "omega_b": {
+          "shift_in_bank_sd": -0.0033013826817241973,
+          "se_in_bank_sd": 0.006412164732451088,
+          "paired_t": -0.5148624246997822,
+          "chain_correlation": 0.8282492960208263
+        },
+        "omega_c": {
+          "shift_in_bank_sd": -0.002599928518567731,
+          "se_in_bank_sd": 0.007949408020880866,
+          "paired_t": -0.32705938753407143,
+          "chain_correlation": 0.7766444743486186
+        },
+        "h": {
+          "shift_in_bank_sd": 0.0019093957651092376,
+          "se_in_bank_sd": 0.007972630582444608,
+          "paired_t": 0.23949382143876646,
+          "chain_correlation": 0.7855318208697615
+        },
+        "tau": {
+          "shift_in_bank_sd": 0.0014657715274713535,
+          "se_in_bank_sd": 0.008734993588445546,
+          "paired_t": 0.16780453387055067,
+          "chain_correlation": 0.8079444554218713
+        },
+        "ln1e10As": {
+          "shift_in_bank_sd": -0.006162950490984698,
+          "se_in_bank_sd": 0.008852552093399989,
+          "paired_t": -0.6961778282648547,
+          "chain_correlation": 0.8082100737507484
+        },
+        "ns": {
+          "shift_in_bank_sd": 0.002154817562508532,
+          "se_in_bank_sd": 0.009669375314391488,
+          "paired_t": 0.2228497180475964,
+          "chain_correlation": 0.6970008360035139
+        }
+      }
+    }
+  },
+  "resolution_effects": {
+    "omega_b": {
+      "tight_minus_base": -0.01201298079347627,
+      "mcse": 0.006976941181499306,
+      "combined164": {
+        "chain_minus_base": 0.0035132767830866013,
+        "chain_mcse": 0.02183371570395299,
+        "model_minus_tight": 0.0021235343816924704,
+        "replay_mcse": 0.002053044865347043,
+        "remainder": 0.013402723194870401
+      },
+      "hydrogen": {
+        "chain_minus_base": 0.0025492440746481314,
+        "chain_mcse": 0.021954021583102095,
+        "model_minus_tight": 0.002091913249200158,
+        "replay_mcse": 0.002065682542744412,
+        "remainder": 0.012470311618924243
+      }
+    },
+    "omega_c": {
+      "tight_minus_base": 0.042995897942601405,
+      "mcse": 0.007482416098916923,
+      "combined164": {
+        "chain_minus_base": 0.038164898839112046,
+        "chain_mcse": 0.023135774033775484,
+        "model_minus_tight": 0.000263484410861351,
+        "replay_mcse": 0.0024059237075352365,
+        "remainder": -0.005094483514350709
+      },
+      "hydrogen": {
+        "chain_minus_base": 0.04467109238642702,
+        "chain_mcse": 0.023103513204445394,
+        "model_minus_tight": 0.00026130047887425856,
+        "replay_mcse": 0.0024284665818873753,
+        "remainder": 0.0014138939649513545
+      }
+    },
+    "h": {
+      "tight_minus_base": -0.05767161087994023,
+      "mcse": 0.007335696209015933,
+      "combined164": {
+        "chain_minus_base": -0.044643715000116796,
+        "chain_mcse": 0.023041895981083787,
+        "model_minus_tight": 0.003194350892468312,
+        "replay_mcse": 0.0023693402940087927,
+        "remainder": 0.009833544987355123
+      },
+      "hydrogen": {
+        "chain_minus_base": -0.0499805051164286,
+        "chain_mcse": 0.023042936292754803,
+        "model_minus_tight": 0.003204393400925482,
+        "replay_mcse": 0.0023939170379159032,
+        "remainder": 0.004486712362586151
+      }
+    },
+    "tau": {
+      "tight_minus_base": 0.014540866675862525,
+      "mcse": 0.006560723160753028,
+      "combined164": {
+        "chain_minus_base": 0.03256717233360958,
+        "chain_mcse": 0.024524237789833373,
+        "model_minus_tight": 0.007953713753544554,
+        "replay_mcse": 0.0022824901828385367,
+        "remainder": 0.010072591904202503
+      },
+      "hydrogen": {
+        "chain_minus_base": 0.029714147966611818,
+        "chain_mcse": 0.024483120434975445,
+        "model_minus_tight": 0.008065758547355797,
+        "replay_mcse": 0.002290368117402952,
+        "remainder": 0.007107522743393496
+      }
+    },
+    "ln1e10As": {
+      "tight_minus_base": 0.017402396627364158,
+      "mcse": 0.006485903708359842,
+      "combined164": {
+        "chain_minus_base": 0.028722556484951513,
+        "chain_mcse": 0.02354826463563234,
+        "model_minus_tight": 0.003030274481117746,
+        "replay_mcse": 0.0021540812023356907,
+        "remainder": 0.00828988537646961
+      },
+      "hydrogen": {
+        "chain_minus_base": 0.030045425749241704,
+        "chain_mcse": 0.023551816654983494,
+        "model_minus_tight": 0.0031566973614629104,
+        "replay_mcse": 0.002160718157335035,
+        "remainder": 0.009486331760414636
+      }
+    },
+    "ns": {
+      "tight_minus_base": -0.0858797875671411,
+      "mcse": 0.007957729697558922,
+      "combined164": {
+        "chain_minus_base": -0.07006346125784277,
+        "chain_mcse": 0.02465457419170153,
+        "model_minus_tight": -0.0011179882711392969,
+        "replay_mcse": 0.0022854714854685155,
+        "remainder": 0.016934314580437624
+      },
+      "hydrogen": {
+        "chain_minus_base": -0.0839170877396553,
+        "chain_mcse": 0.024771500476997124,
+        "model_minus_tight": -0.0011881541959875052,
+        "replay_mcse": 0.002305890810958706,
+        "remainder": 0.0031508540234733056
+      }
+    }
+  }
+}

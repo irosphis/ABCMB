@@ -7,6 +7,8 @@
 | Kvaerno3 | [Corner](https://drive.google.com/file/d/18LR49MhKtO1CUkhoA79FG03u5srKTyn9/view) | [PDF](https://drive.google.com/file/d/1Y-Yy_HazQDcfdlQJHvZ0sz_kJ8tcTjZ9/view) | [CSV](https://drive.google.com/file/d/15xVIMgjfRUCo9KxFwtI-TU6rOERrC6K8/view) |
 | Hydrogen Rodas5P | [Corner](https://drive.google.com/file/d/103NFAuHA2HiiZkXiDGev31-YFVyDWu2x/view) | [PDF](https://drive.google.com/file/d/1ryOA5WgC-97N9cV9SB5D2BCpXpD3QXGc/view) | [CSV](https://drive.google.com/file/d/1UEInWEaY3ynKG4YpNsKkZ3N8GNeu2o6d/view) |
 
+[Paired estimates and CLASS resolution effects](PROFILE-EFFECTS.md) compare these runs with the 200-mode and weighted controls.
+
 ## What was sampled
 
 Each run fits the full Planck 2018 Plik TTTEEE, Commander TT and SimAll EE
