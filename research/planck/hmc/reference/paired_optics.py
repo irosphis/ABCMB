@@ -24,6 +24,10 @@ _model = None
 
 
 def design(meta):
+    if meta.get("live_band"):
+        from reference.paired_stream import live_rounds
+
+        return live_rounds(meta)
     grid = meta["common_grid"]
     profile = grid["projection_profile"]
     if (
@@ -92,8 +96,10 @@ def run(source, data, out, level, workers):
         level=level,
         chains=meta["chains"],
         seed=meta["seed"],
-        integrator=meta["integrator"],
-        profile=meta["common_grid"]["projection_profile"],
+        integrator=meta.get("integrator", "verlet"),
+        profile=meta["live_band"]["physical"]
+        if meta.get("live_band")
+        else meta["common_grid"]["projection_profile"],
         stream_sha256=meta["stream_sha256"],
         source_sha256=hashlib.sha256((source / "summary.json").read_bytes()).hexdigest(),
         versions={p: version(p) for p in ("classy", "cobaya", "clipy-like")},

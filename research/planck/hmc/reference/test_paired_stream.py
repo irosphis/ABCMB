@@ -67,3 +67,46 @@ def test_first_saved_state_keeps_both_decisions(tmp_path):
         else:
             with pytest.raises(AssertionError):
                 retained(tmp_path, 2, 4)
+
+
+def test_live_optics_contract():
+    from reference.paired_stream import live_rounds as design
+
+    live = dict(
+        physical=dict(name="weighted164", modes=164),
+        controller="weighted_response",
+        derivative="live physical columns",
+        optics=dict(compact_lensing=dict(lmax=3400)),
+        chi_sha256="a" * 64,
+    )
+    meta = dict(
+        names=NAMES,
+        name="modax",
+        components=["Plik", "Commander", "SimAll", "prior"],
+        endpoint_lowE="SimAll table",
+        lens_reconstruction=False,
+        diagnostic_precision=True,
+        ode_precision="single",
+        endpoint_sky="banded-live",
+        foreground=512,
+        steps=3,
+        seed=821379,
+        block=8,
+        completed=512,
+        blocks=64,
+        chains=8,
+        live_band=live,
+    )
+    assert design(meta) == range(16, 64)
+    assert design(dict(meta, blocks=32, completed=256, chains=32)) == range(8, 32)
+    for override in (
+        dict(completed=504),
+        dict(seed=8),
+        dict(chains=16),
+        dict(lens_reconstruction=True),
+        dict(pilot_bank={"loaded": True}),
+        dict(integrator="split"),
+        dict(live_band={**live, "controller": "shared_response"}),
+    ):
+        with pytest.raises(ValueError):
+            design(dict(meta, **override))

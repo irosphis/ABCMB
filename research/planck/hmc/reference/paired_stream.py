@@ -30,6 +30,38 @@ def rounds(meta):
     return range(meta["blocks"] // 4, meta["blocks"])
 
 
+def live_rounds(meta):
+    """Restrict the direct mixed-precision reference to completed live-band runs."""
+    live = meta["live_band"]
+    model = live["physical"]
+    if not (
+        meta["name"] == "modax"
+        and meta["names"] == NAMES
+        and meta["components"] == ["Plik", "Commander", "SimAll", "prior"]
+        and meta["endpoint_lowE"] == "SimAll table"
+        and not meta["lens_reconstruction"]
+        and meta.get("integrator", "verlet") == "verlet"
+        and meta["diagnostic_precision"]
+        and meta["ode_precision"] == "single"
+        and meta["endpoint_sky"] == "banded-live"
+        and meta["foreground"] == 512
+        and meta["steps"] == 3
+        and meta["seed"] == 821379
+        and meta["block"] == 8
+        and (meta["blocks"], meta["chains"]) in ((64, 8), (32, 32))
+        and meta["completed"] == meta["block"] * meta["blocks"]
+        and model["name"] == "weighted164"
+        and model["modes"] == 164
+        and live["controller"] == "weighted_response"
+        and live["derivative"] == "live physical columns"
+        and live["optics"]["compact_lensing"]["lmax"] == 3400
+        and len(live["chi_sha256"]) == 64
+        and not meta.get("pilot_bank")
+    ):
+        raise ValueError("Expected complete 164-mode direct HMC on groups of eight")
+    return range(meta["blocks"] // 4, meta["blocks"])
+
+
 def retained(folder, index, chains):
     """Keep the new foreground amplitudes even when the Hamiltonian proposal lost."""
     with (

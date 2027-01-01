@@ -51,26 +51,37 @@ def estimate(full, subset, log_ratio, *, destination=None):
 def calculate(folder, analysis):
     meta = json.loads((folder / "config.json").read_text())
     names = meta["names"]
-    if (
-        meta["level"] != "base"
-        or meta["profile"]["name"] != "disco"
-        or (meta["first"], meta["stride"], meta["chains"]) != (97, 8, 32)
-        or len(set(names)) != 27
-    ):
-        raise ValueError("Require the 32-chain banded source and original CLASS prescription")
-    rounds = np.arange(97, 385)
-    draws = np.genfromtxt(analysis / "ABCMB-split-HMC-27.csv", delimiter=",", names=True)
-    np.testing.assert_array_equal(draws["round"], np.repeat(rounds, 32))
-    np.testing.assert_array_equal(draws["chain"], np.tile(np.arange(1, 33), len(rounds)))
+    live = meta["integrator"] == "verlet"
+    chains = meta["chains"]
+    if live:
+        matched = (
+            meta["profile"]["name"] == "weighted164"
+            and (meta["first"], chains) in ((129, 8), (65, 32))
+            and meta["seed"] == 821379
+        )
+        prefix = "ABCMB-direct"
+    else:
+        matched = (
+            meta["integrator"] == "split"
+            and meta["profile"]["name"] == "disco"
+            and (meta["first"], chains) == (97, 32)
+        )
+        prefix = "ABCMB-split"
+    if meta["level"] != "base" or not matched or meta["stride"] != 8 or len(set(names)) != 27:
+        raise ValueError("Require a complete banded sample and the reference CLASS prescription")
+    rounds = np.arange(meta["first"], 4 * (meta["first"] - 1) + 1)
+    draws = np.genfromtxt(analysis / f"{prefix}-HMC-27.csv", delimiter=",", names=True)
+    np.testing.assert_array_equal(draws["round"], np.repeat(rounds, chains))
+    np.testing.assert_array_equal(draws["chain"], np.tile(np.arange(1, chains + 1), len(rounds)))
 
     def series(keys):
-        return np.stack([draws[k] for k in keys], axis=-1).reshape(len(rounds), 32, -1)
+        return np.stack([draws[k] for k in keys], axis=-1).reshape(len(rounds), chains, -1)
 
     full = series(names)
     scores = series(["Plik", "Commander", "SimAll", "log_prior"])
     paired = sorted(folder.glob("row_*.npz"))
     if [p.name for p in paired] != [f"row_{r:06d}.npz" for r in rounds[::8]]:
-        raise ValueError("Need all 36 post-adaptation groups")
+        raise ValueError("Need all post-adaptation groups")
     delta = []
     for i, path in enumerate(paired):
         with np.load(path, allow_pickle=False) as saved:
@@ -81,7 +92,7 @@ def calculate(folder, analysis):
     np.testing.assert_allclose(delta[..., 3], delta[0, 0, 3], rtol=0, atol=1e-9)
     center, shift, prediction, errors, cov, kish = estimate(full, full[::8], delta[..., :3].sum(-1))
 
-    with (analysis / "ABCMB-split-vs-class.csv").open() as rows:
+    with (analysis / f"{prefix}-vs-class.csv").open() as rows:
         table = list(csv.DictReader(rows))
     by_source = {}
     for row in table:
@@ -90,7 +101,14 @@ def calculate(folder, analysis):
     if len(table) != 54 or len(by_source) != 1:
         raise ValueError("Require one ABCMB and one independent CLASS posterior")
     source, base = by_source.popitem()
-    if not source.endswith("-disco") or set(base) != set(ref) or set(ref) != set(names):
+    ok = (
+        source == "ABCMB-modax-direct-band164"
+        if live
+        else source.endswith(
+            ("-disco", "-disco-weighted164", "-disco-combined164", "-disco-combined164-rodas")
+        )
+    )
+    if not ok or set(base) != set(ref) or set(ref) != set(names):
         raise ValueError("Wrong numerical model or parameters")
     params = {}
     for j, name in enumerate(names):
