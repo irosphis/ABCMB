@@ -402,7 +402,7 @@ def _run(args, ahead=None):
             measure_passive=getattr(args, "passive_tau", None) == "measure",
             shared=getattr(args, "shared_steps", False),
             response_optics=getattr(args, "response_optics", None),
-            hydrogen=getattr(args, "thermal_rodas", None) == "hydrogen",
+            chemistry=getattr(args, "thermal_rodas", None),
         )
         begin_host += r["model_s"]
     else:

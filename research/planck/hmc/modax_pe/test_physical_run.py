@@ -105,6 +105,10 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     hybrid = json.loads((work / "invocation.json").read_text())["sampler"]
     assert hybrid.count("--shared-steps") == hybrid.count("--drift-queue") == 1
     assert hybrid[hybrid.index("--thermal-rodas") + 1] == "hydrogen"
+    sys.argv[-1] = "binary"
+    runner.main()
+    binary = json.loads((work / "invocation.json").read_text())["sampler"]
+    assert binary[binary.index("--thermal-rodas") + 1] == "binary"
     sys.argv[-1] = "all"
     with pytest.raises(SystemExit):
         runner.main()

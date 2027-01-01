@@ -107,6 +107,12 @@ keep every other option unchanged, including the seed. The opt-in
 operators can change floating-point summation order. Use the original
 SimAll lookup in the acceptance step for every variant.
 
+For the experimental [binary clock](THERMAL-CLOCK.md), set
+`--thermal-rodas binary` instead of `--thermal-rodas hydrogen` on
+either `live164` or `combined164`. Only the proposed duration of the
+next hydrogen step is rounded. The live checkpoint records the number
+of retained fraction bits. Never reuse a chain across these settings.
+
 ## Selectable 32-chain settings
 
 Extract the [two sampler inputs](https://drive.google.com/file/d/1gOPZkECUhgkXLuRFhXw7SmW_y6c3cUzb/view)

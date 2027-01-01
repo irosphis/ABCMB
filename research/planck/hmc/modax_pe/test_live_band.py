@@ -11,6 +11,16 @@ from . import live_band, band_force
 from .band_force_parts import attribute
 
 
+def test_clock_signature():
+    from .thermal_clock import FRACTION_BITS
+
+    h = live_band.chemistry_record("hydrogen")
+    assert h == dict(helium="kvaerno3", hydrogen="rodas5p", dense="parallel")
+    assert live_band.chemistry_record("binary") == dict(h, step_fraction_bits=FRACTION_BITS)
+    with pytest.raises(ValueError, match="clock"):
+        live_band.chemistry_record("all")
+
+
 def test_projection_dispatch(monkeypatch):
     from projection import compact_response
     from . import source_response

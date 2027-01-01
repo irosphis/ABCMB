@@ -80,6 +80,18 @@ def grouped(rows, host, device, width, *, prefetch):
     return evaluate(rows, host, device, groups, prefetch=prefetch, columns=True)
 
 
+def chemistry_record(mode):
+    """Keep the step policy in the chain identity and resume checks."""
+    if mode not in ("binary", "hydrogen"):
+        raise ValueError("Use hydrogen or binary for the live thermal clock")
+    record = dict(helium="kvaerno3", hydrogen="rodas5p", dense="parallel")
+    if mode == "binary":
+        from .thermal_clock import FRACTION_BITS
+
+        record["step_fraction_bits"] = FRACTION_BITS
+    return record
+
+
 def response_operator(method, model, info, decode, standard):
     """Return a static projection choice with the six-column physical output contract."""
     if method is None:
@@ -97,7 +109,7 @@ def response_operator(method, model, info, decode, standard):
 
 
 def build(
-    rows, opts, out, report, *, ahead=None, measure_passive=False, shared=False, hydrogen=False,
+    rows, opts, out, report, *, ahead=None, measure_passive=False, shared=False, chemistry=None,
     response_optics=None,
 ):
     width = band_force.N
@@ -107,7 +119,7 @@ def build(
     log = {}
     controller = "shared_response" if shared else "weighted_response"
     solver, cpu, prep, evolve, standard, geometry, decode = band_force.build_physics(
-        sample, opts, out, log, controller=controller, hydrogen=hydrogen
+        sample, opts, out, log, controller=controller, chemistry=chemistry
     )
     jacobian = response_operator(response_optics, solver.model, log["common"], decode, standard)
     if measure_passive:
@@ -153,8 +165,8 @@ def build(
         signature["response_optics"] = response_optics
     if opts.passive_tau:
         signature["passive_tau"] = True
-    if hydrogen:
-        signature["chemistry"] = {"helium": "kvaerno3", "hydrogen": "rodas5p", "dense": "parallel"}
+    if chemistry:
+        signature["chemistry"] = chemistry_record(chemistry)
     report.update(
         model_s=log["model_s"],
         host=log["background"],

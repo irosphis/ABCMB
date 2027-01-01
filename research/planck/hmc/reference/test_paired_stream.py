@@ -110,7 +110,12 @@ def test_live_optics_contract():
     )
     assert design(dict(meta, live_band=guarded)) == range(16, 64)
     assert live_label(guarded) == "ABCMB-modax-direct-guarded164-hydrogen"
+    binary = dict(guarded, chemistry=dict(guarded["chemistry"], step_fraction_bits=8))
+    assert live_label(binary) == "ABCMB-modax-direct-guarded164-binary"
+    with pytest.raises(ValueError, match="chemistry"):
+        live_label(dict(guarded, chemistry=dict(guarded["chemistry"], step_fraction_bits=7)))
     for method in ("sources", "packed"):
+        assert live_label(dict(binary, response_optics=method)) == live_label(binary) + "-" + method
         assert live_label(dict(guarded, response_optics=method)) == live_label(guarded) + "-" + method
     with pytest.raises(ValueError, match="optics"):
         live_label(dict(guarded, response_optics="invalid"))

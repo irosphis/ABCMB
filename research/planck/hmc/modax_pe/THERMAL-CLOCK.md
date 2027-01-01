@@ -80,8 +80,13 @@ sequence. It can also introduce new discontinuities where the proposed
 width crosses a cell boundary. Changing the event bracket changes
 the numerical model. Evaluate neighbouring points, absolute accuracy,
 component likelihoods and the actual posterior before adoption.
-The option is limited to the value path. Live gradients keep their
-original controller.
+Both the value path and the live physical response accept this choice.
+For `live164 --thermal-rodas binary`, every drift recomputes the six
+spectral columns. The tangent of the *rounded duration* is zero within
+a bin. The state and the start time still carry derivatives. Check
+directional differences at several scales before interpreting the
+force. Use separate checkpoints for the three thermal controllers.
+The original SimAll table enters the endpoint acceptance probability.
 
 ## Reproduction
 

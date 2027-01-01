@@ -90,7 +90,7 @@ def options(kernel, *, passive_tau=False):
     return opts
 
 
-def build_physics(rows, opts, out, log, *, controller="weighted_response", hydrogen=False):
+def build_physics(rows, opts, out, log, *, controller="weighted_response", chemistry=None):
     """The same direct solve and all six physical derivatives in both entry points."""
     from boltzmann import stages
     from endpoint import Endpoint
@@ -120,11 +120,16 @@ def build_physics(rows, opts, out, log, *, controller="weighted_response", hydro
     encode, decode = interfaces(pe, Grid())
     start = time.perf_counter()
     history = activate(solver.model)
-    if hydrogen:
+    if chemistry:
         from .thermal_dense import parallel_output
-        from .thermal_rodas import HydrogenRodas
 
-        history = parallel_output(history, chemistry=HydrogenRodas)
+        if chemistry == "binary":
+            from .thermal_clock import ClockedChemistry as hydrogen
+        elif chemistry == "hydrogen":
+            from .thermal_rodas import HydrogenRodas as hydrogen
+        else:
+            raise ValueError("Unknown hydrogen step rule for a live response")
+        history = parallel_output(history, chemistry=hydrogen)
     _, (native, _, _) = stages(
         history,
         map_recombination=True,

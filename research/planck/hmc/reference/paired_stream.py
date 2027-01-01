@@ -40,9 +40,13 @@ def live_label(live):
     if not suffix or type(live.get("passive_tau", False)) is not bool:
         raise ValueError("Inconsistent live response metadata")
     if "chemistry" in live:
-        if live["chemistry"] != dict(helium="kvaerno3", hydrogen="rodas5p", dense="parallel"):
+        h = dict(helium="kvaerno3", hydrogen="rodas5p", dense="parallel")
+        if live["chemistry"] == h:
+            suffix += "-hydrogen"
+        elif live["chemistry"] == dict(h, step_fraction_bits=8):
+            suffix += "-binary"
+        else:
             raise ValueError("Unknown live chemistry")
-        suffix += "-hydrogen"
     if "response_optics" in live:
         if live["response_optics"] not in ("packed", "sources"):
             raise ValueError("Unknown live response optics")
