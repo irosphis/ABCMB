@@ -503,6 +503,8 @@ def main():
             command.append("--thermal-lu")
         if getattr(args, "thermal_batches", False):
             command.append("--thermal-batches")
+        if getattr(args, "thermal_rodas", False):
+            command.append("--thermal-rodas")
         if args.single_tables:
             command.append("--single-tables")
         if args.fp32_source_products:

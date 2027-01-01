@@ -34,8 +34,11 @@ def programs(model, schedule):
         return tuple(
             producer(model, "opacity", thermal_lu=True, parallel_saves=arm) for arm in (False, True)
         )
-    if schedule == "forward":
+    if schedule in ("forward", "rodas"):
         from .thermal_dense import parallel_output
+
+        if schedule == "rodas":
+            from .thermal_rodas import RodasChemistry
 
         panel = activate(model)
         return tuple(
@@ -47,7 +50,12 @@ def programs(model, schedule):
                 external_ode=True,
                 parallel_phases=batch,
             )[1][0]
-            for m, batch in ((panel, False), (parallel_output(panel), True))
+            for m, batch in (
+                (panel, False),
+                (parallel_output(panel, chemistry=RodasChemistry), False)
+                if schedule == "rodas"
+                else (parallel_output(panel), True),
+            )
         )
     if schedule != "tangents":
         raise ValueError("Unknown thermal replay")
@@ -90,10 +98,13 @@ def run(path, schedule, target):
     if jax.default_backend() != "cpu" or not jax.config.x64_enabled:
         raise ValueError("The host timing study uses CPU and FP64")
     inputs, source = rows(path)
+    from . import mode_budget
+
     model = specialize(
         prepare(
             jnp.asarray(inputs[0]),
             grid="sparse",
+            node_design=mode_budget.DESIGN if schedule == "rodas" else None,
             implicit_jvp="shared",
             indexed_saves=True,
             compact_history=True,
@@ -103,7 +114,7 @@ def run(path, schedule, target):
     )
     functions = programs(model, schedule)
     encode, _ = interfaces(model.PE, Grid())
-    diff = schedule in ("tangents", "forward")
+    diff = schedule in ("tangents", "forward", "rodas")
     report = dict(
         schedule=schedule,
         pairs=len(inputs),
@@ -115,6 +126,8 @@ def run(path, schedule, target):
         if schedule in ("saves", "stages")
         else ["mapped_response", "parallel_hermite_response"]
         if schedule == "forward"
+        else ["mapped_response", "mapped_rodas5p_response"]
+        if schedule == "rodas"
         else ["control", "thermal_lu"],
         order="ABBA then BAAB, alternating",
         first_s=[],
@@ -156,7 +169,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("input", type=Path)
     p.add_argument(
-        "schedule", choices=("native", "opacity", "tangents", "saves", "stages", "forward")
+        "schedule", choices=("native", "opacity", "tangents", "saves", "stages", "forward", "rodas")
     )
     p.add_argument("output", type=Path)
     options = p.parse_args()

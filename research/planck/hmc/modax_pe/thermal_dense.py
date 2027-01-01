@@ -1,7 +1,7 @@
 """Separate the HyRex adaptive integrator from its thousands of requested output times.
 
-The four pinned HyRex methods decide every event, tolerance, stage and save
-grid. Only the local binding of diffeqsolve changes. The installed modules
+The four pinned HyRex methods decide the events, tolerances and save grids.
+Kvaerno3 remains the default. Only the local binding of diffeqsolve changes. The installed modules
 and other model instances retain their native behavior.
 """
 
@@ -45,7 +45,7 @@ def ownership(times, ends):
 
 
 def sample(interp, times):
-    """Same Kvaerno3 Hermite polynomials as Diffrax SaveAt(ts=...), in parallel."""
+    """Evaluate the selected solver interpolant at the HyRex times."""
     end = interp.ts_size - 1
     active = (times <= interp.ts[end]) & (end > 0)
     starts = ownership(times, interp.ts[1:])
@@ -61,7 +61,7 @@ def sample(interp, times):
     return SimpleNamespace(ts=jnp.where(active, times, jnp.inf), ys=jnp.where(live, y, jnp.inf))
 
 
-def solve(term, solver, *, saveat, **kwargs):
+def solve(term, solver, *, saveat, replacement=None, **kwargs):
     sub = saveat.subs
     if (
         type(solver) is not dfx.Kvaerno3
@@ -74,11 +74,13 @@ def solve(term, solver, *, saveat, **kwargs):
         or sub.fn is not dfx.SubSaveAt(t1=True).fn
     ):
         raise ValueError("Require the HyRex Kvaerno3 output schedule")
+    if replacement is not None:
+        solver = replacement
     result = dfx.diffeqsolve(term, solver, saveat=dfx.SaveAt(dense=True), **kwargs)
     return sample(result.interpolation, sub.ts)
 
 
-def bind(fn):
+def bind(fn, solve_fn=solve):
     """Rebind a pinned, closure-free phase in a private namespace."""
     if (
         not isinstance(fn, FunctionType)
@@ -87,7 +89,7 @@ def bind(fn):
     ):
         raise ValueError("Unsupported HyRex solver binding")
     return FunctionType(
-        fn.__code__, dict(fn.__globals__, diffeqsolve=solve), fn.__name__, fn.__defaults__
+        fn.__code__, dict(fn.__globals__, diffeqsolve=solve_fn), fn.__name__, fn.__defaults__
     )
 
 
@@ -116,7 +118,7 @@ class ParallelOutput(LocalChemistry):
         return _He, _H
 
 
-def parallel_output(model):
+def parallel_output(model, *, chemistry=ParallelOutput):
     """Pair the panel prefix and pivoted linear solve with parallel dense output."""
     hashes = (
         (helium, "d81523097beef833aba972585a9ad744bb5eea3fd8c61b1b01520bbefa8f66f7"),
@@ -127,4 +129,4 @@ def parallel_output(model):
         for module, digest in hashes
     ):
         raise ValueError("Use the pinned HyRex FP64 event and linspace schedules")
-    return eqx.tree_at(lambda m: m.RecModel, model, ParallelOutput(model.RecModel))
+    return eqx.tree_at(lambda m: m.RecModel, model, chemistry(model.RecModel))

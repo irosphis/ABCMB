@@ -138,11 +138,17 @@ if __name__ == "__main__":
     mode.add_argument("--ray-replay", action="store_true")
     mode.add_argument("--controller-replay", action="store_true")
     mode.add_argument("--growth-replay", action="store_true")
+    mode.add_argument("--thermal-replay", action="store_true")
     mode.add_argument("--mode-replay", action="store_const", const="weighted")
     parser.add_argument("--save-midpoint", action="store_true")
     opts = parser.parse_args()
     if opts.save_midpoint and not opts.primary_replay:
         parser.error("The value-only DISCO comparison requires --primary-replay")
+    if opts.thermal_replay:
+        from . import thermal_sky
+
+        thermal_sky.run(opts)
+        raise SystemExit(0)
     if (
         opts.channel_products
         or opts.residual_replay

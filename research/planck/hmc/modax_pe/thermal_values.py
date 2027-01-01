@@ -12,8 +12,10 @@ from .saha import activate
 OPACITY = dict(expansion="native", saha="panels", opacity="gauss", order=4, rsa="first-hit")
 
 
-def endpoint_settings(*, opacity, thermal_lu, batch_width=None):
+def endpoint_settings(*, opacity, thermal_lu, batch_width=None, thermal_rodas=False):
     """Keep physical opacity and local linear algebra as independent choices."""
+    if thermal_rodas and batch_width is None:
+        raise ValueError("Rodas5P requires a batch width and parallel dense output")
     if batch_width is not None:
         if not (
             opacity
@@ -23,6 +25,14 @@ def endpoint_settings(*, opacity, thermal_lu, batch_width=None):
             and batch_width % 2 == 0
         ):
             raise ValueError("Require an even worker batch with Saha panels, opacity and LU")
+        if thermal_rodas:
+            return dict(
+                OPACITY,
+                integrator="rodas5p",
+                linear="inline-pivoted-lu",
+                output="parallel-rodas5p",
+                rows_per_worker=batch_width,
+            )
         return dict(
             OPACITY,
             chord="inline-pivoted-lu",
@@ -40,9 +50,18 @@ def endpoint_settings(*, opacity, thermal_lu, batch_width=None):
 
 
 def producer(
-    model, name, *, thermal_lu=False, parallel=False, parallel_saves=False, unroll_stages=False
+    model,
+    name,
+    *,
+    thermal_lu=False,
+    parallel=False,
+    parallel_saves=False,
+    unroll_stages=False,
+    thermal_rodas=False,
 ):
     """Keep the HyRex equations and optionally batch the independent adaptive loops."""
+    if thermal_rodas and not (parallel and parallel_saves):
+        raise ValueError("Use Rodas5P only on the parallel FP64 value path")
     if model.PE.jac_structure is not None or model.specs["bbn_type"].lower() != "":
         raise ValueError("Require a fixed-helium external perturbation model")
     if name not in ("native", "panels", "opacity", "cells"):
@@ -66,7 +85,12 @@ def producer(
             raise ValueError("Parallel HyRex output requires the opacity and thermal LU path")
         from .thermal_dense import parallel_output
 
-        model = parallel_output(model)
+        if thermal_rodas:
+            from .thermal_rodas import RodasChemistry
+
+            model = parallel_output(model, chemistry=RodasChemistry)
+        else:
+            model = parallel_output(model)
     elif thermal_lu:
         from .thermal_lu import inline_lu
 

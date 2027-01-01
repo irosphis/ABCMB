@@ -94,6 +94,13 @@ CAPTION.update({
 })
 
 
+CAPTION.update({
+    key + "-rodas": title.split(", ")[0] + ", 164 modes, five fields, Rodas5P chemistry"
+    for key, title in CAPTION.items()
+    if key.endswith("-opacity-lu-batched-source32-disco-combined164")
+})
+
+
 def legend(run):
     """Keep the algorithm, numerical options and sample counts on distinct lines."""
     method, _, details = CAPTION[run["source"]].partition(", ")

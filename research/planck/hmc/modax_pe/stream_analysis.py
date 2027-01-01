@@ -94,7 +94,13 @@ def thermal_contract(report):
             endpoint_settings(opacity=p, thermal_lu=u)
             for p, u in ((True, False), (False, True), (True, True))
         ]
-        if isinstance(thermal, dict) and thermal.get("output") == "parallel-hermite":
+        if isinstance(thermal, dict) and thermal.get("output") in (
+            "parallel-hermite",
+            "parallel-rodas5p",
+        ):
+            rodas = thermal["output"] == "parallel-rodas5p"
+            if rodas and (grid.get("evolution_profile") or {}).get("name") != "combined164":
+                raise ValueError("Rodas5P chemistry requires the matching combined164 target")
             n = report.get("value_group_size", 0)
             workers = report.get("host_workers", 0)
             if (
@@ -106,7 +112,9 @@ def thermal_contract(report):
             ):
                 raise ValueError("Missing or inconsistent CPU worker layout")
             allowed.append(
-                endpoint_settings(opacity=True, thermal_lu=True, batch_width=n // workers)
+                endpoint_settings(
+                    opacity=True, thermal_lu=True, batch_width=n // workers, thermal_rodas=rodas
+                )
             )
         if thermal not in allowed or not report.get("external_ode") or not report.get("pilot_bank"):
             raise ValueError("Unsupported thermal history at the physical endpoint")
@@ -134,9 +142,9 @@ def sky_source(split, grid, phase=None, spline=None):
         thermal = grid["endpoint_thermal"]
         if thermal["opacity"] == "gauss":
             source += "-opacity"
-        if thermal.get("chord") == "inline-pivoted-lu":
+        if thermal.get("chord", thermal.get("linear")) == "inline-pivoted-lu":
             source += "-lu"
-        if thermal.get("output") == "parallel-hermite":
+        if thermal.get("output") in ("parallel-hermite", "parallel-rodas5p"):
             source += "-batched"
     if grid:
         from .common_value import check_products, check_profile
@@ -157,6 +165,8 @@ def sky_source(split, grid, phase=None, spline=None):
 
         fraction = check_residual(grid)
         source += "-lens-full" if fraction == 1.0 else "-lens-eighth"
+    if grid and (grid.get("endpoint_thermal") or {}).get("integrator") == "rodas5p":
+        source += "-rodas"
     if source not in CAPTION:
         raise ValueError(f"No corner-plot caption for {source}")
     return source

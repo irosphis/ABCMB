@@ -41,14 +41,18 @@ def split_groups(fn, width, workers):
     return run
 
 
-def parallel_background(model, example, *, workers=2, split=True, ahead=None, bounded=False):
+def parallel_background(
+    model, example, *, workers=2, split=True, ahead=None, bounded=False, thermal_rodas=False
+):
     """Keep the two-buffer ABI for a single group of chain positions."""
     width = len(example)
     if workers < 1 or width % (2 * workers):
         raise ValueError("Split the group into complete pairs per worker")
     cpu = jax.devices("cpu")[0]
     with jax.default_device(cpu):
-        fun = thermal_device.build(model, width // workers, parallel_saves=True)
+        fun = thermal_device.build(
+            model, width // workers, parallel_saves=True, thermal_rodas=thermal_rodas
+        )
         if bounded:
             fun = fun.lower(jax.device_put(example[: width // workers], cpu)).compile()
     return host_tree(

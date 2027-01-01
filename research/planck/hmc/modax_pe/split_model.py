@@ -132,6 +132,11 @@ def build(
     if mode and not (offline and getattr(solver, "external_ode", False)):
         raise ValueError("Phase trials require the external value reader and a stored pilot")
     batched_thermal = getattr(args, "thermal_batches", False)
+    thermal_rodas = getattr(args, "thermal_rodas", False)
+    if thermal_rodas and not (
+        batched_thermal and getattr(args, "evolution_profile", None) == "combined164"
+    ):
+        raise ValueError("Use Rodas5P chemistry only in a batched combined164 endpoint")
     if batched_thermal and not getattr(solver, "external_ode", False):
         raise ValueError("Batched thermal output requires the external endpoint")
     if getattr(solver, "external_ode", False):
@@ -196,9 +201,13 @@ def build(
             workers=args.host_workers,
             ahead=ahead,
             bounded=bounded,
+            thermal_rodas=thermal_rodas,
         )
         log["endpoint_thermal"] = endpoint_settings(
-            opacity=True, thermal_lu=True, batch_width=len(value_example) // args.host_workers
+            opacity=True,
+            thermal_lu=True,
+            batch_width=len(value_example) // args.host_workers,
+            thermal_rodas=thermal_rodas,
         )
     else:
         if bounded:

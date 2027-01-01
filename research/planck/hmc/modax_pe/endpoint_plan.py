@@ -131,6 +131,11 @@ def spline_option(parser):
         help="Use four FP32 high-wave source products on the shared grid with FP32 tables",
     )
     parser.add_argument(
+        "--thermal-rodas",
+        action="store_true",
+        help="Use FP64 Rodas5P for HyRex only at combined164 split endpoints",
+    )
+    parser.add_argument(
         "--thermal-batches",
         action="store_true",
         help="Split endpoint histories into vector batches with parallel HyRex output on CPU",
@@ -199,6 +204,12 @@ def check_spline(parser, args):
         )
     if getattr(args, "time_panels", False) and not getattr(args, "fp32_source_products", False):
         parser.error("Time panels require --fp32-source-products on the shared grid")
+    if getattr(args, "thermal_rodas", False) and not (
+        getattr(args, "thermal_batches", False) and evolution == "combined164"
+    ):
+        parser.error(
+            "Rodas5P chemistry needs --thermal-batches and --evolution-profile combined164"
+        )
     if getattr(args, "thermal_batches", False) and not (
         getattr(args, "thermal_lu", False) and getattr(args, "panel_opacity", False)
     ):

@@ -97,6 +97,12 @@ work directory so the CUDA stages match that copy. Only the
 acceptance solve uses this option. A physical-gradient run has its
 own [separate profile](BAND-FORCE.md).
 
+With `combined164` only, add `--thermal-rodas` to use the
+[experimental FP64 chemistry solver](THERMAL-RODAS.md) for the
+physical endpoint and radial reference. The default is Kvaerno3.
+This switch changes the numerical history and the recorded target
+label. Keep the results separate for comparisons.
+
 ## Commands
 
 From the repository root, set the paths to the downloaded pilot and

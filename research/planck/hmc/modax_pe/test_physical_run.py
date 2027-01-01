@@ -220,7 +220,15 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
                     assert new[new.index("--evolution-profile") + 1] == "combined164"
                     assert new[new.index("--projection-profile") + 1] == "disco"
                     assert new[6:9] == ["--split", "--selected-saves", "--chains"]
-                    del command[-2:]
+                    assert "--thermal-rodas" not in new
+                    command.append("--thermal-rodas")
+                    with pytest.raises(SystemExit):
+                        runner.main()
+                    command.extend(["--panel-opacity", "--thermal-lu", "--thermal-batches"])
+                    runner.main()
+                    rodas = json.loads((work / "invocation.json").read_text())["sampler"]
+                    assert rodas.count("--thermal-rodas") == 1
+                    del command[-6:]
             del command[-2:]
         command[command.index("--endpoint-sky") + 1] = "ordered-combined"
         assert not set(("--source-window", "--stage-storage", "--directed")).intersection(recipe)

@@ -81,7 +81,7 @@ case "${3:-full}" in
         shift 4
         probe=()
         if [[ " $* " == *" --controller-replay "* ]]; then probe+=(--probe-window); fi
-        if [[ " $* " == *" --growth-replay "* ]]; then
+        if [[ " $* " == *" --growth-replay "* || " $* " == *" --thermal-replay "* ]]; then
             python -m modax_pe.growth_guard "$root/scratch/value-src"
         else
             python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves "${probe[@]}"

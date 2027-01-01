@@ -74,16 +74,20 @@ def test_vector_workers_keep_the_packed_pair_order():
 
 
 @pytest.mark.parametrize("bounded", [False, True])
-def test_full_callback_supplies_the_original_layout(monkeypatch, bounded):
+@pytest.mark.parametrize("rodas", [False, True])
+def test_full_callback_supplies_the_original_layout(monkeypatch, bounded, rodas):
     from . import thermal_device, thermal_workers
 
-    def build(model, width, *, parallel_saves):
+    def build(model, width, *, parallel_saves, thermal_rodas):
+        assert thermal_rodas is rodas
         assert width == 8 and parallel_saves
         return grouped(lambda x, diff: ((x, x[:, 1].astype(jnp.int32)), None, None), width)
 
     monkeypatch.setattr(thermal_device, "build", build)
     x = jnp.arange(16 * 6, dtype=jnp.float64).reshape(16, 6)
-    callback, layout = thermal_workers.parallel_background(None, x, split=False, bounded=bounded)
+    callback, layout = thermal_workers.parallel_background(
+        None, x, split=False, bounded=bounded, thermal_rodas=rodas
+    )
 
     # Invoke the same pure callback twice inside one compiled program.
     def body(_, q):
