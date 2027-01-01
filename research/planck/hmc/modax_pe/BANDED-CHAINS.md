@@ -155,3 +155,109 @@ all five parts into one directory for each run. To repeat a full
 calculation, use the corresponding commit in `run/commit.txt`,
 the [run commands](RUN.md#compact-projection-profiles) and separately
 installed Planck likelihood data.
+
+
+## A direct check using the 200-mode chain
+
+[Mean estimates](paired-means.json) · [Estimator](../reference/paired_means.py) ·
+[CLASS replay](../reference/paired_optics.py) · [Foreground checks](paired-foregrounds.json)
+
+This calculation uses the 200-mode banded trajectory. It addresses
+a different question from the common-input weighted164 comparison.
+For each of the 32 chains take the first retained row from every
+eight-round block. Run CLASS 3.4.4.0 at the original resolution on
+all 1,152 distinct physical inputs. Reevaluate each spectrum using
+Cobaya 3.6.2 and clipy 0.16 with the recorded nuisance parameters.
+This required 6,215 s on three CPU processes and 18,321 summed worker
+seconds. Rescoring the supplied ABCMB spectra separately changed no
+component by more than $5.7\times10^{-12}$ after aligning the constant
+prior offset.
+
+The mean and standard deviation of CLASS minus ABCMB log likelihood
+were +0.22464 and 0.27639. The standard deviations for Plik, Commander
+and SimAll were 0.27519, 0.00537 and 0.00385 respectively. SimAll
+values differed in 762 rows. The Kish fraction was 0.9270. This
+measures weight concentration and does not correct for autocorrelation.
+
+For any reported quantity $g$, let $S$ denote the ABCMB chain, $P$
+its paired subset and $w_i=\exp(\log L_{C,i}-\log L_{S,i})$. Estimate
+the CLASS mean by
+
+$$
+  \widehat\mu_C=\bar g_{S}+
+  \left[\frac{\sum_{i\in P} w_i g_{C,i}}{\sum_{i\in P} w_i}
+        -\bar g_{S,P}\right].
+$$
+
+For raw parameters $g_{C,i}=g_{S,i}$. The first term uses 9,216
+retained draws. The change in brackets uses 1,152. Delete one
+whole chain from both terms together for each jackknife replicate.
+The covariance between terms contributes to the predicted error.
+Add the independent CLASS chain's squared MCSE to its variance.
+The first three numeric columns below use the ABCMB posterior SD.
+The residual subtracts the independent CLASS mean.
+
+| Parameter | Raw difference | Predicted change ± SE | Residual | Residual / combined MCSE |
+|---|---:|---:|---:|---:|
+| $\omega_b$ | +0.00690 | +0.01611 ± 0.00967 | +0.02301 | +0.96 |
+| $\omega_c$ | +0.04122 | −0.03655 ± 0.00815 | +0.00468 | +0.18 |
+| $h$ | −0.04721 | +0.05180 ± 0.00855 | +0.00459 | +0.18 |
+| $\tau$ | +0.03076 | −0.01710 ± 0.00569 | +0.01366 | +0.52 |
+| $\ln(10^{10}A_s)$ | +0.03492 | −0.00979 ± 0.00542 | +0.02513 | +1.00 |
+| $n_s$ | −0.07182 | +0.08632 ± 0.00691 | +0.01450 | +0.55 |
+
+The change of numerical theory explains much of the shift in tilt
+and Hubble parameter. These are diagnostics of the mean only. All
+ABCMB posterior files still contain the original draws.
+
+### The largest foreground residual
+
+The largest residual for the raw estimator was −3.09 combined MCSE
+for the 143 GHz Poisson amplitude (−0.0575 posterior SD). After
+inspecting this contrast we also evaluated the existing [foreground
+mean estimators](FOREGROUND-MEANS.md). This is a post hoc diagnostic.
+All three estimates and all 16 eligible amplitudes are retained.
+
+For the analytic and candidate-pool estimates, use the analytic
+conditional mean at **each** solver's sky for the paired change.
+The first and independent reference terms use the estimator named
+in the row. Each reference error below uses 32-round nonoverlapping
+batch means. The raw analysis above uses the reference's ordinary
+MCSE. The results for the 143 GHz amplitude are as follows.
+
+| Estimator | ABCMB | Predicted change | Prediction | Independent CLASS | Residual / MCSE |
+|---|---:|---:|---:|---:|---:|
+| Raw | 47.1937 | −0.1685 | 47.0252 | 47.4733 | −3.09 |
+| Analytic conditional | 47.2574 | −0.1448 | 47.1126 | 47.3796 | −2.16 |
+| Candidate pool | 47.2358 | −0.1448 | 47.0910 | 47.2337 | −1.80 |
+
+With 16 or 64 rounds per batch the corresponding residuals are
+−3.08 or −3.10, −2.13 or −2.15, and −1.81 or −1.82. The result
+depends on the mean estimator. The raw discrepancy remains an open
+check, and no estimator replaces the original samples.
+
+### Files for the paired checks
+
+[Part 1](https://drive.google.com/file/d/1VNYCxERefvad1XqCUKOss63-zKSWWtxT/view) · [Part 2](https://drive.google.com/file/d/1oFIXiNU-PWh-Z28eLC86OzZrXfW8iptX/view) · [Part 3](https://drive.google.com/file/d/1toM5itW3eVz9uhnUw1VKm8ptnhVCH-Zv/view) · [Foreground moments](https://drive.google.com/file/d/1gIrVSePPi1Id1Yjknuw7eRZZ5BmXswzj/view)
+
+Extract the three CLASS parts into one directory and the foreground
+archive into another. Verify both manifests. With the HMC directory
+on PYTHONPATH, run the following without a GPU.
+
+~~~bash
+cd "$PAIRS"
+sha256sum -c MANIFEST.sha256
+python -m reference.paired_means class-base analysis recovered.json
+cmp paired-means.json recovered.json
+cd "$MOMENTS"
+sha256sum -c MANIFEST.sha256
+python -m reference.paired_foregrounds . recovered.json
+cmp paired-foregrounds.json recovered.json
+~~~
+
+Both comparisons reproduced the archived JSON byte for byte.
+[paired_conditional.py](paired_conditional.py) builds the 16 paired
+statistics from the two sets of saved skies with the original
+likelihood data. Its inputs are the 200-mode stream directory, the
+extracted class-base directory, the baseline data directory and the
+destination NPZ path, in that order.
