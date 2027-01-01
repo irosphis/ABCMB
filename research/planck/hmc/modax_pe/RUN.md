@@ -7,7 +7,7 @@
 
 ## Colab and recovery
 
-[Open the Planck sampling notebook](https://colab.research.google.com/github/irosphis/ABCMB/blob/research-stage-batching/research/planck/hmc/modax_pe/ABCMB-Planck-2018.ipynb).
+[Open the Planck sampling notebook](https://colab.research.google.com/github/irosphis/ABCMB/blob/research-live-rotation/research/planck/hmc/modax_pe/ABCMB-Planck-2018.ipynb).
 The initial Review setting plots historical timings without accessing Drive.
 Choose a sampling profile in a GPU runtime to use the existing input ZIP
 in `MyDrive/Planck-GPU`. The pinned Python driver launches on the
@@ -25,12 +25,40 @@ The profile, checkout, likelihood data and physical kernel remain fixed.
 If the original run has already finished, keep its draws as one run.
 A restored chain shares its prefix with the interrupted session.
 
-The notebook includes a local transfer failure test. The Review cells,
-all eight sampling commands with `--prepare-only`, and a local mirror of
-the 48 [direct164 blocks](OBSERVER.md) passed with the pinned checkout.
-The local mirror copied all three members of each block and rebuilt the
-completion record. A Drive remount and resume on Colab remains untested.
-The measured runs used the CLI. Notebook transfers can overlap sampling
+### Identifying the latest usable result
+
+| Files in the run directory | Meaning | Next operation |
+|---|---|---|
+| `progress.json` and no physical manifest | One or more sampling blocks have been copied | Continue on the original GPU type with the same profile |
+| `physical.json` and no completion record | The full forward stream and reverse pass are available | Retry the analysis on CPU |
+| `complete.json` | Sampling and analysis finished | Read the plots and estimates in `analysis` |
+
+For a CPU retry set `RESUME` to the **original physical run**.
+The notebook selects the CPU path before querying CUDA. It uses the
+original source revision, verifies the block hashes and all supporting
+files from the physical manifest and creates a new analysis directory.
+A failed retry leaves the original directory intact. The CPU replay
+installs the same pinned environment, including its CUDA packages, but
+does not allocate a GPU or evaluate a new sky. An existing GPU runtime
+must still be released separately. The optional release flag applies
+only to successful GPU jobs started by this notebook.
+
+For the proposed live comparison choose `live32-control` and
+`live32-rotation` in separate runs. Both use the same checkout, seed,
+four groups of eight, binary hydrogen step proposals, five source
+fields and the passive optical-depth direction. The momenta, metric
+and number of active coordinates differ. See the
+[comparison design](LIVE-ROTATION.md) for the interpretation. The
+`rodas32`, `binary32` and `rodas64` profiles select the numerical
+revisions used for the [fixed-response measurements](BINARY-HMC.md).
+
+The earlier notebook passed a local 48-block transfer using
+[direct164](OBSERVER.md) and command preparation for the original eight
+profiles. This revision adds a recovery test that corrupts a block,
+repairs it, restores a sealed stream and rejects a modified metric.
+The additional profiles, the revised Python recovery path and real
+Drive remounts have not yet completed a runtime test. Existing
+measurements used the CLI. Drive transfers can overlap the computation
 and affect wall time.
 
 ## Inputs
