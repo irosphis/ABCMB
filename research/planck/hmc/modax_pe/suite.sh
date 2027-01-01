@@ -54,7 +54,7 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
-    band-force)
+    band-force|band-hmc)
         positions=$(realpath "${4:?Supply the paired 384-row posterior input}")
         python -m modax_pe.step_limit "$root/scratch/band-src" --step 0.03 \
             --selected-saves --probe-window --probe-directed --stage-storage
@@ -64,6 +64,15 @@ case "${3:-full}" in
         JAX_PLATFORMS=cpu run compile_together 1800 python -m modax_pe.prebuild \
             together out/compile_together.json
         [[ $(cat compile_together.exit) == 0 ]] || exit 4
+        if [[ $3 == band-hmc ]]; then
+            shift 4
+            run stream 34200 python -m modax_pe.run_stream out/stream "$PLANCK_DATA" "$positions" \
+                --live-band --ode-precision single --chains 8 --host-workers 2 \
+                --atomic-rates --early-system --merge-saves --column-pullback \
+                --lowe-secant --foreground 512 "$@"
+            test "$(cat stream.exit)" = 0 && test -s out/stream/reverse.npz || exit 4
+            exit 0
+        fi
         run band-force 3600 python -m modax_pe.band_force "$positions" "$PLANCK_DATA" out/band-force
         exit "$(cat band-force.exit)"
         ;;
@@ -137,7 +146,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, band-hmc, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2

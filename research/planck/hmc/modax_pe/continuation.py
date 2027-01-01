@@ -60,6 +60,8 @@ def contract(args, report):
         signature["pilot_bank_sha256"] = bank_digest
     if report.get("primary_spline"):
         signature["primary_spline"] = report["primary_spline"]
+    if report.get("live_band"):
+        signature["live_band"] = report["live_band"]
     if report.get("common_grid"):
         signature["common_grid_reference_sha256"] = report["common_grid"]["reference_sha256"]
         if report["common_grid"].get("evolution_profile") is not None:

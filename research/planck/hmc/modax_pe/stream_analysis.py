@@ -156,6 +156,32 @@ def sky_source(split, grid, phase=None, spline=None):
     return source
 
 
+def live_source(s):
+    """A full Verlet run with the mixed response is a distinct numerical target."""
+    from dataclasses import asdict
+    import json
+    from . import band_force
+    from .mode_budget import check_physical
+
+    profile = s["live_band"]
+    if not (
+        s.get("endpoint_sky") == "banded-live"
+        and s.get("diagnostic_precision")
+        and s.get("ode_precision") == "single"
+        and s.get("chains") == 8
+        and s.get("column_pullback")
+        and not s.get("pilot_bank")
+        and not s.get("common_grid")
+        and s.get("integrator") != "split"
+        and profile["controller"] == "weighted_response"
+        and profile["derivative"] == "live physical columns"
+        and check_physical(profile["physical"]) == "weighted164"
+        and s["options"] == json.loads(json.dumps(asdict(band_force.options(s["kernel"]))))
+    ):
+        raise ValueError("Incomplete live 164-mode response contract")
+    return "ABCMB-modax-direct-band164"
+
+
 def load_runs(path, report):
     records = []
     keys = ("x", "accepted", "retained", "delta", "prob")
@@ -256,7 +282,10 @@ def analyze(base, out, controls):
 
     thermal = thermal_contract(s)
     spline = validate_spline(folder, s)
-    source = sky_source(split, s.get("common_grid"), s.get("phase_precision"), spline)
+    if s.get("live_band") or s.get("endpoint_sky") == "banded-live":
+        source = live_source(s)
+    else:
+        source = sky_source(split, s.get("common_grid"), s.get("phase_precision"), spline)
     coverage = None
     if s.get("common_grid"):
         from .common_value import audit as grid_audit
@@ -270,7 +299,9 @@ def analyze(base, out, controls):
         time_projection=(s.get("common_grid") or {}).get("time_projection"),
         lens_residual=(s.get("common_grid") or {}).get("lens_residual"),
         projection_profile=(s.get("common_grid") or {}).get("projection_profile"),
-        evolution_profile=(s.get("common_grid") or {}).get("evolution_profile"),
+        evolution_profile=(s.get("common_grid") or {}).get("evolution_profile")
+        or (s.get("live_band") or {}).get("physical"),
+        **({"live_band": s["live_band"]} if s.get("live_band") else {}),
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
         column_pullback=s.get("column_pullback", False),
@@ -351,7 +382,9 @@ def analyze(base, out, controls):
         time_projection=(s.get("common_grid") or {}).get("time_projection"),
         lens_residual=(s.get("common_grid") or {}).get("lens_residual"),
         projection_profile=(s.get("common_grid") or {}).get("projection_profile"),
-        evolution_profile=(s.get("common_grid") or {}).get("evolution_profile"),
+        evolution_profile=(s.get("common_grid") or {}).get("evolution_profile")
+        or (s.get("live_band") or {}).get("physical"),
+        **({"live_band": s["live_band"]} if s.get("live_band") else {}),
         radial_coverage=coverage,
         warm_frame=s.get("warm_frame"),
         endpoint_projection=s["projection"],

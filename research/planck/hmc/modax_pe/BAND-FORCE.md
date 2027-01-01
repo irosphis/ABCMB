@@ -147,3 +147,29 @@ python -m modax_pe.band_force_parts "$DATA/baseline" out old fp64/forcesdouble p
 ~~~
 
 The first report was rebuilt byte for byte from the extracted archive.
+
+
+## Direct HMC entry point
+
+Use the same 384-row positions, data and upstream checkout in a fresh
+work directory. No frozen response file enters this mode.
+
+~~~bash
+bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" band-hmc "$POSITIONS" \
+  --block 8 --blocks 64 --steps 3 --dt 0.40 --seed 821379
+python -m modax_pe.stream_analysis out analysis
+~~~
+
+The [joint operator](live_band.py) sends eight physical backgrounds
+through a single host callback at each drift. Perturbations, all six
+columns, the Planck contraction and the BlackJAX Verlet integrator
+execute in a JAX scan on the GPU. The three drifts use three fresh
+joint calls. The initial cached gradient is reused. A conditional
+foreground move recomputes its own contraction on the retained sky
+and columns. The one-bin SimAll secant affects only the proposal.
+The Hamiltonian test uses the unmodified table, all priors and the
+Jacobian of the parameter transformation. This run targets the
+mixed-precision numerical endpoint used by the joint operator.
+A failed solve or out-of-band distance invalidates the block.
+The previous [direct T4 run](STREAM.md) is the full-double control
+with the same step count, step size and seed.

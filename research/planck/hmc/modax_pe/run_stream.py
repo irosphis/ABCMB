@@ -286,19 +286,25 @@ def run(args):
     rows = decode(shift)[0]
     np.testing.assert_allclose(start, rows, rtol=1e-12, atol=1e-12)
     kernel_info = describe()
-    rolled = kernel_info.get("stages") == "rolled"
-    opts = replace(
-        settings("reduced", precision=precision),
-        early_system=args.early_system or kernel_info.get("coupling") == "early_channels",
-        stage_loop=rolled,
-        fused=not rolled,
-        lu="fp32" if args.ode_precision != "double" else "fp64",
-        split_quotients=single,
-        scan_phases=True,
-        max_directions_per_thread=1,
-        wave_tiles=args.wave_tiles,
-        merge_saves=args.merge_saves,
-    )
+    if getattr(args, "live_band", False):
+        from . import band_force, live_band
+
+        live_band.check(args)
+        opts = band_force.options(kernel_info)
+    else:
+        rolled = kernel_info.get("stages") == "rolled"
+        opts = replace(
+            settings("reduced", precision=precision),
+            early_system=args.early_system or kernel_info.get("coupling") == "early_channels",
+            stage_loop=rolled,
+            fused=not rolled,
+            lu="fp32" if args.ode_precision != "double" else "fp64",
+            split_quotients=single,
+            scan_phases=True,
+            max_directions_per_thread=1,
+            wave_tiles=args.wave_tiles,
+            merge_saves=args.merge_saves,
+        )
     r.update(
         kernel=kernel_info,
         ode_precision=args.ode_precision,
@@ -333,23 +339,28 @@ def run(args):
     if r["kernel"]["max_step"] != 0.03:
         raise ValueError("Expected the isolated 0.03 ceiling")
     snapshot(out, r)
-    solver, r["model_s"] = measured(
-        lambda x: Endpoint(x, atomic_rates=args.atomic_rates), rows[:2, :6]
-    )
-    begin_host = time.perf_counter()
-    joint, r["host"], context, projection = build(
-        solver,
-        rows[:, :6],
-        opts,
-        workers=args.host_workers,
-        variant=args.endpoint_sky,
-        response=args.angular_response,
-    )
-    if args.primary_spline:
-        from .primary_spline import install
+    if getattr(args, "live_band", False):
+        begin_host = time.perf_counter()
+        solver, joint, context = live_band.build(rows[:, :6], opts, out, r)
+        begin_host += r["model_s"]
+    else:
+        solver, r["model_s"] = measured(
+            lambda x: Endpoint(x, atomic_rates=args.atomic_rates), rows[:2, :6]
+        )
+        begin_host = time.perf_counter()
+        joint, r["host"], context, projection = build(
+            solver,
+            rows[:, :6],
+            opts,
+            workers=args.host_workers,
+            variant=args.endpoint_sky,
+            response=args.angular_response,
+        )
+        if args.primary_spline:
+            from .primary_spline import install
 
-        context = install(args, r, solver.model.SS, context)
-    r["projection"] = projection.options()
+            context = install(args, r, solver.model.SS, context)
+        r["projection"] = projection.options()
     r.update(
         host_setup_s=time.perf_counter() - begin_host,
         background_bytes_per_round=r["host"]["bytes"] * args.steps,
@@ -423,6 +434,12 @@ if __name__ == "__main__":
         default="double",
         help="Precision for both trajectory and endpoint. Nondefault options are diagnostic targets.",
     )
+    p.add_argument(
+        "--live-band",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Solve the 164-mode mixed-precision equations and six columns at every drift",
+    )
     p.add_argument("--wave-tiles", type=int, default=1)
     p.add_argument("--host-workers", type=int, choices=(1, 2, 4), default=1)
     p.add_argument("--atomic-rates", action="store_true")
@@ -481,10 +498,19 @@ if __name__ == "__main__":
         p.error("Use --foreground-means with --multiple-try")
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
+    banded = getattr(args, "live_band", False)
+    if banded:
+        from . import live_band
+
+        try:
+            live_band.check(args)
+        except ValueError as exc:
+            p.error(str(exc))
     if args.foreground < 0 or (
-        args.foreground and (not args.column_pullback or args.ode_precision != "double")
+        args.foreground
+        and (not args.column_pullback or (args.ode_precision != "double" and not banded))
     ):
-        p.error("Use nonnegative candidate counts and double precision with --column-pullback")
+        p.error("Use --column-pullback and either double precision or the band-hmc preset")
     if (
         not np.isfinite(args.dt)
         or min(args.dt, args.steps, args.blocks, args.warm, args.block, args.wave_tiles) <= 0

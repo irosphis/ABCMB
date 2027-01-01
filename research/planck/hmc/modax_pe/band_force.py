@@ -80,28 +80,75 @@ def angular_tables(ss, chi, measure, clock):
     return jax.block_until_ready((cache, angular, aux)), info
 
 
-def run(args):
-    import modax
+def options(kernel):
+    from . import prebuild
+
+    opts, directions = prebuild.configuration("together", kernel)
+    if directions != 4:
+        raise ValueError("Use the four physical derivatives of the compact system")
+    opts = replace(opts, merge_saves=True)
+    return opts
+
+
+def build_physics(rows, opts, out, log):
+    """The same direct solve and all six physical derivatives in both entry points."""
     from boltzmann import stages
     from endpoint import Endpoint
     from projection import compact_response
     from projection.options import Projection
-    from score import make_force, pullback
-    from target import build_target
     from research.planck.hmc.operator.device.coefficients import Grid
     from research.planck.hmc.operator.device.stages import interfaces
-    from . import prebuild, step_limit
     from .evolution import solve
     from .saha import activate
+
+    if rows.shape != (N, 6):
+        raise ValueError("Use exactly eight physical rows for the live response")
+    solver, log["model_s"] = measured(
+        lambda y: Endpoint(
+            y,
+            projection=Projection("float32", 0.125, "float32", "full"),
+            atomic_rates=True,
+            external_ode=True,
+            node_design=mode_budget.DESIGN,
+        ),
+        jnp.asarray(rows[:2]),
+    )
+    log["evolution_profile"] = mode_budget.physical_record("weighted164", solver.model)
+    pe, ss = solver.model.PE, solver.model.SS
+    grid = np.asarray(pe.k_axis_perturbations)
+    encode, decode = interfaces(pe, Grid())
+    start = time.perf_counter()
+    _, (native, _, _) = stages(
+        activate(solver.model),
+        map_recombination=True,
+        late_tau=True,
+        integral_order=4,
+        external_ode=True,
+    )
+    cpu, prep, log["background"] = prepare_background(native, encode, rows)
+    chi, measure, clock = reference(solver, cpu, prep, N, with_clock=True)
+    log["host_setup_s"] = time.perf_counter() - start
+    save(out, "reference", chi=chi, measure=measure, k=grid)
+    start = time.perf_counter()
+    geometry, info = angular_tables(ss, chi, measure, clock)
+    log.update(common=info, grid_s=time.perf_counter() - start)
+    evolve = jax.jit(solve(grid, N, opts, controller="weighted_response"))
+    jacobian = pipeline.projection(decode, compact_response.operator(ss, info), N)
+    return solver, cpu, prep, evolve, jacobian, geometry, decode
+
+
+def run(args):
+    import modax
+    from projection import compact_response
+    from score import make_force, pullback
+    from target import build_target
+    from . import step_limit
 
     modax.set_precision("single")
     out = args.out
     log = begin(out, "band-force", ["modax-solvers", "numba-enzyme-cuda", "clipy-like"])
     kernel = step_limit.describe()
-    opts, directions = prebuild.configuration("together", kernel)
-    if directions != 4:
-        raise ValueError("Use the four physical derivatives of the compact system")
-    opts = replace(opts, merge_saves=True)
+    opts = options(kernel)
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
     names, _, scales, score, _ = build_target(args.data, spec)
     force = make_force(score)
@@ -124,39 +171,13 @@ def run(args):
         controller="weighted_response",
     )
     snapshot(out, log)
-    solver, log["model_s"] = measured(
-        lambda y: Endpoint(
-            y,
-            projection=Projection("float32", 0.125, "float32", "full"),
-            atomic_rates=True,
-            external_ode=True,
-            node_design=mode_budget.DESIGN,
-        ),
-        jnp.asarray(x[0, :2, :6]),
+    solver, cpu, prep, evolve, jacobian, geometry, decode = build_physics(
+        x[0, :, :6], opts, out, log
     )
-    log["evolution_profile"] = mode_budget.physical_record("weighted164", solver.model)
-    pe, ss = solver.model.PE, solver.model.SS
-    device = solver.gpu
-    grid = np.asarray(pe.k_axis_perturbations)
-    encode, decode = interfaces(pe, Grid())
-    start = time.perf_counter()
-    _, (native, _, _) = stages(
-        activate(solver.model),
-        map_recombination=True,
-        late_tau=True,
-        integral_order=4,
-        external_ode=True,
-    )
-    cpu, prep, log["background"] = prepare_background(native, encode, x[0, :, :6])
-    chi, measure, clock = reference(solver, cpu, prep, N, with_clock=True)
-    log["host_setup_s"] = time.perf_counter() - start
-    save(out, "reference", chi=chi, measure=measure, k=grid)
-    start = time.perf_counter()
-    geometry, info = angular_tables(ss, chi, measure, clock)
-    log.update(common=info, grid_s=time.perf_counter() - start)
+    ss, device = solver.model.SS, solver.gpu
+    info = log["common"]
+    chi = geometry[0].chi
     snapshot(out, log)
-    evolve = jax.jit(solve(grid, N, opts, controller="weighted_response"))
-    jacobian = pipeline.projection(decode, compact_response.operator(ss, info), N)
     transpose = pipeline.projection(decode, compact_response.operator(ss, info, force), N)
 
     @jax.jit
