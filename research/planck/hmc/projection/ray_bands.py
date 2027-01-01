@@ -95,7 +95,7 @@ def metadata(blocks, ranges, clock, *, cmb=184):
     return rule
 
 
-def operator(ss, blocks, ranges, settings, panels, *, unroll):
+def operator(ss, blocks, ranges, settings, panels, *, unroll, recompute=False):
     """Contract the surviving rectangles, then integrate each wave exactly once."""
     cmb = ss.k_node_matrix.shape[1]
     time_panels.validate(blocks, cmb=cmb)
@@ -142,7 +142,14 @@ def operator(ss, blocks, ranges, settings, panels, *, unroll):
         if unroll:
             return jnp.stack([one(i, None) for i in active]).sum(axis=0)
         branches = tuple(partial(one, i) for i in active)
-        parts = jax.lax.map(lambda i: jax.lax.switch(i, branches, None), jnp.arange(len(branches)))
+
+        def dispatch(i):
+            return jax.lax.switch(i, branches, None)
+
+        # Reverse mode can otherwise retain the union of all differently sized
+        # branch intermediates at each of the thirteen scan iterations.
+        step = jax.checkpoint(dispatch, prevent_cse=False) if recompute else dispatch
+        parts = jax.lax.map(step, jnp.arange(len(branches)))
         return jnp.sum(parts, axis=0)
 
     return apply

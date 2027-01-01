@@ -150,16 +150,34 @@ def solve(waves, batch, options=Options(), *, value_ffi=None, controller="nomina
         raise ValueError("Expected a positive increasing grid and a nonempty batch")
     if value_ffi is not None and (options.wave_tiles != 1 or options.save_windows):
         raise ValueError("Use a full static mode grid for the FP64 endpoint")
-    if controller != "nominal" and not (
-        options.compact
+    response = controller == "weighted_response"
+    if response and not (
+        value_ffi is None
+        and options.compact
         and options.aligned
-        and options.drop_frozen
         and options.early_system
-        and options.wave_tiles == 1
-        and not options.save_windows
-        and not options.window_control
-        and isinstance(value_ffi, phase_precision.PhasePrecision)
-        and value_ffi.code == "sss"
+        and options.drop_frozen
+        and options.split_quotients
+        and options.lu == "fp32"
+        and options.window_control
+        and options.merge_saves
+        and options.scan_phases
+    ):
+        raise ValueError("Use the compact anchored FP32 response on the full log-time grid")
+    if (
+        not response
+        and controller != "nominal"
+        and not (
+            options.compact
+            and options.aligned
+            and options.drop_frozen
+            and options.early_system
+            and options.wave_tiles == 1
+            and not options.save_windows
+            and not options.window_control
+            and isinstance(value_ffi, phase_precision.PhasePrecision)
+            and value_ffi.code == "sss"
+        )
     ):
         raise ValueError("Experimental controllers require the full compact SSS value grid")
     if options.wave_tiles > 1:
@@ -176,7 +194,8 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
     from . import source_control
 
     guarded = controller == "guarded"
-    rule = source_control.policy("weighted" if guarded else controller)
+    response = controller == "weighted_response"
+    rule = source_control.policy("weighted" if guarded or response else controller)
     metric = source_control.scales if rule["norm"] == "sources" else scales
     fac, weights = metric(k_host[::-1], batch)
     reader = phase_precision.bind(segment, value_ffi)
@@ -197,6 +216,8 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
         table, start, cut, initial, saves, *, tile_k=None, audit_skips=False, source_weights=None
     ):
         cols = initial.shape[0]
+        if response and cols != 5:
+            raise ValueError("The anchored response requires all four perturbation directions")
         direct = source_weights is not None
         if direct and (
             source_weights.shape != (batch, saves.shape[-1], 34)

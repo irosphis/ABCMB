@@ -54,6 +54,19 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
+    band-force)
+        positions=$(realpath "${4:?Supply the paired 384-row posterior input}")
+        python -m modax_pe.step_limit "$root/scratch/band-src" --step 0.03 \
+            --selected-saves --probe-window --probe-directed --stage-storage
+        export PYTHONPATH="$root/scratch/band-src:$PYTHONPATH"
+        export NUMBA_CACHE_DIR="$root/cache-band"
+        export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
+        JAX_PLATFORMS=cpu run compile_together 1800 python -m modax_pe.prebuild \
+            together out/compile_together.json
+        [[ $(cat compile_together.exit) == 0 ]] || exit 4
+        run band-force 3600 python -m modax_pe.band_force "$positions" "$PLANCK_DATA" out/band-force
+        exit "$(cat band-force.exit)"
+        ;;
     regimes)
         positions=$(realpath "${4:?Supply the retained physical positions}")
         shift 4
@@ -124,7 +137,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2
