@@ -99,13 +99,14 @@ def compare_width(i, physical, engines):
     )
 
 
-def checked_result(result, recorded):
+def checked_result(result, recorded, *, modes=200):
     """Keep failure counters in the returned record even in a one-call evaluation."""
     c, parts, stats = (np.asarray(result[k]) for k in ("c", "parts", "stats"))
     if (
         c.shape != (16, 4, 2509)
         or parts.shape != (16, 4)
-        or stats.shape != (16, 200, 4)
+        or modes not in (164, 200)
+        or stats.shape != (16, modes, 4)
         or not np.all(np.isfinite(c))
         or not np.all(np.isfinite(parts))
         or np.any(c[..., :2])
@@ -121,7 +122,13 @@ def checked_result(result, recorded):
 
 
 def prepare_batch(
-    args, *, refinement=True, phase_comparison=False, population=False, wide_thermal=False
+    args,
+    *,
+    refinement=True,
+    phase_comparison=False,
+    population=False,
+    wide_thermal=False,
+    return_unpack=False,
 ):
     """Set up the same physical and thermal inputs for both numerical studies."""
     import modax
@@ -192,7 +199,8 @@ def prepare_batch(
         )
     prep = pipeline.prepare_pairs(unpack, encode)
     log["prepare_s"] = time.perf_counter() - before
-    return (log, x, recorded, solver, k, basic, decode, cpu, prep, score)
+    prepared = (log, x, recorded, solver, k, basic, decode, cpu, prep, score)
+    return (*prepared, unpack) if return_unpack else prepared
 
 
 def run(args, finish):

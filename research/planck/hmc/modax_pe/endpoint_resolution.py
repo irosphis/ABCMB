@@ -38,7 +38,7 @@ def widths(measurements):
     )
 
 
-def load_run(folder, log, name, x, recorded, *, skip=6):
+def load_run(folder, log, name, x, recorded, *, skip=6, modes=200):
     result = []
     timing = []
     for i, y in enumerate(x):
@@ -47,7 +47,7 @@ def load_run(folder, log, name, x, recorded, *, skip=6):
             np.testing.assert_array_equal(y, f["rows"])
             np.testing.assert_array_equal(f["recorded"], recorded[i])
             data = {k: f[k] for k in ("stats", "parts", "c")}
-        delta = checked_result(data, recorded[i])
+        delta = checked_result(data, recorded[i], modes=modes)
         np.testing.assert_array_equal(delta, cost["component_max"])
         for field, j in (("trials", 1), ("rejected", 2)):
             if cost[field] != int(data["stats"][..., j].sum()):

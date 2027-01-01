@@ -66,14 +66,14 @@ def bounds(mask, blocks):
     return tuple(result)
 
 
-def metadata(blocks, ranges, clock):
-    time_panels.validate(blocks)
+def metadata(blocks, ranges, clock, *, cmb=184):
+    time_panels.validate(blocks, cmb=cmb)
     count = 0
     for (lo, hi, _, _, nl), (i, j) in zip(blocks, ranges, strict=True):
         if not (0 <= i <= j <= nl) or (lo < time_panels.START_WAVE and i != 0):
             raise ValueError("Invalid wave-band layout")
         count += (hi - lo) * (j - i) * (3 * 499 if lo < time_panels.START_WAVE else 4 * N_TIME)
-    rule = time_panels.metadata(blocks)
+    rule = time_panels.metadata(blocks, cmb=cmb)
     p = plan(clock["late_index"])
     digest = hashlib.sha256(b"".join(a.tobytes() for a in p))
     rule.update(
@@ -97,15 +97,16 @@ def metadata(blocks, ranges, clock):
 
 def operator(ss, blocks, ranges, settings, panels, *, unroll):
     """Contract the surviving rectangles, then integrate each wave exactly once."""
-    time_panels.validate(blocks)
+    cmb = ss.k_node_matrix.shape[1]
+    time_panels.validate(blocks, cmb=cmb)
     k = ss.k_axis_transfer
     ell = bessel.table_ells(ss.lensing_ells_indices).astype(jnp.float64)
     norm = jnp.sqrt(3.0 / 8.0 * (ell + 2) * (ell + 1) * ell * (ell - 1))
 
     def apply(cache, fields, scales, weights):
-        if fields.shape != (len(scales), 4, 499, 184) or weights.shape != (1, len(scales), len(k)):
+        if fields.shape != (len(scales), 4, 499, cmb) or weights.shape != (1, len(scales), len(k)):
             raise ValueError("Mismatched wave, time, or batch axis")
-        start = time_panels.KEEP_MODES
+        start = cmb - (184 - time_panels.KEEP_MODES)
         small = time_panels.project(fields[..., start:].swapaxes(-1, -2), panels).swapaxes(-1, -2)
         shape = (1, len(scales), 3, len(ell))
 
@@ -160,7 +161,7 @@ def builder(ss, chi, measure, settings, clock, *, unroll=False):
         clock["last_scattering"],
     )
     ranges = bounds(mask, blocks)
-    info = metadata(blocks, ranges, clock)
+    info = metadata(blocks, ranges, clock, cmb=ss.k_node_matrix.shape[1])
     lookup = {lo: (hi, a, b) for (lo, hi, *_), (a, b) in zip(blocks, ranges, strict=True)}
     panels = jax.tree.map(jnp.asarray, plan(clock["late_index"]))
 

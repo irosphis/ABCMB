@@ -137,6 +137,7 @@ if __name__ == "__main__":
     mode.add_argument("--compact-replay", action="store_true")
     mode.add_argument("--ray-replay", action="store_true")
     mode.add_argument("--controller-replay", action="store_true")
+    mode.add_argument("--mode-replay", action="store_const", const="weighted")
     parser.add_argument("--save-midpoint", action="store_true")
     opts = parser.parse_args()
     if opts.save_midpoint and not opts.primary_replay:
@@ -147,6 +148,7 @@ if __name__ == "__main__":
         or opts.compact_replay
         or opts.ray_replay
         or opts.controller_replay
+        or opts.mode_replay
     ):
         from . import primary_replay
 
@@ -157,7 +159,7 @@ if __name__ == "__main__":
             residual=opts.residual_replay,
             compact=opts.compact_replay,
             rays=opts.ray_replay,
-            controllers=opts.controller_replay,
+            controllers=opts.controller_replay or bool(opts.mode_replay),
         )
         raise SystemExit(0)
     if opts.primary_replay:

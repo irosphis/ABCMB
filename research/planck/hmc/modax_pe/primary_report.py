@@ -35,21 +35,28 @@ def check_log(folder, log, x, ids, source):
         from . import source_control
         from .thermal_values import endpoint_settings
 
+        methods = list(source_control.NAMES)
+        if "mode_budget" in grid:
+            from .mode_budget import check
+
+            methods = list(check(grid))
+            if log["wave_sha256"] != grid["mode_budget"]["modes"]["200"]["waves"]:
+                raise ValueError("Wrong full wave set")
         rule = grid["time_projection"]
         expected = ray_bands.metadata(grid["tiles"], rule["ranges"], rule["clock"])
         if (
-            grid["controller_methods"] != list(source_control.NAMES)
+            grid["controller_methods"] != methods
             or grid["controller"] != source_control.record()
             or grid["compact_lensing"] != compact_projector.metadata()
             or any(grid[k] != v for k, v in expected.items())
-            or log["refinement"].get("ceiling_scope") != "probe"
+            or log["refinement"].get("ceiling_scope") != (None if "mode_budget" in grid else "probe")
             or grid["long_count"] != 0
             or "double_build" in log
             or log.get("endpoint_thermal")
             != endpoint_settings(opacity=True, thermal_lu=True, batch_width=8)
         ):
             raise ValueError("Changed error controllers or optical settings")
-        systems = {k: (k,) for k in source_control.NAMES}
+        systems = {k: (k,) for k in methods}
         matrices = matrices[1:]
     elif "ray_methods" in grid:
         from projection import time_panels, compact_projector, ray_bands
@@ -242,7 +249,12 @@ def report(out, control, tight, bands_data=None):
     sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
     for regime, methods in systems.items():
         for name in methods:
-            c, parts, cost = load_run(folder, log, name, flat, recorded, skip=WARMUP)
+            modes = 200
+            if "mode_budget" in log["common"]:
+                from .mode_budget import methods as wave_methods
+
+                modes = wave_methods(log["common"]["mode_budget"]["controller"])[name][1]
+            c, parts, cost = load_run(folder, log, name, flat, recorded, skip=WARMUP, modes=modes)
             for i in range(len(flat)):
                 with np.load(folder / f"{name}_{i:03d}.npz", allow_pickle=False) as f:
                     if digest(f["stats"]) != log["calls"][str(i)][name]["status_sha256"]:

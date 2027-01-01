@@ -71,14 +71,17 @@ def project(x, panels):
     return jnp.concatenate((x[..., keep], moments.reshape(*x.shape[:-1], -1)), axis=-1)
 
 
-def validate(blocks):
+def validate(blocks, *, cmb=184):
     """Restrict the experiment to the audited ABCMB grid and time convention."""
+    if cmb not in (148, 184):
+        raise ValueError("Unrecognized CMB mode count")
+    start = cmb - (184 - KEEP_MODES)
     if len(blocks) != 13 or any(
         (lo, hi) != (192 * i, 192 * (i + 1))
-        or not (0 <= left < right <= 184)
+        or not (0 <= left < right <= cmb)
         or nl < 1
         or nl > 130
-        or (lo >= START_WAVE and left < KEEP_MODES)
+        or (lo >= START_WAVE and left < start)
         for i, (lo, hi, left, right, nl) in enumerate(blocks)
     ):
         raise ValueError("Use 13 ABCMB panels and the pinned sparse wave supports")
@@ -187,11 +190,11 @@ def operator(ss, blocks, settings):
     return apply
 
 
-def metadata(blocks):
+def metadata(blocks, *, cmb=184):
     """Sizes of the unprojected scratch and retained inputs for this precise rule."""
     import hashlib
 
-    validate(blocks)
+    validate(blocks, cmb=cmb)
 
     def size(lo):
         return 3 * 499 if lo < START_WAVE else 4 * CHANNELS

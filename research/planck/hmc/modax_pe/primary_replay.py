@@ -130,12 +130,14 @@ def channel_layouts(solver, decode, score, chi, measure, n):
 def run(
     args, finish, *, products=False, residual=False, compact=False, rays=False, controllers=False
 ):
-    log, x, recorded, solver, k, opts, decode, cpu, prep, score = prepare_batch(
+    budget = getattr(args, "mode_replay", None)
+    log, x, recorded, solver, k, opts, decode, cpu, prep, score, *extra = prepare_batch(
         args,
         refinement=False,
         phase_comparison=True,
         population=True,
         wide_thermal=residual or compact or rays or controllers,
+        return_unpack=bool(budget),
     )
     n, device = len(x[0]), solver.gpu
     prepared, log["fiducial_s"] = measured(
@@ -154,10 +156,21 @@ def run(
     else:
         factory = channel_layouts if products else layouts
     project, info, chi0 = factory(solver, decode, score, chi, measure, n, *clock)
+    if budget:
+        from . import mode_budget
+
+        full = project["nominal"]
+        small_k, small_prep, short = mode_budget.build(
+            solver, extra[0], score, x[0], full[1], info, budget
+        )
+        choices = mode_budget.methods(budget)
+        project = {name: (full if modes == 200 else short) for name, (_, modes) in choices.items()}
+        info["controller_methods"] = list(project)
+        mode_budget.check(info)
     log["grid_s"] = time.perf_counter() - start
     if controllers:
-        if log["refinement"].get("ceiling_scope") != "probe":
-            raise ValueError("Use the matched step probe for the four controllers")
+        if log["refinement"].get("ceiling_scope") != (None if budget else "probe"):
+            raise ValueError("Use the prefix probe only for the four-controller experiment")
         launch, systems = None, {name: (name,) for name in project}
     elif products or residual or compact or rays:
         launch, systems = None, {"sss": tuple(project)}
@@ -165,10 +178,13 @@ def run(
         launch, log["double_build"] = finish(n * len(k))
         systems = LAYOUTS
     readers = {name: PhasePrecision(launch, "sss" if controllers else name) for name in systems}
-    engines = {
-        k0: jax.jit(solve(k, n, opts, value_ffi=r, controller=k0 if controllers else "nominal"))
-        for k0, r in readers.items()
-    }
+    if not budget:
+        choices = {name: (name if controllers else "nominal", len(k)) for name in systems}
+    engines = {}
+    for name, reader in readers.items():
+        control, count = choices[name]
+        grid = small_k if budget and count == 164 else k
+        engines[name] = jax.jit(solve(grid, n, opts, value_ffi=reader, controller=control))
     log.update(
         common=info,
         fiducial=FIDUCIAL,
@@ -187,7 +203,13 @@ def run(
         return cpu(x[i, :, :6])
 
     def consume(i, thermal):
-        (physical, bg), transfer = measured(prep, jax.device_put(thermal, device))
+        buffers = jax.device_put(thermal, device)
+        (physical, bg), transfer = measured(prep, buffers)
+        if budget:
+            (reduced, _), second = measured(small_prep, buffers)
+            transfer += second
+            # Check the time grids before reusing the transfer operator.
+            np.testing.assert_array_equal(physical[-1], reduced[-1])
         rows = jax.device_put(x[i], device)
         ratio = np.asarray(scale(bg, physical[-1]))
         if not np.isfinite(ratio).all() or np.max(np.abs(ratio - 1)) > info["schedule"]["margin"]:
@@ -199,7 +221,9 @@ def run(
             z = np.asarray(bg[0][0].z_reion).reshape(-1)
             record["z_reion"] = value_point(x[i], z)[:, 3].tolist()
         for regime, methods in record["order"]:
-            (h, status, work), ode = measured(engines[regime], *physical)
+            count = choices[regime][1]
+            state = reduced if budget and count == 164 else physical
+            (h, status, work), ode = measured(engines[regime], *state)
             if h.dtype != jnp.float64 or status.devices() != {device}:
                 raise ValueError("Unexpected state precision or device")
             stats = np.asarray(status)
@@ -211,7 +235,7 @@ def run(
                 if c.devices() != {device} or parts.devices() != {device}:
                     raise ValueError("The projected power or likelihood left the device")
                 result = dict(c=np.asarray(c), parts=np.asarray(parts), stats=stats)
-                delta = checked_result(result, recorded[i])
+                delta = checked_result(result, recorded[i], modes=count)
                 record[method] = dict(ode_s=ode, project_score_s=dt, component_max=delta, **calls)
                 save(args.out, f"{method}_{i:03d}", rows=x[i], recorded=recorded[i], **result)
                 del result, c, parts
