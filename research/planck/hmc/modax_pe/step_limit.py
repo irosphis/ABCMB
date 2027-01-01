@@ -100,6 +100,11 @@ def describe():
         probe_slots = TAGGED.encode() in code
         code = transform(code.decode(), undo=True, probe=probe_slots).encode()
         tag["stage_storage"] = "probe" if probe_slots else "increments"
+    if b"ABCMB_GROWTH_GUARD = True" in code:
+        from .growth_guard import settings, transform
+
+        code = transform(code.decode(), undo=True).encode()
+        tag.update(ceiling_scope="growth", guard=settings())
     if b"ABCMB_PHYSICAL_SOURCES = True" in code:
         from .source_store import transform
 

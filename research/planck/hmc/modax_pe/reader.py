@@ -131,9 +131,12 @@ def _specialization(
             or time_axis != "log"
             or normalize_growth
             or full_saves_control
-            or modax.precision != "double"
+            or not (
+                modax.precision == "double"
+                or (modax.precision == "single" and split_quotients and lu == "fp32")
+            )
         ):
-            raise ValueError("Physical source saves require a reduced FP64 value system")
+            raise ValueError("Use a reduced FP64 or stable FP32 value system")
         hook._abcmb_sources = slots(sub.active, sub.frozen)
     block = modax.Block(
         callback,

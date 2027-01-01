@@ -175,10 +175,17 @@ def solve(waves, batch, options=Options(), *, value_ffi=None, controller="nomina
 def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
     from . import source_control
 
-    rule = source_control.policy(controller)
+    guarded = controller == "guarded"
+    rule = source_control.policy("weighted" if guarded else controller)
     metric = source_control.scales if rule["norm"] == "sources" else scales
     fac, weights = metric(k_host[::-1], batch)
     reader = phase_precision.bind(segment, value_ffi)
+    if guarded:
+        from .step_limit import describe
+
+        if describe().get("ceiling_scope") != "growth" or opts.time_axis != "log":
+            raise ValueError("Use the tagged growth guard with log scale factor")
+        reader = partial(reader, prefix_only=True)
     if rule["ceiling"] == "first-save":
         from .step_limit import describe
 
@@ -202,7 +209,13 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
             or opts.normalize_growth
             or opts.save_windows
             or tile_k is not None
-            or value_ffi is not None
+            or (
+                value_ffi is not None
+                and not (
+                    isinstance(value_ffi, phase_precision.PhasePrecision)
+                    and value_ffi.code == "sss"
+                )
+            )
             or opts.quiet_prefix
             or opts.full_saves_control
             or opts.window_control
@@ -210,7 +223,7 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
             or opts.directed_control
             or opts.lu != "fp64"
         ):
-            raise ValueError("Physical source saves require the compact FP64 value grid")
+            raise ValueError("Physical source saves require a compact FP64 or SSS value grid")
         if opts.quiet_prefix and (cols != 5 or max(opts.quiet_prefix) > len(k_host)):
             raise ValueError("Quiet rows require four physical tangents and an in-bounds prefix")
         if initial.shape[1:] != (batch, len(k_host), 103) or start.shape != initial.shape[:-1]:

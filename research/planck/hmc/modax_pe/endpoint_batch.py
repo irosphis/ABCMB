@@ -129,6 +129,7 @@ def prepare_batch(
     population=False,
     wide_thermal=False,
     return_unpack=False,
+    node_design=None,
 ):
     """Set up the same physical and thermal inputs for both numerical studies."""
     import modax
@@ -176,7 +177,9 @@ def prepare_batch(
     # The two-worker producer feeds the external modax solver and requires
     # the same unprobed perturbation model as the split sampler.
     solver, log["model_s"] = measured(
-        lambda y: Endpoint(y, 512, model, atomic_rates=True, external_ode=wide_thermal),
+        lambda y: Endpoint(
+            y, 512, model, atomic_rates=True, external_ode=wide_thermal, node_design=node_design
+        ),
         jnp.asarray(x[0, :2, :6]),
     )
     log["external_ode"] = solver.external_ode

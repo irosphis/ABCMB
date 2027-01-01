@@ -130,6 +130,9 @@ def channel_layouts(solver, decode, score, chi, measure, n):
 def run(
     args, finish, *, products=False, residual=False, compact=False, rays=False, controllers=False
 ):
+    from . import growth_replay, mode_budget
+
+    growth = getattr(args, "growth_replay", False)
     budget = getattr(args, "mode_replay", None)
     log, x, recorded, solver, k, opts, decode, cpu, prep, score, *extra = prepare_batch(
         args,
@@ -138,6 +141,7 @@ def run(
         population=True,
         wide_thermal=residual or compact or rays or controllers,
         return_unpack=bool(budget),
+        node_design=mode_budget.DESIGN if growth else None,
     )
     n, device = len(x[0]), solver.gpu
     prepared, log["fiducial_s"] = measured(
@@ -146,7 +150,10 @@ def run(
     chi, measure, *clock = prepared
     start = time.perf_counter()
     if controllers:
-        from .compact_replay import controller_layouts as factory
+        from functools import partial
+        from .compact_replay import controller_layouts
+
+        factory = partial(controller_layouts, growth=growth)
     elif rays:
         from .compact_replay import ray_layouts as factory
     elif compact:
@@ -157,8 +164,6 @@ def run(
         factory = channel_layouts if products else layouts
     project, info, chi0 = factory(solver, decode, score, chi, measure, n, *clock)
     if budget:
-        from . import mode_budget
-
         full = project["nominal"]
         small_k, small_prep, short = mode_budget.build(
             solver, extra[0], score, x[0], full[1], info, budget
@@ -169,8 +174,9 @@ def run(
         mode_budget.check(info)
     log["grid_s"] = time.perf_counter() - start
     if controllers:
-        if log["refinement"].get("ceiling_scope") != (None if budget else "probe"):
-            raise ValueError("Use the prefix probe only for the four-controller experiment")
+        expected_scope = "growth" if growth else None if budget else "probe"
+        if log["refinement"].get("ceiling_scope") != expected_scope:
+            raise ValueError("Require the matching prefix policy for this replay")
         launch, systems = None, {name: (name,) for name in project}
     elif products or residual or compact or rays:
         launch, systems = None, {"sss": tuple(project)}
@@ -180,11 +186,18 @@ def run(
     readers = {name: PhasePrecision(launch, "sss" if controllers else name) for name in systems}
     if not budget:
         choices = {name: (name if controllers else "nominal", len(k)) for name in systems}
+    direct = set()
+    if growth:
+        choices = {name: (policy, len(k)) for name, (policy, _) in growth_replay.ARMS.items()}
+        direct = {name for name, (_, emit) in growth_replay.ARMS.items() if emit}
     engines = {}
     for name, reader in readers.items():
         control, count = choices[name]
         grid = small_k if budget and count == 164 else k
-        engines[name] = jax.jit(solve(grid, n, opts, value_ffi=reader, controller=control))
+        operator = solve(grid, n, opts, value_ffi=reader, controller=control)
+        engines[name] = (
+            growth_replay.engine(solver.model, operator) if name in direct else jax.jit(operator)
+        )
     log.update(
         common=info,
         fiducial=FIDUCIAL,
@@ -223,7 +236,17 @@ def run(
         for regime, methods in record["order"]:
             count = choices[regime][1]
             state = reduced if budget and count == 164 else physical
+            if regime in direct:
+                state = (*state, bg[0])
             (h, status, work), ode = measured(engines[regime], *state)
+            if growth and h.shape != (
+                1,
+                n,
+                count,
+                500,
+                info["growth_replay"]["history_fields"][regime],
+            ):
+                raise ValueError("Unexpected line-of-sight storage")
             if h.dtype != jnp.float64 or status.devices() != {device}:
                 raise ValueError("Unexpected state precision or device")
             stats = np.asarray(status)

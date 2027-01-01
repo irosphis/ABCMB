@@ -92,7 +92,7 @@ def ray_layouts(solver, decode, score, chi, measure, n, clock):
     return project, info, wide.chi[0]
 
 
-def controller_layouts(solver, decode, score, chi, measure, n, clock):
+def controller_layouts(solver, decode, score, chi, measure, n, clock, *, growth=False):
     """One compiled sky map and four physical evolution rules on identical inputs."""
     from . import source_control
 
@@ -110,4 +110,8 @@ def controller_layouts(solver, decode, score, chi, measure, n, clock):
         quintic_sha256=digest(quintic),
         compact_lensing=compact_projector.metadata(),
     )
+    if growth:
+        from .growth_replay import project
+
+        return project(solver.model, decode, f, n, score, geometry, info), info, cache.chi[0]
     return {k: (call, geometry) for k in source_control.NAMES}, info, cache.chi[0]

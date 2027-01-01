@@ -36,7 +36,14 @@ def check_log(folder, log, x, ids, source):
         from .thermal_values import endpoint_settings
 
         methods = list(source_control.NAMES)
-        if "mode_budget" in grid:
+        expected_scope = "probe"
+        if "growth_replay" in grid:
+            from .growth_replay import check as verify_growth
+
+            methods = verify_growth(log)
+            expected_scope = "growth"
+        elif "mode_budget" in grid:
+            expected_scope = None
             from .mode_budget import check
 
             methods = list(check(grid))
@@ -49,7 +56,7 @@ def check_log(folder, log, x, ids, source):
             or grid["controller"] != source_control.record()
             or grid["compact_lensing"] != compact_projector.metadata()
             or any(grid[k] != v for k, v in expected.items())
-            or log["refinement"].get("ceiling_scope") != (None if "mode_budget" in grid else "probe")
+            or log["refinement"].get("ceiling_scope") != expected_scope
             or grid["long_count"] != 0
             or "double_build" in log
             or log.get("endpoint_thermal")
@@ -249,7 +256,7 @@ def report(out, control, tight, bands_data=None):
     sky, terms, costs = {"retained": retained}, {"retained": np.zeros_like(d[..., :3])}, {}
     for regime, methods in systems.items():
         for name in methods:
-            modes = 200
+            modes = 164 if "growth_replay" in log["common"] else 200
             if "mode_budget" in log["common"]:
                 from .mode_budget import methods as wave_methods
 

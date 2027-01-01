@@ -59,7 +59,11 @@ case "${3:-full}" in
         shift 4
         probe=()
         if [[ " $* " == *" --controller-replay "* ]]; then probe+=(--probe-window); fi
-        python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves "${probe[@]}"
+        if [[ " $* " == *" --growth-replay "* ]]; then
+            python -m modax_pe.growth_guard "$root/scratch/value-src"
+        else
+            python -m modax_pe.step_limit "$root/scratch/value-src" --step 0.03 --selected-saves "${probe[@]}"
+        fi
         export PYTHONPATH="$root/scratch/value-src:$PYTHONPATH"
         export NUMBA_CACHE_DIR="$root/cache-regimes"
         export XLA_PYTHON_CLIENT_ALLOCATOR=bfc
