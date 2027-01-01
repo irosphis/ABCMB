@@ -108,6 +108,11 @@ selected. Start from a new experiment directory. The physical
 kernel is the anchored reference with the exact passive optical-depth
 shortcut enabled in both arms.
 
+The suite can run the paired comparison directly in an empty directory
+with the same environment and kernel cache as the other band trials.
+Run `bash "$HMC/modax_pe/suite.sh" "$DATA" "$UPSTREAM" packed-force "$POSITIONS"`.
+For a manual run the equivalent stages are below.
+
 ~~~bash
 export PYTHONPATH="$REPO:$REPO/research/planck:$HMC"
 export JAX_ENABLE_X64=true OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1

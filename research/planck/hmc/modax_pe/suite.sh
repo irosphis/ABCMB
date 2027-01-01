@@ -54,7 +54,7 @@ mcmd() (
 case "${3:-full}" in
     pipeline) source "$here/pipeline.sh"; exit $? ;;
     forces) source "$here/force_pairs.sh"; exit $? ;;
-    band-force|shared-force|lane-force|band-hmc)
+    band-force|shared-force|lane-force|packed-force|band-hmc)
         positions=$(realpath "${4:?Supply the paired 384-row posterior input}")
         experiment=()
         shared_live=0
@@ -88,6 +88,10 @@ case "${3:-full}" in
             JAX_PLATFORMS=cpu run compile_lanes 1800 python -m modax_pe.prebuild \
                 lanes out/compile_lanes.json
             [[ $(cat compile_lanes.exit) == 0 ]] || exit 4
+        fi
+        if [[ $3 == packed-force ]]; then
+            run packed-force 3600 python -m modax_pe.packed_trial "$positions" "$PLANCK_DATA" out/packed
+            exit "$(cat packed-force.exit)"
         fi
         if [[ $3 == band-hmc ]]; then
             shift 4
@@ -173,7 +177,7 @@ case "${3:-full}" in
     direct) source "$here/direct.sh"; exit $? ;;
     ensemble) source "$here/ensemble.sh"; exit $? ;;
     full) ;;
-    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, shared-force, lane-force, band-hmc, disco-dual, or wide"; exit 2 ;;
+    *) echo "Use full, widths, direct, ensemble, precision, live, interior, stream, pipeline, forces, disco, disco-values, endpoints, common, regimes, band-force, shared-force, lane-force, packed-force, band-hmc, disco-dual, or wide"; exit 2 ;;
 esac
 native cuda 1500 --scale-time 1410
 test -s scratch/packed/dual.npz || exit 2
