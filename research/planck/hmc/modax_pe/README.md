@@ -1,5 +1,56 @@
 # ABCMB perturbations with modax and Enzyme
 
+## Results on one Tesla T4
+
+These runs use six LCDM parameters and 21 nuisance parameters. A fixed
+response built from 16 direct spectral Jacobians supplies the proposal
+force. Every physical proposal gets a fresh lensed ABCMB spectrum and
+an acceptance test with full Plik TTTEEE, Commander TT and the original
+SimAll EE table. The reconstruction likelihood is off.
+
+| Hydrogen steps | Chains | Retained | Warm proposals/s | Minimum bulk ESS/s in sampling blocks | Including initialization |
+|---|---:|---:|---:|---:|---:|
+| [Rodas5P](INFERENCE.md) | 32 | 9,216 | 37.24 | 16.33 | 7.47 |
+| [Rodas5P](WARP.md#t4-observer-results-at-164-modes) | 64 | 18,432 | 37.54 | 15.86 | 9.24 |
+| [Binary widths](BINARY-HMC.md) | 32 | 9,216 | 36.42 | 15.93 | 6.80 |
+
+The minimum is over all 27 coordinates. The last column includes
+in-process compilation. All three runs exclude environment setup, CUDA
+prebuild, pilot construction and post-run checks. Doubling the chain
+count amortized initialization while warm throughput barely changed.
+For the two 32-chain runs the largest log-ratio discrepancy in the
+last 256 fresh reverse solves fell from 0.00150 to 2.05e-12 with binary
+widths.
+The binary run's tilt differs from the base-resolution CLASS chain by
+0.077 posterior SD, or 3.11 combined Monte Carlo standard errors.
+[Parameter estimates, corner plots, checksums and limitations](BINARY-HMC.md).
+
+### Live spectral gradients
+
+On the [same physical T4](SHARED-STEPS.md#matched-sensitivity-results-on-a-single-t4)
+the ABCMB evolution, projection and score took 1.223 s for eight
+positions with live derivatives and the exact passive-response shortcut.
+Conditional DISCO took 1.020 s, with a supplied reionization midpoint
+and derivatives. The comparison excludes host preparation. The physics
+and grids differ. These are component timings for two gradient paths.
+
+With the [live 164-mode profile](BAND-HMC.md) the eight-chain
+three-drift run took 69.65 minutes on a Tesla T4. It retained 3,072
+draws, with a maximum R-hat of 1.0062 (rounded up) across all 27
+coordinates. The minimum bulk ESS per second increased from 0.0673
+to 0.2426 compared with the earlier FP64 session. The comparison
+separates cache costs and tests the mixed numerical target against
+a separate CLASS sample. For the [split profile](BANDED-CHAINS.md),
+a fixed force generates proposals and a fresh physical solve supplies
+each endpoint.
+
+The [experimental single-rotation proposal](https://github.com/irosphis/ABCMB/blob/95ab7b37fb037af340df982c3127dbce6d51f711/research/planck/hmc/modax_pe/LIVE-ROTATION.md)
+and [thermal derivative checks](https://github.com/irosphis/ABCMB/blob/95ab7b37fb037af340df982c3127dbce6d51f711/research/planck/hmc/modax_pe/THERMAL-DERIVATIVES.md)
+live on a separate branch. The 32-chain live rotation still needs an
+end-to-end GPU measurement.
+
+## Guides and experiments
+
 [Observer-only Planck run](OBSERVER.md) · [Matched DISCO comparison](SHARED-STEPS.md) ·
 [Five-field Planck inference](INFERENCE.md) · [Eight-chain live gradients](BAND-HMC.md) · [Banded 164-mode Planck chains](BANDED-CHAINS.md) · [Compact optical profiles](../projection/COMPACT.md) · [Run full Planck HMC](RUN.md) · [CPU–GPU scheduling limits](BOTTLENECKS.md) ·
 [32-chain T4 results](PLANCK-CHAINS.md) · [Foreground mean estimators](FOREGROUND-MEANS.md) · [Frozen HMC coordinates](ACTIVE-FRAME.md) ·
@@ -19,25 +70,6 @@
 [One FP64 solve per proposal](PILOT-RESPONSE.md#planck-2018-on-one-tesla-t4) ·
 [Sharing a physical gradient](SCHEDULES.md) · [Target accuracy](../reference/PHYSICAL-PAIRS.md) ·
 [DISCO comparison](ARCHITECTURE.md)
-
-On a Tesla T4 the [five-field split sampler](INFERENCE.md) ran
-32 chains at 35.05 proposals/s with the original chemistry solver
-and 37.24 proposals/s with hydrogen Rodas5P. These are warm rates.
-Both runs use direct ABCMB endpoints with the original Planck lowE
-table. A stored-endpoint density check reproduced all 24,576 decisions.
-One fresh reverse solve in the hydrogen run showed a log ratio error
-of 0.00150. The tilt difference from base-resolution CLASS reached
-3.39 MCSE. See the linked numerical qualifications before use.
-
-With the [live 164-mode profile](BAND-HMC.md) the eight-chain
-three-drift run took 69.65 minutes on a Tesla T4. It retained 3,072
-draws, with a maximum R-hat of 1.0062 (rounded up) across all 27
-coordinates. The minimum bulk ESS per second increased from 0.0673
-to 0.2426 compared with the earlier FP64 session. The comparison
-separates cache costs and tests the mixed numerical target against
-a separate CLASS sample. For the [split profile](BANDED-CHAINS.md),
-a fixed force generates proposals and a fresh physical solve supplies
-each endpoint.
 
 This is an opt-in scalar LCDM backend. The default ABCMB model and the
 cooperative CUDA implementation remain available. The comparison uses the
