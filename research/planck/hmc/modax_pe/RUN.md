@@ -5,6 +5,30 @@
 [Rolling scan](ROUND-PIPELINE.md) · [Alternate quadrature](COMMON-VALUE.md) ·
 [Live 164-mode gradients](BAND-FORCE.md)
 
+## Colab and recovery
+
+[Open the Planck sampling notebook](https://colab.research.google.com/github/irosphis/ABCMB/blob/research-stage-batching/research/planck/hmc/modax_pe/ABCMB-Planck-2018.ipynb).
+The initial Review setting plots historical timings without accessing Drive.
+Choose a sampling profile in a GPU runtime to use the existing input ZIP
+in `MyDrive/Planck-GPU`. The pinned Python driver launches on the
+local disk. During the run, the notebook copies sealed block, sky and
+carry files into a fresh Drive folder and reads each temporary copy
+back before publishing its summary. Interrupted transfers can leave
+unreferenced files. Only the committed prefix can be resumed.
+The mounted filesystem can buffer writes before the Drive service
+confirms them. Wait for synchronization before leaving a finished session.
+
+For an interrupted run, select the same profile and device model and set
+`RESUME` to the earlier folder name. The launcher creates a separate
+output directory. It uses the sampler's normal [restart checks](continuation.py).
+The profile, checkout, likelihood data and physical kernel remain fixed.
+If the original run has already finished, keep its draws as one run.
+A restored chain shares its prefix with the interrupted session.
+
+The notebook code includes a small local failure test. A full Drive recovery
+test on Colab is pending. Notebook file transfers can overlap sampling and
+affect wall time. The timing tables in this repository predate the notebook.
+
 ## Inputs
 
 Use a clean checkout of this fork with Python 3.12, uv, Git, Bash and
