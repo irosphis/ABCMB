@@ -43,20 +43,22 @@ def compare(left, right, scales):
     )
 
 
-def order(index):
-    pair = NAMES if index % 2 == 0 else NAMES[::-1]
+def order(index, arms=NAMES):
+    if arms not in (NAMES, ("packed", "sources")):
+        raise ValueError("Unknown paired optical methods")
+    pair = arms if index % 2 == 0 else arms[::-1]
     return pair + pair[::-1]
 
 
-def summary(records):
+def summary(records, arms=NAMES):
     """Aggregate paired warm calls 3 to 6, excluding both setup groups."""
     if len(records) != base.SIZE:
         raise ValueError("Need all six groups")
     groups = [records[str(i)] for i in range(base.SIZE)]
     for i, item in enumerate(groups):
-        if tuple(item["order"]) != order(i):
+        if tuple(item["order"]) != order(i, arms):
             raise ValueError("Missing paired control")
-    dt = np.array([[r["timings_s"][key] for key in NAMES] for r in groups])
+    dt = np.array([[r["timings_s"][key] for key in arms] for r in groups])
     ode = np.array([r["evolution_s"] for r in groups[2:]])
     if (
         dt.shape != (6, 2, 2)
@@ -66,8 +68,7 @@ def summary(records):
         raise ValueError("Bad timing samples")
     a, b = dt[2:].mean(-1).T
     return dict(
-        standard_s=float(a.mean()),
-        packed_s=float(b.mean()),
+        **{f"{arms[0]}_s": float(a.mean()), f"{arms[1]}_s": float(b.mean())},
         paired_ratios=(a / b).tolist(),
         ratio_of_means=float(a.mean() / b.mean()),
         mean_ode_s=float(ode.mean()),
@@ -88,7 +89,9 @@ def run(args):
     from . import step_limit
 
     modax.set_precision("single")
-    log = begin(args.out, "packed-columns", ["modax-solvers", "numba-enzyme-cuda", "clipy-like"])
+    arms = ("packed", "sources") if args.sources else NAMES
+    trial = "reduced-sources" if args.sources else "packed-columns"
+    log = begin(args.out, trial, ["modax-solvers", "numba-enzyme-cuda", "clipy-like"])
     kernel = step_limit.describe()
     if kernel.get("shared_steps") or kernel.get("lane_saves"):
         raise ValueError("Use the anchored four-direction version of the selected-save overlay")
@@ -110,20 +113,25 @@ def run(args):
         x[0, :, :6], opts, args.out, log
     )
     ss, device = solver.model.SS, solver.gpu
-    packed = pipeline.projection(
-        decode, compact_response.operator(ss, log["common"], packed=True), base.N
-    )
+    optical = compact_response.operator(ss, log["common"], packed=True)
+    projects = {"standard": standard, "packed": pipeline.projection(decode, optical, base.N)}
+    if args.sources:
+        from . import source_response
 
-    def build(project):
+        projects["sources"] = source_response.projection(solver.model, optical, base.N)
+
+    def build(name):
+        project = projects[name]
+
         @jax.jit
-        def evaluate(rows, h, times, bg, data):
-            c, jac = project(h, times, bg, data)
+        def evaluate(rows, h, times, bg, data, *extra):
+            c, jac = project(h, times, bg, data, *(extra if name == "sources" else ()))
             parts, gx, gc = force(rows, c)
             return c, parts, pullback(gx, gc, jac), jac
 
         return evaluate
 
-    methods = {"standard": build(standard), "packed": build(packed)}
+    methods = {key: build(key) for key in arms}
     snapshot(args.out, log)
 
     def prepare(rows):
@@ -139,15 +147,16 @@ def run(args):
         margin = log["common"]["schedule"]["margin"]
         if not np.isfinite(ratio).all() or np.max(abs(ratio - 1)) > margin:
             raise ArithmeticError("Outside the fixed optical support")
-        return (h, payload[-1], bg, geometry), flags, work, ode
+        extra = (payload[2],) if args.sources else ()
+        return (h, payload[-1], bg, geometry, *extra), flags, work, ode
 
     def consume(rows, host):
         index = len(log["calls"])
         inp, flags, work, ode = physical(host)
         args_gpu = (jax.device_put(rows, device), *inp)
-        timing = {name: [] for name in NAMES}
+        timing = {name: [] for name in arms}
         data = {}
-        for name in order(index):
+        for name in order(index, arms):
             out, elapsed = measured(methods[name], *args_gpu)
             if any(a.devices() != {device} for a in out):
                 raise ValueError("Optical comparison left the GPU")
@@ -166,23 +175,23 @@ def run(args):
                         for k in ("argument", "output", "temp", "alias")
                     }
                     print("First call", name, elapsed, flush=True)
-        check = compare(data["standard"], data["packed"], scales)
-        for name in NAMES:
+        check = compare(data[arms[0]], data[arms[1]], scales)
+        for name in arms:
             save(
                 args.out, f"{name}_{index:03d}", rows=rows, recorded=recorded[index],
                 stats=flags, work=work, **data[name],
             )
         log["calls"][str(index)] = dict(
-            order=order(index), timings_s=timing, evolution_s=ode, checks=check,
+            order=order(index, arms), timings_s=timing, evolution_s=ode, checks=check,
             peak_bytes=device.memory_stats()["peak_bytes_in_use"],
         )
         snapshot(args.out, log)
         print("Matched optical calls", index, timing, check["cosmology_relative"], flush=True)
-        return data["packed"]["grad"][0], dict(evolution_s=ode)
+        return data[arms[1]]["grad"][0], dict(evolution_s=ode)
 
     gradients, log["queue"] = pipeline.stream(x, prepare, consume, overlap=True)
     log["physical_end"] = time.time()
-    log["comparison"] = summary(log["calls"])
+    log["comparison"] = summary(log["calls"], arms)
     snapshot(args.out, log)
     # Perturb the cosmology and solve again, with identical likelihood and prior.
     # An integer SimAll table remains in the score and outside the smooth test.
@@ -192,7 +201,7 @@ def run(args):
         results = []
         for rows in base.pairs(x[0, 0], scales, radius):
             inputs, flags, _, _ = physical(prepare(rows))
-            outputs = methods["packed"](jax.device_put(rows, device), *inputs)
+            outputs = methods[arms[1]](jax.device_put(rows, device), *inputs)
             c, parts, g, _ = jax.device_get(outputs)
             base.validate(c, parts, g, np.asarray(flags))
             results.append(parts)
@@ -205,6 +214,16 @@ def run(args):
             simall_changes=int(np.count_nonzero(plus[:, 2] != minus[:, 2])),
         ))
         snapshot(args.out, log)
+    if args.measure_width:
+        from .response_width import compare as compare_width
+
+        def encoded(group):
+            buffers = jax.device_put(prepare(group), device)
+            return jax.block_until_ready(prep(buffers)[0])
+
+        log["response_width"] = compare_width(
+            x, encoded, evolve, opts, solver.model.PE.k_axis_perturbations, device
+        )
     log["end"] = time.time()
     snapshot(args.out, log)
 
@@ -213,4 +232,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("positions", "data", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument(
+        "--sources", action="store_true",
+        help="Use four-column optics in both arms and compare five-field emission",
+    )
+    parser.add_argument(
+        "--measure-width", action="store_true",
+        help="Compare two eight-row perturbation launches with a sixteen-row launch",
+    )
     run(parser.parse_args())

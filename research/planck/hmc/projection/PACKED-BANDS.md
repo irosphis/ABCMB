@@ -3,6 +3,9 @@
 [Transfer code](packed_bands.py) · [Banded geometry](COMPACT.md) ·
 [Paired GPU trial](../modax_pe/packed_trial.py) · [Previous measurements](../modax_pe/BAND-FORCE.md)
 
+The [five-field response](../modax_pe/LIVE-SOURCES.md) uses the packed
+transfer in both arms to isolate the cost of reading the physical history.
+
 ## Motivation
 
 The six sampled coordinates are physical baryon density, physical

@@ -90,7 +90,8 @@ case "${3:-full}" in
             [[ $(cat compile_lanes.exit) == 0 ]] || exit 4
         fi
         if [[ $3 == packed-force ]]; then
-            run packed-force 3600 python -m modax_pe.packed_trial "$positions" "$PLANCK_DATA" out/packed
+            shift 4
+            run packed-force 3600 python -m modax_pe.packed_trial "$positions" "$PLANCK_DATA" out/packed "$@"
             exit "$(cat packed-force.exit)"
         fi
         if [[ $3 == band-hmc ]]; then
