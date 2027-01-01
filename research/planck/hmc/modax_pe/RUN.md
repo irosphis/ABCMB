@@ -78,6 +78,31 @@ positions. The driver measures serial and overlapped production
 using the same compiled executable. Both paths return fresh physical
 columns. The full-double direct driver remains available separately.
 
+### Optional optical response
+
+The default updates six transfer columns. With
+[`--response-optics packed`](../projection/PACKED-BANDS.md), the four
+directions entering the hierarchy reach the transfer operator. The two
+primordial columns first enter the power integral. With
+[`--response-optics sources`](LIVE-SOURCES.md) the operator additionally
+forms the five moving source fields and their derivatives before
+projection. Both modes return six spectral columns and refresh the
+physical Jacobian at each drift. The selected operator is recorded in
+the checkpoint signature. Use a fresh work directory when changing it.
+
+~~~bash
+bash "$RUN" live164 "$INPUTS" "$WORK_SOURCES" --install --chains 32 --blocks 32 \
+    --passive-tau apply --thermal-rodas hydrogen --drift-queue measure \
+    --response-optics sources
+~~~
+
+This example also turns on [passive-column checks](PASSIVE.md), the
+[hydrogen solver](THERMAL-RODAS.md) and the
+[drift queue](DRIFT-QUEUE.md). To isolate the optical response,
+keep every other option unchanged, including the seed. The opt-in
+operators can change floating-point summation order. Use the original
+SimAll lookup in the acceptance step for every variant.
+
 ## Selectable 32-chain settings
 
 Extract the [two sampler inputs](https://drive.google.com/file/d/1gOPZkECUhgkXLuRFhXw7SmW_y6c3cUzb/view)

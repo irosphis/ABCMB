@@ -11,6 +11,24 @@ from . import live_band, band_force
 from .band_force_parts import attribute
 
 
+def test_projection_dispatch(monkeypatch):
+    from projection import compact_response
+    from . import source_response
+
+    assert live_band.response_operator(None, None, None, None, "standard") == "standard"
+    with pytest.raises(ValueError, match="optics"):
+        live_band.response_operator("unknown", None, None, None, None)
+    model = SimpleNamespace(SS="angular")
+    monkeypatch.setattr(
+        compact_response, "operator", lambda ss, info, packed: (ss, info, packed)
+    )
+    monkeypatch.setattr(live_band.pipeline, "projection", lambda *args: args)
+    monkeypatch.setattr(source_response, "projection", lambda *args: args)
+    for method, reader in (("packed", "decode"), ("sources", model)):
+        chosen = live_band.response_operator(method, model, "nodes", "decode", None)
+        assert chosen == (reader, ("angular", "nodes", True), 8)
+
+
 def test_profile_is_opt_in():
     config = SimpleNamespace(
         chains=8,

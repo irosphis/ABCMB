@@ -110,6 +110,10 @@ def test_live_optics_contract():
     )
     assert design(dict(meta, live_band=guarded)) == range(16, 64)
     assert live_label(guarded) == "ABCMB-modax-direct-guarded164-hydrogen"
+    for method in ("sources", "packed"):
+        assert live_label(dict(guarded, response_optics=method)) == live_label(guarded) + "-" + method
+    with pytest.raises(ValueError, match="optics"):
+        live_label(dict(guarded, response_optics="invalid"))
     with pytest.raises(ValueError):
         live_label(dict(guarded, chemistry=dict(guarded["chemistry"], helium="rodas5p")))
     for override in (

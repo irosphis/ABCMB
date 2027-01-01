@@ -43,6 +43,10 @@ def live_label(live):
         if live["chemistry"] != dict(helium="kvaerno3", hydrogen="rodas5p", dense="parallel"):
             raise ValueError("Unknown live chemistry")
         suffix += "-hydrogen"
+    if "response_optics" in live:
+        if live["response_optics"] not in ("packed", "sources"):
+            raise ValueError("Unknown live response optics")
+        suffix += "-" + live["response_optics"]
     return "ABCMB-modax-direct-" + suffix
 
 

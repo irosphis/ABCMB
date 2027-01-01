@@ -167,3 +167,58 @@ sampled device peaks separately from JAX temporary allocations. It
 checks the analytic gradient of the first row against the recorded
 finite-difference summary. Repeating the perturbed solves requires
 rerunning the GPU trial. No gradient of the SimAll lookup is used.
+
+## T4 result for four transfer columns
+
+[GPU revision](https://github.com/irosphis/ABCMB/tree/6f7fec7e4ed38c7acfe0e77e2a38f40a714f597f/research/planck/hmc) · [Machine-readable result](packed-bands-t4.json) · [Five-field follow-up](../modax_pe/LIVE-SOURCES.md)
+
+The projection includes the lensed sky, all six spectral derivatives,
+three likelihood components, prior and 27-dimensional smooth gradient.
+The two arms reuse the same CPU thermal preparation and the same
+evolution. Each group contains eight distinct 27-parameter positions.
+Order alternates ABBA and BAAB. Excluding the first two groups gives
+eight synchronized measurements per method across four groups.
+
+| Transfer derivatives | First call (s) | Warm optical time (ms) | Compiler temporary MB | Mean evolution + optics (s) |
+|---|---:|---:|---:|---:|
+| Six | 99.01 | 230.28 | 761.75 | 1.20553 |
+| Four | 72.62 | 207.62 | 520.46 | 1.18287 |
+
+The paired optical speed factors were 1.114, 1.113, 1.106 and 1.103.
+This cuts optical time by 9.84% and estimated temporary storage by
+31.7%. Evolution took 975.25 ms per batch, so the combined device
+speed factor is only 1.019. These costs exclude the host, device staging,
+the sampler and its queues. The first call includes compilation and
+can benefit from shared setup. The peak sampled board memory across
+the session with both operators and finite differences was 9,197 MiB.
+Compiler temporary estimates use decimal MB and concern one operation.
+
+For the 48 paired positions, the maximum absolute $D_\ell$ change in
+$\mu{\rm K}^2$ was 0.00976 for TT, $4.89\times10^{-5}$ for TE and
+$1.69\times10^{-6}$ for EE. Component maxima in log likelihood were
+0.000138 and 0.000085 for Plik and Commander, rounded up.
+SimAll and the prior agreed at every point. Separate CPU Cobaya checks
+of both sets of physical spectra agreed within $3.42\times10^{-12}$
+on each component. Both processes use clipy.
+
+The largest relative spectral derivative difference across the six
+columns was $9.51\times10^{-7}$. The largest relative difference of
+the scaled six-parameter gradient over a group was $2.31\times10^{-6}$.
+These are paired comparisons. The smooth finite-difference check
+at one point also tests the underlying physical response. Radii 0.40,
+0.12 and 0.04 in the stored coordinate scales gave relative errors
+0.00284, 0.00376 and 0.00832. Shrinking the step does not improve
+the mixed-precision check. Five, three and one out of the six plus/minus
+pairs changed SimAll scores. SimAll is excluded only from this derivative
+comparison. The HMC acceptance score includes the original lookup.
+
+### Raw records
+
+Extract the private file and verify its 30 records with
+`sha256sum -c MANIFEST.sha256`. The command in the archive README
+reconstructs the published JSON from the arrays and CPU rescoring.
+The recovered JSON matched byte for byte.
+
+| Archive | Bytes | SHA-256 |
+|---|---:|---|
+| [Part 1](https://drive.google.com/file/d/19Yb9AV-2YqDVWHdsdP60YkVFy2WQP6Rw/view) | 52118893 | `942136371dbf39721270c6c82f7ab58c66bed7e705d26c3f643c18f6199409a2` |

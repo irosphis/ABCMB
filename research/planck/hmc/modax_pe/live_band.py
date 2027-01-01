@@ -80,8 +80,25 @@ def grouped(rows, host, device, width, *, prefetch):
     return evaluate(rows, host, device, groups, prefetch=prefetch, columns=True)
 
 
+def response_operator(method, model, info, decode, standard):
+    """Return a static projection choice with the six-column physical output contract."""
+    if method is None:
+        return standard
+    if method not in ("packed", "sources"):
+        raise ValueError("Unknown live response optics")
+    from projection import compact_response
+
+    optical = compact_response.operator(model.SS, info, packed=True)
+    if method == "sources":
+        from . import source_response
+
+        return source_response.projection(model, optical, band_force.N)
+    return pipeline.projection(decode, optical, band_force.N)
+
+
 def build(
-    rows, opts, out, report, *, ahead=None, measure_passive=False, shared=False, hydrogen=False
+    rows, opts, out, report, *, ahead=None, measure_passive=False, shared=False, hydrogen=False,
+    response_optics=None,
 ):
     width = band_force.N
     if (len(rows) > width) != (ahead is not None):
@@ -89,9 +106,10 @@ def build(
     sample = rows[:width]
     log = {}
     controller = "shared_response" if shared else "weighted_response"
-    solver, cpu, prep, evolve, jacobian, geometry, _ = band_force.build_physics(
+    solver, cpu, prep, evolve, standard, geometry, decode = band_force.build_physics(
         sample, opts, out, log, controller=controller, hydrogen=hydrogen
     )
+    jacobian = response_operator(response_optics, solver.model, log["common"], decode, standard)
     if measure_passive:
         from .save_cost import compare
 
@@ -131,6 +149,8 @@ def build(
         integral_order=4,
         saha_panels=True,
     )
+    if response_optics is not None:
+        signature["response_optics"] = response_optics
     if opts.passive_tau:
         signature["passive_tau"] = True
     if hydrogen:
@@ -148,7 +168,9 @@ def build(
     def device(buffers, data):
         physical, bg = prep(buffers)
         history, status, _ = evolve(*physical)
-        c, jac = jacobian(history, physical[-1], bg, data)
+        # The reduced source map uses the original RSA cuts for each wave.
+        extra = (physical[2],) if response_optics == "sources" else ()
+        c, jac = jacobian(history, physical[-1], bg, data, *extra)
         distance, _ = pipeline.geometry(solver.model.SS, bg[0], physical[-1])
         return checked(c, jac, status, distance[:, 0] / data[0].chi[0], margin)
 

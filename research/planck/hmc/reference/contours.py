@@ -43,6 +43,14 @@ CAPTION = {"ABCMB-modax": "ABCMB modax   /   T4 HMC",
            "ABCMB-split-common-grid-table32-sss": "HMC   /   SSS trial"}
 
 
+CAPTION.update({
+    key + "-" + method: title + note
+    for key, title in CAPTION.items()
+    if key.startswith(("ABCMB-modax-direct-band164", "ABCMB-modax-direct-guarded164"))
+    for method, note in (("packed", ", 4 transfer columns"), ("sources", ", 5 sources"))
+})
+
+
 # The interpolation choice is independent of the ODE and radial arithmetic.
 CAPTION.update({
     key + suffix: title + label

@@ -87,6 +87,11 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     assert live["preset"] == "live164"
     assert live["sampler"][4:6] == ["band-hmc", str(bank.resolve())]
     assert live["sampler"][6:] == "--steps 3 --dt .40 --seed 53 --blocks 3 --block 8".split()
+    sys.argv.extend(["--response-optics", "sources"])
+    runner.main()
+    reduced = json.loads((work / "invocation.json").read_text())
+    assert reduced["sampler"][-2:] == ["--response-optics", "sources"]
+    del sys.argv[-2:]
     sys.argv.extend(["--chains", "32"])
     runner.main()
     live = json.loads((work / "invocation.json").read_text())

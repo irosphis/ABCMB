@@ -401,6 +401,7 @@ def _run(args, ahead=None):
             ahead=ahead,
             measure_passive=getattr(args, "passive_tau", None) == "measure",
             shared=getattr(args, "shared_steps", False),
+            response_optics=getattr(args, "response_optics", None),
             hydrogen=getattr(args, "thermal_rodas", None) == "hydrogen",
         )
         begin_host += r["model_s"]
@@ -505,6 +506,11 @@ if __name__ == "__main__":
         help="Solve the 164-mode mixed-precision equations and six columns at every drift",
     )
     p.add_argument(
+        "--response-optics",
+        choices=("packed", "sources"),
+        help="Experimental live HMC projection with four transfer columns or five source fields",
+    )
+    p.add_argument(
         "--drift-queue",
         choices=("apply", "measure"),
         help="Overlap a grouped live background across consecutive Verlet drifts",
@@ -578,6 +584,8 @@ if __name__ == "__main__":
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
     banded = getattr(args, "live_band", False)
+    if args.response_optics and not banded:
+        p.error("Use --response-optics only with --live-band")
     if (args.shared_steps or args.thermal_rodas) and not banded:
         p.error("Shared steps and hydrogen chemistry require live banded derivatives")
     if args.drift_queue and not (
