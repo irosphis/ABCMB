@@ -105,6 +105,11 @@ def check_frame(parser, args):
 
 def spline_option(parser):
     parser.add_argument(
+        "--evolution-profile",
+        choices=("weighted200", "weighted164"),
+        help="Use a source-weighted SSS solve with 200 or 164 ABCMB modes and banded projection.",
+    )
+    parser.add_argument(
         "--projection-profile",
         choices=("compact", "disco"),
         help="Opt into the ABCMB compact lens with the full (compact) or DISCO-like band (disco). Sets the shared-grid projection flags.",
@@ -156,6 +161,17 @@ def projection_pair(variant, common):
 
 
 def check_spline(parser, args):
+    evolution = getattr(args, "evolution_profile", None)
+    if evolution is not None:
+        if (
+            evolution not in ("weighted200", "weighted164")
+            or getattr(args, "phase_precision", None) not in (None, "sss")
+            or getattr(args, "projection_profile", None) not in (None, "disco")
+            or not getattr(args, "pilot_bank", None)
+        ):
+            parser.error("Source weighting requires SSS, the banded profile and a verified bank")
+        args.projection_profile = "disco"
+        args.phase_precision = "sss"
     profile = getattr(args, "projection_profile", None)
     if profile is not None:
         if (

@@ -25,13 +25,13 @@ class Endpoint:
     """Fixed shape within each of two stages, differentiated or value only."""
 
     def __init__(self, rows, rate=512, evolution=Evolution(), projection=Projection(),
-                 atomic_rates=False, *, external_ode=False):
+                 atomic_rates=False, *, external_ode=False, node_design=None):
         self.gpu = jax.devices()[0]
         if self.gpu.platform != "gpu" or not jax.config.x64_enabled:
             raise RuntimeError("The direct endpoint requires CUDA and x64")
         model = prepare(rows, grid="sparse", implicit_jvp="shared",
                         indexed_saves=True, compact_history=True, row_major=True,
-                        external_ode=external_ode)
+                        external_ode=external_ode, node_design=node_design)
         if atomic_rates:
             with jax.default_device(jax.devices("cpu")[0]):
                 from atomic_rates import specialize

@@ -39,6 +39,35 @@ def test_high_modes_and_columns():
         mode_budget.check_grids(full, small)
 
 
+@pytest.mark.parametrize("n", [200, 164])
+def test_weighted_endpoint_contract(n):
+    import argparse
+    from .endpoint_plan import check_spline, spline_option
+
+    parser = argparse.ArgumentParser()
+    spline_option(parser)
+    name = "weighted" + str(n)
+    args = parser.parse_args(["--evolution-profile", name])
+    with pytest.raises(SystemExit):
+        check_spline(parser, args)
+    args.pilot_bank = "frozen.npz"
+    args.endpoint_sky = "native"
+    check_spline(parser, args)
+    assert args.projection_profile == "disco" and args.phase_precision == "sss"
+    assert args.common_grid and args.primary_spline == "quintic" and args.fp32_source_products
+    for change in [dict(phase_precision="dss"), dict(projection_profile="compact")]:
+        with pytest.raises(SystemExit):
+            check_spline(parser, SimpleNamespace(**dict(vars(args), **change)))
+
+    model = grid(str(mode_budget.DESIGN) if n == 164 else knodes.DEFAULT_DESIGN)
+    record = mode_budget.physical_record(name, model)
+    assert mode_budget.check_physical(record) == name
+    with pytest.raises(ValueError):
+        mode_budget.check_physical(dict(record, cmb=n))
+    with pytest.raises(ValueError):
+        mode_budget.check_physical(dict(record, controller="adaptive"))
+
+
 def test_modes_and_schedule():
     options = mode_budget.methods("weighted")
     assert list(options.values()) == [

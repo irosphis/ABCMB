@@ -62,6 +62,8 @@ def contract(args, report):
         signature["primary_spline"] = report["primary_spline"]
     if report.get("common_grid"):
         signature["common_grid_reference_sha256"] = report["common_grid"]["reference_sha256"]
+        if report["common_grid"].get("evolution_profile") is not None:
+            signature["evolution_profile"] = report["common_grid"]["evolution_profile"]
         if report["common_grid"].get("projection_profile") is not None:
             signature["projection_profile"] = report["common_grid"]["projection_profile"]
             signature["time_projection"] = report["common_grid"]["time_projection"]

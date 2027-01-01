@@ -299,8 +299,15 @@ def _run(args, ahead, finish=None):
     snapshot(out, r)
     evolution = Evolution("rodas5p", align_events=True, descending=True, register_factors=True)
     r["external_ode"] = bank is not None and args.modax_endpoint
+    design = None
+    if args.evolution_profile == "weighted164":
+        from .mode_budget import DESIGN
+
+        design = DESIGN
     solver, r["model_s"] = measured(
-        lambda x: Endpoint(x, 512, evolution, atomic_rates=True, external_ode=r["external_ode"]),
+        lambda x: Endpoint(
+            x, 512, evolution, atomic_rates=True, external_ode=r["external_ode"], node_design=design
+        ),
         rows[:2, :6],
     )
     begin_host = time.perf_counter()

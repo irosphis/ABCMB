@@ -53,7 +53,8 @@ def check_products(info):
         rule = info["time_projection"]
         blocks = info.get("tiles", ())
         if rule.get("rule") == "band120":
-            expected = ray_bands.metadata(blocks, rule["ranges"], rule["clock"])
+            count = info.get("evolution_profile", {}).get("cmb", 184)
+            expected = ray_bands.metadata(blocks, rule["ranges"], rule["clock"], cmb=count)
         else:
             expected = time_panels.metadata(blocks)
         if product != "separate32" or any(info.get(k) != v for k, v in expected.items()):

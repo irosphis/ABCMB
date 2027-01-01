@@ -254,10 +254,19 @@ def build(
 
             launch = PhasePrecision(launch, mode)
             target_options.update(lu="per-regime", precision_by_system=launch.record())
-        direct = solve(k, len(value_example), target_opts, value_ffi=launch)
+        control = "nominal"
+        if getattr(args, "evolution_profile", None):
+            from .mode_budget import physical_record
+
+            if not offline or mode != "sss" or len(value_example) != 16:
+                raise ValueError("Use 16-row physical SSS endpoints with a verified bank")
+            setting = physical_record(args.evolution_profile, solver.model)
+            target_options["evolution_profile"] = setting
+            control = setting["controller"]
+        direct = solve(k, len(value_example), target_opts, value_ffi=launch, controller=control)
 
         if compare_width:
-            narrow = solve(k, len(example), target_opts, value_ffi=launch)
+            narrow = solve(k, len(example), target_opts, value_ffi=launch, controller=control)
 
         if one_mode:
             from .endpoint_plan import EndpointPlan
@@ -309,6 +318,8 @@ def build(
             residual_fraction=getattr(args, "lens_residual", None),
             profile=getattr(args, "projection_profile", None),
         )
+        if target_options.get("evolution_profile"):
+            log["common_grid"]["evolution_profile"] = target_options["evolution_profile"]
         if log.get("endpoint_thermal"):
             log["common_grid"]["endpoint_thermal"] = log["endpoint_thermal"]
         log["common_grid"]["primary_spline"] = getattr(args, "primary_spline", None) or "cubic"

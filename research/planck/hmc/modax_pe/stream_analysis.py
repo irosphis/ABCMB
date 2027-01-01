@@ -21,6 +21,8 @@ def validate_split(s):
     """Reject incomplete or mislabeled endpoint trials before publishing any draws."""
     mode = s.get("phase_precision")
     options = s["target_options"]
+    if options.get("evolution_profile") != (s.get("common_grid") or {}).get("evolution_profile"):
+        raise ValueError("Mismatched perturbation and projection modes")
     if s.get("value_group_size") == 32 or "warp_layout" in s:
         from .endpoint_plan import EndpointPlan
 
@@ -138,6 +140,12 @@ def sky_source(split, grid, phase=None, spline=None):
         profile = check_profile(grid)
         if grid.get("time_projection") is not None:
             source += "-time224" if profile is None else "-" + profile
+        if grid.get("evolution_profile"):
+            from .mode_budget import check_physical
+
+            if profile != "disco" or phase != "sss":
+                raise ValueError("Weighted evolution requires the banded SSS endpoint")
+            source += "-" + check_physical(grid["evolution_profile"])
     if grid and grid.get("lens_residual") is not None:
         from .common_value import check_residual
 
@@ -262,6 +270,7 @@ def analyze(base, out, controls):
         time_projection=(s.get("common_grid") or {}).get("time_projection"),
         lens_residual=(s.get("common_grid") or {}).get("lens_residual"),
         projection_profile=(s.get("common_grid") or {}).get("projection_profile"),
+        evolution_profile=(s.get("common_grid") or {}).get("evolution_profile"),
         ode_precision=s["ode_precision"],
         diagnostic_precision=s["diagnostic_precision"],
         column_pullback=s.get("column_pullback", False),
@@ -342,6 +351,7 @@ def analyze(base, out, controls):
         time_projection=(s.get("common_grid") or {}).get("time_projection"),
         lens_residual=(s.get("common_grid") or {}).get("lens_residual"),
         projection_profile=(s.get("common_grid") or {}).get("projection_profile"),
+        evolution_profile=(s.get("common_grid") or {}).get("evolution_profile"),
         radial_coverage=coverage,
         warm_frame=s.get("warm_frame"),
         endpoint_projection=s["projection"],

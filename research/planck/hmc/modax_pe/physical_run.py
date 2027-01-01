@@ -485,6 +485,8 @@ def main():
             command.extend(["--projection-profile", args.projection_profile])
         elif args.time_panels:
             command.append("--time-panels")
+        if args.evolution_profile:
+            command.extend(["--evolution-profile", args.evolution_profile])
         if getattr(args, "lens_residual", None) is not None:
             command.extend(["--lens-residual", str(args.lens_residual)])
     if args.phase_precision:

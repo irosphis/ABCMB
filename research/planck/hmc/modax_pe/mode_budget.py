@@ -22,6 +22,47 @@ def methods(controller):
     return {rule + str(n): (rule, n) for rule in ("nominal", controller) for n in COUNTS}
 
 
+def physical_record(name, model):
+    """Freeze the physical wave grid and the error weights with the chain."""
+    n = {"weighted200": 200, "weighted164": 164}[name]
+    k = np.asarray(model.PE.k_axis_perturbations)
+    if (
+        k.shape != (n,)
+        or model.SS.n_k_cmb != n - 16
+        or tuple(g.n for g in model.SS.ksets.ksets) != COUNTS[n]
+        or model.SS.k_node_matrix.shape != (2496, n - 16)
+    ):
+        raise ValueError("Unexpected mode layout for the sampled target")
+    result = dict(
+        name=name,
+        controller="weighted",
+        modes=n,
+        cmb=n - 16,
+        source_control=source_control.record(),
+        waves=digest(k),
+        interpolation=digest(model.SS.k_node_matrix),
+        counts=list(COUNTS[n]),
+    )
+    return result
+
+
+def check_physical(record):
+    name = record["name"]
+    n = {"weighted200": 200, "weighted164": 164}.get(name)
+    if (
+        n is None
+        or record["controller"] != "weighted"
+        or record["modes"] != n
+        or record["cmb"] != n - 16
+        or record["counts"] != list(COUNTS[n])
+        or record["source_control"] != source_control.record()
+        or len(record["waves"]) != 64
+        or len(record["interpolation"]) != 64
+    ):
+        raise ValueError("Unexpected physical mode budget or error controller")
+    return name
+
+
 def check_grids(full, short):
     """Only the first three CMB panels may change. Retain all matter modes."""
     rows = {}

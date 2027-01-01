@@ -81,6 +81,12 @@ CAPTION.update({
 })
 
 
+CAPTION.update({
+    key + "-weighted" + str(n): title.split(", ")[0] + f", {n} modes, weighted, banded LOS"
+    for key, title in CAPTION.items() if key.endswith("-disco") for n in (164,200)
+})
+
+
 def legend(run):
     """Keep the algorithm, numerical options and sample counts on distinct lines."""
     method, _, details = CAPTION[run["source"]].partition(", ")
