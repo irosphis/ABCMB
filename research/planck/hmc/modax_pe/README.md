@@ -1,6 +1,6 @@
 # ABCMB perturbations with modax and Enzyme
 
-[Banded 164-mode Planck chains](BANDED-CHAINS.md) · [Compact optical profiles](../projection/COMPACT.md) · [Run full Planck HMC](RUN.md) · [CPU–GPU scheduling limits](BOTTLENECKS.md) ·
+[Eight-chain live gradients](BAND-HMC.md) · [Banded 164-mode Planck chains](BANDED-CHAINS.md) · [Compact optical profiles](../projection/COMPACT.md) · [Run full Planck HMC](RUN.md) · [CPU–GPU scheduling limits](BOTTLENECKS.md) ·
 [32-chain T4 results](PLANCK-CHAINS.md) · [Foreground mean estimators](FOREGROUND-MEANS.md) · [Frozen HMC coordinates](ACTIVE-FRAME.md) ·
 [Live gradients and foreground updates](MULTIPLE-TRY.md#live-four-direction-force-16-chains) ·
 [CPU and device thermal histories](THERMAL-DEVICE.md) ·
@@ -18,6 +18,16 @@
 [One FP64 solve per proposal](PILOT-RESPONSE.md#planck-2018-on-one-tesla-t4) ·
 [Sharing a physical gradient](SCHEDULES.md) · [Target accuracy](../reference/PHYSICAL-PAIRS.md) ·
 [DISCO comparison](ARCHITECTURE.md)
+
+With the [live 164-mode profile](BAND-HMC.md) the eight-chain
+three-drift run took 69.65 minutes on a Tesla T4. It retained 3,072
+draws, with a maximum R-hat of 1.0062 (rounded up) across all 27
+coordinates. The minimum bulk ESS per second increased from 0.0673
+to 0.2426 compared with the earlier FP64 session. The comparison
+separates cache costs and tests the mixed numerical target against
+a separate CLASS sample. For the [split profile](BANDED-CHAINS.md),
+a fixed force generates proposals and a fresh physical solve supplies
+each endpoint.
 
 This is an opt-in scalar LCDM backend. The default ABCMB model and the
 cooperative CUDA implementation remain available. The comparison uses the
