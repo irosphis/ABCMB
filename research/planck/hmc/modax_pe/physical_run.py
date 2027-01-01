@@ -634,6 +634,16 @@ def main():
         return
     env.update(JAX_PLATFORMS="cpu", MODAX_TARGET="cpu", CUDA_VISIBLE_DEVICES="")
     subprocess.run(analyze, env=env, cwd=work, check=True)
+    if args.live_rotation and args.warm_frame:
+        # Replay every proposal in a CPU process. Only the already requested
+        # reverse block needs to have called the physical solver again.
+        subprocess.run(
+            ["python", "-m", "modax_pe.endpoint_balance", "analysis/endpoint-balance.json",
+             "out/stream"],
+            env=env,
+            cwd=work,
+            check=True,
+        )
 
 
 if __name__ == "__main__":

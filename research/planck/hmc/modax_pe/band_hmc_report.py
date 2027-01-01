@@ -10,6 +10,21 @@ import numpy as np
 from .residual_record import read, SCORES
 
 
+def verify_balance(balance, signature, paths, reverse_paths):
+    """Check the audit of the proposal density against this chain and its last block."""
+    if (
+        balance["stream_sha256"] != signature
+        or balance["decisions"] != paths
+        or balance["changed"] != 0
+        or balance["fresh"]["paths"] != reverse_paths
+        or set(balance["max_abs"]) != {
+            "log_ratio", "forward_momentum", "reverse_momentum", "probability"
+        }
+        or not all(0 <= v <= 2e-9 for v in balance["max_abs"].values())
+    ):
+        raise ValueError("Invalid live rotation proposal-density audit")
+
+
 def job(folder, *, live, grouped=False):
     """Read a controller workspace or an extracted direct-HMC archive."""
     cuda = folder / "cuda" if (folder / "cuda").is_dir() else folder
@@ -150,6 +165,18 @@ def job(folder, *, live, grouped=False):
             for k in names[:6]
         },
     )
+    if rotating:
+        # The CLI writes a one-element list. Re-reduce the saved blocks when
+        # examining a standalone controller archive without a CLI audit.
+        balance_file = base / "endpoint-balance.json"
+        if balance_file.exists():
+            (balance,) = json.loads(balance_file.read_text())
+        else:
+            from .endpoint_balance import audit
+
+            balance = audit(cuda / "out/stream")
+        verify_balance(balance, h["stream_sha256"], paths, 8 * chains)
+        result["proposal_balance"] = balance
     if grouped:
         from .chain_groups import live_work
 

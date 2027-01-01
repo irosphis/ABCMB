@@ -117,8 +117,11 @@ independent of the solver approximation and disabled by default.
 bash research/planck/hmc/modax_pe/planck2018.sh live164 "$INPUTS" "$WORK" \
     --chains 32 --blocks 32 --passive-tau apply --thermal-rodas binary \
     --response-optics sources --live-rotation --warm-frame 48 --install
-python -m modax_pe.endpoint_balance balance.json "$WORK/out/stream"
 ~~~
+
+The launcher writes the CPU proposal-density replay to
+`$WORK/analysis/endpoint-balance.json`. To repeat it on an extracted
+stream, run `JAX_ENABLE_X64=1 JAX_PLATFORMS=cpu python -m modax_pe.endpoint_balance balance.json "$WORK/out/stream"`.
 
 The [CPU test](test_live_rotation.py) uses a Gaussian multiplied by
 one third on the positive half-line. Its force omits the step. The

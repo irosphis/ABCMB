@@ -69,8 +69,12 @@ The queue between Verlet drifts is disabled in this one-step arm.
 bash "$RUN" live164 "$INPUTS" "$ROTATION" --install --chains 32 --blocks 32 \
     --passive-tau apply --thermal-rodas binary --response-optics sources \
     --live-rotation --warm-frame 48
-python -m modax_pe.endpoint_balance balance.json "$ROTATION/out/stream"
 ~~~
+
+The driver runs the independent Gaussian proposal-density check after
+sampling. The grouped reduction verifies the saved audit against the
+run signature and path count. For a controller workspace without a
+saved audit it performs the same check from the blocks on CPU.
 
 The matched reduction expects 2,144 saved skies for CPU rescoring in
 the rotation arm and 4,256 in each three-drift arm. Inspect the
