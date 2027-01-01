@@ -163,3 +163,64 @@ cmp results/band-hmc-t4.json reproduced.json
 | [Part 4](https://drive.google.com/file/d/1gXnWRxv6xAPyqqVA5J5etyUW4Khc2w8V/view) | 91.21 | `7851d70c573ea2489cdc6fad0a9421385c8e4f7f3fa3ce65efe3668f6d700bb3` |
 | [Part 5](https://drive.google.com/file/d/1eLXOUNhidCaIHcVfS90gPQ3mFTHsgwQK/view) | 90.91 | `89aa1764bdcb688d5248813d8ff9352f28913876116d15a0f9b1797916b6cf7c` |
 | [Part 6](https://drive.google.com/file/d/1if5KcS8vvIS_930VPGPTrFbrNi3TBAyM/view) | 14.76 | `78877723db54fa00f541d9937548cdc115d565dfd662854aeb5fc40d139fa940` |
+
+
+## Paired CLASS calculations on the same posterior states
+
+[All 27 parameters](band-hmc-paired.json) · [CLASS driver](../reference/paired_optics.py) · [Estimator](../reference/paired_means.py)
+
+Every eighth retained round, starting at 129, supplies eight saved states.
+For these 384 draws, the independent CPU solver recalculated the spectra
+from the six cosmological parameters. The remaining 21 parameters,
+priors, raw SimAll table, Plik and Commander stayed fixed. This took
+3,054 s in a separate three-worker session. The likelihood code is shared.
+The centered RMS of the change in log likelihood was 0.272.
+
+Write $d_i=\log L_{\rm CLASS}(x_i)-\log L_{\rm ABCMB}(x_i)$ and
+$w_i=\exp(d_i-\max d)$. The diagnostic mean is
+
+$$
+ \bar x_{\rm all}+\left( \frac{\sum_i w_i x_i}{\sum_i w_i}
+                               -\bar x_{\rm paired}\right).
+$$
+
+The subtraction uses exactly the same subset as the weighted sum.
+Deleting one entire chain from both terms estimates their joint
+uncertainty. The Kish weight fraction is 0.926, before accounting for
+autocorrelation. The last column combines the jackknife uncertainty and
+the independent CLASS chain MCSE in quadrature.
+
+| Parameter | Raw minus CLASS, SD | Paired shift, SD | Shift SE, SD | Adjusted minus CLASS, SD | Adjusted minus CLASS, MCSE |
+|---|---:|---:|---:|---:|---:|
+| $\omega_b$ | −0.006 | +0.002 | 0.009 | −0.004 | −0.10 |
+| $\omega_c$ | +0.041 | −0.041 | 0.009 | +0.000 | +0.00 |
+| $h$ | −0.052 | +0.053 | 0.010 | +0.000 | +0.01 |
+| $\tau$ | −0.049 | −0.007 | 0.012 | −0.056 | −1.66 |
+| $\ln(10^{10} A_s)$ | −0.052 | −0.010 | 0.013 | −0.062 | −1.61 |
+| $n_s$ | −0.054 | +0.080 | 0.019 | +0.026 | +0.65 |
+
+The small raw differences conceal a measurable dependence on the
+theory prescription, especially for $h$, $\omega_c$ and $n_s$.
+The comparison changes the entire theory calculation. It cannot
+attribute the shift to a single grid, solver or precision choice.
+A [resolution comparison](BANDED-CHAINS.md#the-residual-against-class)
+on a separate 1,152-state sample found that increasing CLASS resolution
+shifted the tilt in the opposite direction by a similar amount.
+The 384 states here use the base setting only.
+Eight leave-one-chain replicates give limited precision. Keep the
+original samples, corner plot and credible intervals labelled ABCMB.
+These mean estimates do not define a new chain or corrected intervals.
+
+The separate private archive contains the paired states, spectra,
+component scores, both comparison tables and provenance. Extraction,
+all 56 manifest entries and bytewise reproduction of the JSON passed.
+
+~~~bash
+sha256sum -c MANIFEST.sha256
+python -m reference.paired_means class-base analysis reproduced.json
+cmp paired-means.json reproduced.json
+~~~
+
+| Archive | MB | SHA-256 |
+|---|---:|---|
+| [Part 1](https://drive.google.com/file/d/1qWhZVFevjeM4DA95InSZq151oEi2X3v2/view) | 59.94 | `6a3c24be7cbd4fc53f48465e627f31a7958e90f8e157c80059a06a84906c30e2` |
