@@ -207,3 +207,33 @@ recorded block. For $m$ groups, three drifts and eight rounds there
 must be $24m$ host calculations and $24(m-1)$ queued results when
 overlap is enabled. All diagnostics exclude the pilot and reverse
 block from these counts.
+
+
+
+## Exact zero optical-depth columns on the live grid
+
+The ordinary command keeps four physical copies. The optional
+[passive direction](PASSIVE.md) skips a whole optical-depth copy
+when the incoming sensitivity and all relevant forcing terms vanish
+exactly over that interval. The other three copies keep evolving.
+The event translations and moving-output corrections operate after
+the interval solve as before. This optimization uses the existing
+CUDA program and preserves the primary step controller.
+
+For a 32-chain run with an explicit before-and-after comparison use
+
+~~~bash
+bash research/planck/hmc/modax_pe/planck2018.sh live164 "$INPUTS" "$WORK" \
+  --chains 32 --blocks 32 --passive-tau measure --install
+~~~
+
+The comparison runs outside the chain on the four initial groups of
+eight, alternates the two orders, and synchronizes the ODE calls.
+It checks every returned value and tangent, the status and the
+step counters. It records the number of FP64 elements with a changed
+bit pattern in each column, including signed zeros. Numerical differences
+abort sampling. The production trajectory uses the shortcut after
+this audit. The unmeasured option is `--passive-tau apply`.
+The schedule comparison of serial and overlapped host calls continues
+to use the same optical-depth rule in both arms. A comparison between
+population sizes therefore needs to disclose both options.

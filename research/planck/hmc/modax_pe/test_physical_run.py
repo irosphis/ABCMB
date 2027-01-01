@@ -91,6 +91,16 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     runner.main()
     live = json.loads((work / "invocation.json").read_text())
     assert live["sampler"][-2:] == ["--chains", "32"]
+    sys.argv.extend(["--passive-tau", "measure"])
+    runner.main()
+    live = json.loads((work / "invocation.json").read_text())
+    assert live["sampler"][-2:] == ["--passive-tau", "measure"]
+    sys.argv[-3] = "8"
+    with pytest.raises(SystemExit):
+        runner.main()
+    sys.argv[-1] = "apply"
+    runner.main()
+    del sys.argv[-2:]
     sys.argv[-1] = "64"
     with pytest.raises(SystemExit):
         runner.main()

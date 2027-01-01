@@ -405,7 +405,9 @@ def main():
             p.error("Pass the executable Python in the Cobaya reference environment")
     if digest(args.positions) != PILOT_SHA:
         p.error("Use the reported CLASS pilot bank. For a different bank use suite.sh directly")
-    if (args.passive_tau or args.adaptive_followers) and args.schedule not in ("optimized", "core"):
+    if (
+        args.adaptive_followers or (args.passive_tau and not args.live_band)
+    ) and args.schedule not in ("optimized", "core"):
         p.error("Choose an anchored four-direction integration for response controls")
     if args.sweep_limber and args.schedule not in ("one", "two", "nested", "optimized", "core"):
         p.error("Choose a live four-direction physical response with --sweep-limber")
@@ -435,6 +437,8 @@ def main():
     elif args.live_band:
         if chains not in (8, 16, 32):
             p.error("Live physical groups support 8, 16 or 32 chains")
+        if args.passive_tau == "measure" and chains == 8:
+            p.error("Measure passive optical depth on two or four live groups")
     elif chains != default_chains:
         p.error("Changing the population requires the live band or a verified response bank")
     if args.phase_precision and not (

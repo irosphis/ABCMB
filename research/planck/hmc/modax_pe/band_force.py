@@ -80,13 +80,13 @@ def angular_tables(ss, chi, measure, clock):
     return jax.block_until_ready((cache, angular, aux)), info
 
 
-def options(kernel):
+def options(kernel, *, passive_tau=False):
     from . import prebuild
 
     opts, directions = prebuild.configuration("together", kernel)
     if directions != 4:
         raise ValueError("Use the four physical derivatives of the compact system")
-    opts = replace(opts, merge_saves=True)
+    opts = replace(opts, merge_saves=True, passive_tau=passive_tau)
     return opts
 
 

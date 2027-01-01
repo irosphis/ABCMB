@@ -318,7 +318,7 @@ def _run(args, ahead=None):
         from . import band_force, live_band
 
         live_band.check(args)
-        opts = band_force.options(kernel_info)
+        opts = band_force.options(kernel_info, passive_tau=bool(getattr(args, "passive_tau", None)))
     else:
         rolled = kernel_info.get("stages") == "rolled"
         opts = replace(
@@ -369,7 +369,14 @@ def _run(args, ahead=None):
     snapshot(out, r)
     if getattr(args, "live_band", False):
         begin_host = time.perf_counter()
-        solver, joint, context = live_band.build(rows[:, :6], opts, out, r, ahead=ahead)
+        solver, joint, context = live_band.build(
+            rows[:, :6],
+            opts,
+            out,
+            r,
+            ahead=ahead,
+            measure_passive=getattr(args, "passive_tau", None) == "measure",
+        )
         begin_host += r["model_s"]
     else:
         solver, r["model_s"] = measured(
@@ -470,6 +477,11 @@ if __name__ == "__main__":
         default=argparse.SUPPRESS,
         help="Solve the 164-mode mixed-precision equations and six columns at every drift",
     )
+    p.add_argument(
+        "--passive-tau",
+        choices=("apply", "measure"),
+        help="Skip exactly homogeneous optical-depth responses in live physical groups",
+    )
     p.add_argument("--wave-tiles", type=int, default=1)
     p.add_argument("--host-workers", type=int, choices=(1, 2, 4), default=1)
     p.add_argument("--atomic-rates", action="store_true")
@@ -529,6 +541,8 @@ if __name__ == "__main__":
     if args.multiple_try and args.foreground <= 0:
         p.error("Use positive --foreground with --multiple-try")
     banded = getattr(args, "live_band", False)
+    if args.passive_tau and not banded:
+        p.error("Use --live-band for the passive optical-depth direction")
     if args.chains > 8 and not banded:
         p.error("Use --live-band for groups of eight direct gradients")
     if banded:

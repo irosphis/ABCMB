@@ -43,7 +43,15 @@ def passive_work(control, reduced):
     )
 
 
-def compare(rows, groups, prepare, waves, opts, *, passive=False):
+@jax.jit
+def differing_bits(h, other):
+    """Count signed zero and other bit changes separately from numerical agreement."""
+    if h.dtype != jnp.float64 or h.shape != other.shape or h.dtype != other.dtype:
+        raise ValueError("Compare matching FP64 histories")
+    return jnp.count_nonzero(h.view(jnp.uint64) != other.view(jnp.uint64), axis=(1, 2, 3, 4))
+
+
+def compare(rows, groups, prepare, waves, opts, *, passive=False, controller="nominal"):
     """Time synchronized solver calls on shared inputs. Never select a kernel from a draw."""
     if groups < 2 or groups % 2 or len(rows) % groups or rows.shape[1] != 6:
         raise ValueError("Use an even number of independent cosmology groups")
@@ -51,6 +59,8 @@ def compare(rows, groups, prepare, waves, opts, *, passive=False):
     labels = ("all", "passive") if passive else ("separate", "merged")
     probe = rows.reshape(groups, batch, 6)
     report = dict(groups=groups, batch=batch, rows_sha256=digest(rows), setup={}, paired=[])
+    if controller != "nominal":
+        report["controller"] = controller
     methods = {}
     for index, sample in enumerate(probe):
         args = jax.block_until_ready(prepare(sample))
@@ -62,7 +72,11 @@ def compare(rows, groups, prepare, waves, opts, *, passive=False):
                     else replace(opts, merge_saves=name == "merged")
                 )
                 start = perf_counter()
-                fn = jax.jit(solve(waves, batch, config)).lower(*args).compile()
+                fn = (
+                    jax.jit(solve(waves, batch, config, controller=controller))
+                    .lower(*args)
+                    .compile()
+                )
                 lowered = perf_counter()
                 first = jax.block_until_ready(fn(*args))
                 report["setup"][name] = dict(
@@ -83,6 +97,10 @@ def compare(rows, groups, prepare, waves, opts, *, passive=False):
         if passive:
             details = passive_work(*jax.device_get((left[-1], right[-1])))
             right = (*right[:2], right[-1][..., :6])
+            if controller == "weighted_response":
+                details.update(
+                    bitwise_changes_by_column=np.asarray(differing_bits(left[0], right[0])).tolist()
+                )
         ok, absolute, relative = jax.device_get(differences(left, right))
         if passive and np.any(absolute != 0):
             raise ArithmeticError("Passive rows changed the physical trajectory or a tangent")

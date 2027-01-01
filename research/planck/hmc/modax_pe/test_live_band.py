@@ -26,7 +26,10 @@ def test_profile_is_opt_in():
         angular_response=False,
     )
     live_band.check(config)
+    live_band.check(SimpleNamespace(**(vars(config) | {"chains": 16, "passive_tau": "measure"})))
+    live_band.check(SimpleNamespace(**(vars(config) | {"passive_tau": "apply"})))
     for key, value in [
+        ("passive_tau", "measure"),
         ("chains", 4),
         ("ode_precision", "double"),
         ("wave_tiles", 2),
@@ -166,3 +169,28 @@ def test_reject_implicit_host_serialization():
         live_band.grouped(rows, None, None, 8, prefetch=False)
     with pytest.raises(ValueError):
         live_band.grouped(rows[:6], None, None, 8, prefetch=True)
+
+
+def test_differing_bits_identifies_signed_zero():
+    from .save_cost import differing_bits
+
+    x = jnp.zeros((5, 2, 3, 4, 5), jnp.float64)
+    y = x.at[1, 0, 0, 0, 0].set(-0.0)
+    y = y.at[3, 1, 0, 0, :].set(0.1)
+    np.testing.assert_array_equal(differing_bits(x, y), [0, 1, 0, 5, 0])
+
+
+def test_passive_signature_tracks_integrator():
+    from dataclasses import asdict
+
+    kernel = dict(
+        max_step=0.03,
+        saves="selection",
+        ordering="probe",
+        ceiling_scope="probe",
+        stage_storage="probe",
+    )
+    baseline = band_force.options(kernel)
+    active = band_force.options(kernel, passive_tau=True)
+    assert not baseline.passive_tau and active.passive_tau
+    assert asdict(active) == {**asdict(baseline), "passive_tau": True}

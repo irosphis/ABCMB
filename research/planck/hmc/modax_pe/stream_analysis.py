@@ -180,6 +180,7 @@ def live_source(s):
     from .mode_budget import check_physical
 
     profile = s["live_band"]
+    passive = profile.get("passive_tau", False)
     if not (
         s.get("endpoint_sky") == "banded-live"
         and s.get("diagnostic_precision")
@@ -195,7 +196,9 @@ def live_source(s):
         and profile["controller"] == "weighted_response"
         and profile["derivative"] == "live physical columns"
         and check_physical(profile["physical"]) == "weighted164"
-        and s["options"] == json.loads(json.dumps(asdict(band_force.options(s["kernel"]))))
+        and type(passive) is bool
+        and s["options"]
+        == json.loads(json.dumps(asdict(band_force.options(s["kernel"], passive_tau=passive))))
     ):
         raise ValueError("Incomplete live 164-mode response contract")
     return "ABCMB-modax-direct-band164"
@@ -433,6 +436,8 @@ def analyze(base, out, controls):
         min_cosmology_bulk_per_second=stats["cosmology"]["min_ess_bulk"] / duration,
         min_joint_bulk_per_second=stats["joint"]["min_ess_bulk"] / duration,
     )
+    if s.get("live_band") and s["live_band"].get("passive_tau"):
+        perf.update(passive_tau=True, passive_comparison=s.get("passive_comparison"))
     if s.get("live_band") and s["chains"] > 8:
         from .chain_groups import live_work
 

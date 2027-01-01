@@ -10,6 +10,8 @@ from .measure import digest
 
 def check(args):
     """The derivative and optical kernels always see complete groups of eight."""
+    if getattr(args, "passive_tau", None) == "measure" and args.chains == band_force.N:
+        raise ValueError("Measure passive optical depth on two or four live groups")
     if not (
         args.chains in (band_force.N, 2 * band_force.N, 4 * band_force.N)
         and args.ode_precision == "single"
@@ -78,7 +80,7 @@ def grouped(rows, host, device, width, *, prefetch):
     return evaluate(rows, host, device, groups, prefetch=prefetch, columns=True)
 
 
-def build(rows, opts, out, report, *, ahead=None):
+def build(rows, opts, out, report, *, ahead=None, measure_passive=False):
     width = band_force.N
     if (len(rows) > width) != (ahead is not None):
         raise ValueError("The live CPU queue must match the physical group layout")
@@ -87,6 +89,26 @@ def build(rows, opts, out, report, *, ahead=None):
     solver, cpu, prep, evolve, jacobian, geometry, _ = band_force.build_physics(
         sample, opts, out, log
     )
+    if measure_passive:
+        from .save_cost import compare
+
+        if not opts.passive_tau:
+            raise ValueError("The measurement must use the passive configuration")
+
+        def prepare(y):
+            buffers = jax.device_put(cpu(np.asarray(y)), solver.gpu)
+            return prep(buffers)[0]
+
+        report["passive_comparison"] = compare(
+            np.asarray(rows),
+            len(rows) // width,
+            prepare,
+            np.asarray(solver.model.PE.k_axis_perturbations),
+            opts,
+            passive=True,
+            controller="weighted_response",
+        )
+        print("Passive response ratios", report["passive_comparison"]["paired_speedup"], flush=True)
     host = callback(cpu, sample, ahead=ahead)
     if ahead is not None:
         report.update(
@@ -106,6 +128,8 @@ def build(rows, opts, out, report, *, ahead=None):
         integral_order=4,
         saha_panels=True,
     )
+    if opts.passive_tau:
+        signature["passive_tau"] = True
     report.update(
         model_s=log["model_s"],
         host=log["background"],
