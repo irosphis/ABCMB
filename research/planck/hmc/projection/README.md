@@ -1,6 +1,6 @@
 # Reusing ABCMB line-of-sight radial functions
 
-[32-chain Planck analysis](../modax_pe/PLANCK-CHAINS.md) · [Time projection](TIME-PANELS.md) ·
+[Compact profiles](COMPACT.md) · [32-chain Planck analysis](../modax_pe/PLANCK-CHAINS.md) · [Time projection](TIME-PANELS.md) ·
 [Four-way T4 replay](ANGULAR-RESIDUAL.md) · [GPU results](measurements.json) · [CPU checks](cpu.json) · [Native HMC endpoints](INTERIOR.md)
 
 For two cosmologies on one Tesla T4, a cached radial table reduced the

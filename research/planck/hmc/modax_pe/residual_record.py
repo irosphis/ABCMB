@@ -49,8 +49,8 @@ def grid_change(old, current, logs):
     return dict(changes, hashes=[d["reference_sha256"] for d in logs])
 
 
-def crosscheck(cpu, n, width):
-    expected = {f"regimes/{k}_{i:03d}.npz" for k in METHODS for i in range(n)}
+def crosscheck(cpu, n, width, methods=METHODS):
+    expected = {f"regimes/{k}_{i:03d}.npz" for k in methods for i in range(n)}
     if (
         tuple(cpu["components"]) != SCORES
         or cpu["count"] != len(expected) * width

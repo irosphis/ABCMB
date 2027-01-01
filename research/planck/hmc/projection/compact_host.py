@@ -13,17 +13,57 @@ from . import compact_lens as lens
 from .angular_bench import HEADER, accuracy, projection
 
 
-def evaluate(data, optics, nout, sparse):
+def project(powers, optics, nout, sparse):
     n = optics.table.shape[1]
+    raw = powers[:, :3, :n]
+    phi = powers[:, 3, :n]
+    if sparse:
+        phi = lens.interpolate(optics, phi[:, optics.nodes.astype(jnp.int32) - 2])
+    return lens.spectra(optics, raw, phi, nout)
 
-    def project(powers):
-        raw = powers[:, :3, :n]
-        phi = powers[:, 3, :n]
-        if sparse:
-            phi = lens.interpolate(optics, phi[:, optics.nodes.astype(jnp.int32) - 2])
-        return lens.spectra(optics, raw, phi, nout)
 
-    return jax.vmap(lambda t: jax.jvp(project, (data[0],), (t,)), out_axes=(None, 0))(data[1:])
+def evaluate(data, optics, nout, sparse):
+    def lensed(powers):
+        return project(powers, optics, nout, sparse)
+
+    return jax.vmap(lambda t: jax.jvp(lensed, (data[0],), (t,)), out_axes=(None, 0))(data[1:])
+
+
+def finite_difference(data, optics, nout, rows, scale, score, c, gradient):
+    """Vary the input spectra along their saved tangents, never the low-E table."""
+
+    def smooth(x, cube):
+        plik, commander, _, prior = score(x, cube).T
+        return plik + commander + prior
+
+    @jax.jit
+    def shifted(spectra, g):
+        return smooth(rows, project(spectra, g, nout, True))
+
+    simple = jax.jit(smooth)
+    out = {}
+    for step in (0.1, 0.03, 0.01):
+        columns = []
+        for index, size in enumerate(scale):
+            if index < 6:
+                shift = size * step * data[index + 1]
+                pair = shifted(data[0] + shift, optics) - shifted(data[0] - shift, optics)
+            else:
+                move = jnp.eye(len(scale))[index] * (step * size)
+                pair = simple(rows + move, c) - simple(rows - move, c)
+            columns.append(pair / (2 * step))
+        estimate = np.array(columns).T
+        delta = estimate - gradient
+        out[str(step)] = dict(
+            max_abs_by_parameter=abs(delta).max(axis=0).tolist(),
+            relative_norm_cosmology=(
+                np.linalg.norm(delta[:, :6], axis=1) / np.linalg.norm(gradient[:, :6], axis=1)
+            ).tolist(),
+            relative_norm_nuisance=(
+                np.linalg.norm(delta[:, 6:], axis=1) / np.linalg.norm(gradient[:, 6:], axis=1)
+            ).tolist(),
+        )
+    return out
 
 
 def run(source, baseline):
@@ -67,7 +107,8 @@ def run(source, baseline):
             geometry = lens.build(dtype=dtype)
             c, jac = jax.jit(evaluate, static_argnums=(2, 3))(data, geometry, nout, sparse)
         parts, gx, gc = force(rows, c)
-        gradient = np.asarray(pullback(gx, gc, jac))[:, :6] * scale[:6]
+        all_columns = np.asarray(pullback(gx, gc, jac)) * scale
+        gradient = all_columns[:, :6]
         if dtype is None:
             reference, derivative, old, base_force = c, jac, parts, gradient
         delta = np.asarray(parts - old)
@@ -82,6 +123,10 @@ def run(source, baseline):
             max_abs_score=float(abs(delta.sum(1)).max()),
             relative_smooth_force=force_diff.tolist(),
         )
+        if sparse:
+            report[label]["finite_difference"] = finite_difference(
+                data, geometry, nout, rows, scale, score, c, all_columns
+            )
         print(label, report[label]["max_abs_score"], force_diff, flush=True)
         del geometry
     return report

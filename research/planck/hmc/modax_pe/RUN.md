@@ -288,6 +288,57 @@ Replace `--install` with `--prepare-only` to inspect the generated
 arguments without launching a GPU run. The timing and precision reports
 apply to their own named configurations only.
 
+### Compact projection profiles
+
+Use the same verified `pilot.npz`, `PIN`, input positions and data as
+in the 32-chain example above. These options are specific to the research
+branch. Do not add `--time-panels` or `--lens-residual` to this command.
+
+~~~bash
+python -m modax_pe.physical_run response "$WORK/disco" --install \
+  --positions "$POSITIONS" --data "$DATA" --pilot-bank pilot.npz \
+  --bank-sha256 "$PIN" --chains 32 --blocks 48 --seed 728391 \
+  --linear-response --wide-endpoint --pipeline-rounds apply \
+  --multiple-try --phase-precision sss --panel-opacity --thermal-lu \
+  --thermal-batches --warm-frame 64 --projection-profile disco
+~~~
+
+The [two profiles](../projection/COMPACT.md) select the shared FP32
+tables, quintic Cl interpolation, single-precision source products
+and compact angular transform. `--projection-profile compact` uses
+the 224-column upper-wave operator. `--projection-profile disco`
+uses the band and 120-column operator. Both preserve the original
+moving-grid fallback and the supplied ABCMB force bank. The name
+selects an optical resolution policy and leaves the ABCMB equations
+in place. Use separate work directories.
+
+To test the [source-weighted controller](EVOLUTION-BUDGET.md) on
+the same data, replace `--projection-profile disco` by
+`--evolution-profile weighted200` or `--evolution-profile weighted164`.
+The latter selects 148 CMB nodes plus 16 matter modes. Both select the
+banded projection and SSS and keep the original step ceiling. The
+recorded source weights, interpolation matrix, phase policy and mode
+counts are part of the checkpoint contract.
+
+For matched endpoint tests, follow [the primary replay](PRIMARY-REPLAY.md#commands).
+Run `suite.sh` in four clean directories, replacing `--primary-replay`
+with one of `--compact-replay`, `--ray-replay`, `--controller-replay` or `--mode-replay` in
+each. Run `modax_pe.primary_report` with the same reference files and
+`reference.verify_saved` in the CPU environment. After extracting the
+four archives into A, B, C and D, run the following in the HMC environment.
+
+~~~bash
+python -m modax_pe.optics_record optics-t4.json A B C D
+python -m modax_pe.optics_figure optics-t4.json timing
+python -m modax_pe.optics_bridge "$PAIRED" "$TIGHT" optical-resolution.json \
+  band=B/out/regimes weighted=C/out/regimes weighted164=D/out/regimes
+~~~
+
+The bridge uses the original and tighter CLASS scores on the same
+1,152 physical inputs. Extract all pieces of each replay into the
+same directory before use. The original CLASS chains retain their
+own numerical settings throughout.
+
 ### Physical gradients at every drift
 
 For fresh physical spectrum derivatives at **every** drift, run the
