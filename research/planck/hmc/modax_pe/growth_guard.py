@@ -59,7 +59,8 @@ def transform(code, *, undo=False):
         old
         + f"""            if PREFIX and EARLY and times[1] > t:
                 light = {PHASE * RADIATION!r} * math.exp(-t) / p_local[0]
-                ceiling = max({BASE}, min({LIMIT}, times[1] - t, light))
+                # Numba CUDA MLIR 0.5.2 lowers binary minima only.
+                ceiling = max({BASE}, min({LIMIT}, min(times[1] - t, light)))
                 dt_use = min(dt, ceiling)
 """
     )

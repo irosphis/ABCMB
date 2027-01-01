@@ -204,7 +204,6 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
 
         if describe().get("ceiling_scope") != "growth" or opts.time_axis != "log":
             raise ValueError("Use the tagged growth guard with log scale factor")
-        reader = partial(reader, prefix_only=True)
     if rule["ceiling"] == "first-save":
         from .step_limit import describe
 
@@ -345,6 +344,7 @@ def _reader(k_host, batch, opts, *, value_ffi=None, controller="nominal"):
                 lu=opts.lu,
                 tighten=opts.tighten,
                 max_steps=opts.max_steps,
+                **({"prefix_only": True} if guarded and reduced == "early" else {}),
                 **({"source_weights": source_weights} if direct else {}),
             )
             if opts.save_windows:

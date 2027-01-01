@@ -1,6 +1,7 @@
 """Regression tests for the early step ceiling and observer replay."""
 
 import math
+import ast
 import numpy as np
 import pytest
 
@@ -41,6 +42,14 @@ def test_reversible_copy(tmp_path, monkeypatch):
     assert record["guard"] == guard.settings()
     text = path.read_text()
     assert guard.transform(guard.transform(text, undo=True)) == text
+    # The pinned MLIR backend rejects 3-argument min after type inference.
+    for node in ast.walk(ast.parse(text)):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"min", "max"}
+        ):
+            assert len(node.args) <= 2
     path.write_text(text.replace("math.exp(-t)", "math.exp(t)"))
     with pytest.raises(ValueError):
         step_limit.describe()

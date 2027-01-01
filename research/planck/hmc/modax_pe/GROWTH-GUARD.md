@@ -80,3 +80,18 @@ Do not load cached CUDA images from an unmodified kernel.
 The experiment uses the same Planck data, original SimAll bins,
 ABCMB KSets, source weights, initial conditions and optical
 quadrature for all four arms. It only tests forward values.
+
+
+## Reproducing the first compiler failure
+
+On T4, revision `ecb53301f808340d8794ed25e57d0bf746929128`
+completed the first weighted control group. Compilation of the
+first guarded system then stopped in the Numba CUDA MLIR backend.
+The experiment produced no timing comparison. Running with
+`NUMBA_CUDA_MLIR_ICE_FULL_TB=1` while targeting SM75 reproduced
+an unsupported built-in minimum with three FP32 arguments in
+`mlir_lowering.py`. Lowering the same finite-input minimum as two
+binary minimum instructions avoids that signature. The regression
+test checks the generated source. Only the early reader receives a
+guard specialization, so the other two compiled systems can be
+shared by both ceiling choices.
