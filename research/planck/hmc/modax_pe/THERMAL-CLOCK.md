@@ -1,6 +1,6 @@
 # Sensitivity of the hydrogen integration clock
 
-[Trace program](thermal_clock_trace.py) · [Adaptive scheduling](thermal_clock.py) ·
+[Posterior sensitivity](BINARY-HMC.md) · [Trace program](thermal_clock_trace.py) · [Adaptive scheduling](thermal_clock.py) ·
 [Neighbour design](clock_pairs.py) · [Rodas5P](THERMAL-RODAS.md) ·
 [Reverse-path audit](INFERENCE.md#a-one-ulp-return-error)
 
@@ -50,8 +50,8 @@ $1.14\times10^{-17}$ and $4.48\times10^{-18}$ on these common grids.
 
 These are pointwise observations from an exploratory CPU trace. Raw
 phase files had not been archived when access to the execution host
-was lost. The packaged replay and the population study below require
-execution. No batch speedup, improvement in absolute accuracy or
+was lost. The separate population study below now has a saved
+T4 replay. No batch speedup, improvement in absolute accuracy or
 general restoration of reversibility follows from this pair.
 
 ## Controller

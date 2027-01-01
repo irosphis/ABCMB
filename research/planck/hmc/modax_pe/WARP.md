@@ -208,3 +208,86 @@ precedes sampling so that the metric can still adapt in the first
 64 rounds. Omit `--measure-width` to skip this initial replay.
 A narrower launch can be faster even if it uses more padded slots.
 Timing the entire sampler is required to measure the tradeoff.
+
+
+### T4 observer results at 164 modes
+
+[Control and CSV checksums](BINARY-HMC.md#reproduce) ·
+[Reduction](optics_chains.py) ·
+[64-chain corner plot](https://drive.google.com/file/d/1sMeuuYXTst_FA9PL4b1yjBdtQV2uMzPR/view) ·
+[CLASS overlay](https://drive.google.com/file/d/1w1s4nzJytLlRd1DrZr7K613rDwe1d0gz/view) ·
+[CSV](https://drive.google.com/file/d/1DA-A8ol7krDEpZ9ynGzwLeJOmj1jxqvk/view)
+
+The paired ODE comparison holds the cosmologies, clocks and input
+buffers fixed. Two 16-row calls took 324.17 ms at the median versus
+299.58 ms for one 32-row call. All eight pairs favored the wider
+launch. The median paired throughput ratio was **1.082**. All 26,240,000
+history elements per complete pass matched, as did every status and
+step counter. There were 3,799,327 attempted steps in the two groups.
+The estimated warp slots fell from 3,872,096 to 3,845,472, a reduction
+of only 0.69%. Divergence alone does not explain the timing change.
+The first executions took 15.35 s and 11.43 s, including compilation.
+
+Both sampling runs used unrounded hydrogen Rodas5P, the same bank of
+16 responses, 512 foreground candidates, 384 rounds and 96 discarded
+rounds. A round includes one direct ABCMB sky and one foreground update
+per chain. The full Plik, Commander and original SimAll scores enter
+acceptance. Each population fits its own metric during the discarded
+prefix. Increasing the population changes random streams and the fitted
+frame, so these are two operating points. The isolated measurement
+above is the test of the ODE launch width itself.
+
+| Sample metric | 32 chains, two groups of 16 | 64 chains, two groups of 32 |
+|---|---:|---:|
+| Accepted / attempted | 9,881 / 12,288 | 18,742 / 24,576 |
+| Foreground accepted | 12,067 | 24,146 |
+| Retained draws | 9,216 | 18,432 |
+| Median warm proposals/s | 37.24 | 37.54 |
+| Accepted proposals/s in sampling blocks | 29.97 | 28.68 |
+| Forward blocks, s | 329.69 | 653.46 |
+| Program through sampling, s | 721.10 | 1,120.92 |
+| Peak sampled board memory, MiB | 4,869 | 4,875 |
+| Maximum rank split R-hat, 27 parameters | 1.00369 | 1.00523 |
+| Minimum bulk ESS | 5,384 | 10,362 |
+| Minimum tail ESS | 4,958 | 10,814 |
+| Minimum bulk ESS/s in sampling blocks | 16.33 | 15.86 |
+| Minimum bulk ESS/s through sampling | 7.47 | 9.24 |
+
+The program times contain initialization and JAX compilation. The
+64-chain run also includes the width measurement. They exclude the
+Colab environment setup, cached CUDA prebuild, one-time pilot bank
+construction, reverse audit and result transfers. The advantage per
+program second at 64 chains depends on getting twice the number of
+proposals for one setup. There is no measured steady-state gain in
+minimum bulk ESS/s.
+
+To examine overlap, divide the sum of all block times by the number
+of 32-position equivalents, 384 or 768. The resulting cost fell from
+858.56 to 850.86 ms. The portion that excluded measured producer waits
+fell by 27.10 ms, but the visible wait increased by 19.40 ms. This
+accounting includes optically narrow work and the other sampler
+operations. It does not assign the full 27.10 ms to the perturbation
+solver. Counting every producer second as an added cost would double
+count work hidden behind device execution.
+
+The [independent transition-density check](endpoint_balance.py)
+reproduced all 24,576 decisions within a maximum log-ratio error
+of $2.26\times10^{-13}$. The separate reverse solve had one path out
+of 512 with a discrepancy above $10^{-9}$. Moving cold dark matter
+by two FP64 intervals changed the Plik score by −0.002032 and the
+Commander score by +0.000103. The maximum forward plus reverse log
+ratio was 0.001578. The decision and the SimAll score were unchanged.
+This run used the original hydrogen controller. The [binary clock
+experiment](THERMAL-CLOCK.md) studies this numerical sensitivity.
+
+The separate CPU adapter replay checked 6,288 saved skies. Its
+largest absolute component discrepancy was below 6.83e-12. This
+compares the JAX path with Cobaya and clipy at the same spectra.
+The [CLASS overlay](https://drive.google.com/file/d/1w1s4nzJytLlRd1DrZr7K613rDwe1d0gz/view)
+also changes the physical solver. The source for the GPU run is
+[82476bd](https://github.com/irosphis/ABCMB/tree/82476bda971fec3d229536e041b76012e981def5).
+The retained draws and plots were archived before the execution
+host disconnected. Verification of the complete checkpoint archive
+was still pending. Width and reversal timings above are measurements
+from the original run and require a new run or those checkpoints to
+reproduce.
