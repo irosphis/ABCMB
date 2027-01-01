@@ -132,8 +132,10 @@ def spline_option(parser):
     )
     parser.add_argument(
         "--thermal-rodas",
-        action="store_true",
-        help="Use FP64 Rodas5P for HyRex only at combined164 split endpoints",
+        nargs="?",
+        choices=("all", "hydrogen"),
+        const="all",
+        help="Use FP64 Rodas5P on all species or only hydrogen at combined164 split endpoints",
     )
     parser.add_argument(
         "--thermal-batches",

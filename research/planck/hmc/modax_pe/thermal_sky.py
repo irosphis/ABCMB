@@ -1,9 +1,10 @@
-"""Compare two FP64 HyRex integrators through identical 164-mode Planck operators.
+"""Compare three FP64 HyRex integrators through identical 164-mode Planck operators.
 
 Each method builds its own fiducial radial cache as it would in the sampler.
 A synchronized serial comparison separates host cost from GPU overlap.
 """
 
+from itertools import permutations
 import time
 
 import jax
@@ -19,11 +20,18 @@ from .evolution import solve
 from .measure import digest, measured, save, snapshot
 from .phase_precision import PhasePrecision
 from .regime_endpoints import counters
-from .thermal_rodas_replay import order
 from .thermal_values import endpoint_settings
 from .thermal_workers import parallel_background
 
-METHODS = ("kvaerno3", "rodas5p")
+SCOPES = {"kvaerno3": False, "rodas5p": "all", "hydrogen": "hydrogen"}
+METHODS = tuple(SCOPES)
+ORDERS = tuple(permutations(range(len(METHODS))))
+
+
+def order(group):
+    """Rotate all device orderings and mirror the host order within a group."""
+    seq = ORDERS[group % len(ORDERS)]
+    return seq + seq[::-1]
 
 
 def run(args):
@@ -47,7 +55,7 @@ def run(args):
     hosts, stages = [], []
     for i, key in enumerate(METHODS):
         thermal = endpoint_settings(
-            opacity=True, thermal_lu=True, batch_width=8, thermal_rodas=bool(i)
+            opacity=True, thermal_lu=True, batch_width=8, thermal_rodas=SCOPES[key]
         )
         if i == 0:
             if log.pop("endpoint_thermal") != thermal:
@@ -56,7 +64,7 @@ def run(args):
         else:
             started = time.perf_counter()
             (cpu, unpack), layout = parallel_background(
-                solver.model, x[0, :, :6], thermal_rodas=True
+                solver.model, x[0, :, :6], thermal_rodas=SCOPES[key]
             )
             if layout != log["host"]:
                 raise ValueError("The physical transfer layout changed")
@@ -96,8 +104,8 @@ def run(args):
         return prep(jax.device_put(buffer, device))
 
     for group, block in enumerate(x):
-        buffers = [None, None]
-        timings = [[], []]
+        buffers = [None] * len(METHODS)
+        timings = [[] for _ in METHODS]
         # Time the host twice per input with balanced first and last positions.
         plan = order(group)
         for j in plan:
@@ -105,7 +113,7 @@ def run(args):
             timings[j].append(elapsed)
         record = dict(host_order=plan)
         rows = jax.device_put(block, device)
-        for j in plan[:2]:
+        for j in plan[: len(METHODS)]:
             key = METHODS[j]
             prep, evaluate, geometry, chi0, margin = stages[j]
             (physical, bg), transfer_s = measured(transfer, prep, buffers[j])

@@ -12,9 +12,21 @@ from .saha import activate
 OPACITY = dict(expansion="native", saha="panels", opacity="gauss", order=4, rsa="first-hit")
 
 
+def species_scope(mode):
+    """Normalize opt-in settings. Boolean True denotes the original all-species test."""
+    if mode is True or mode == "all":
+        return "all"
+    if mode == "hydrogen":
+        return "hydrogen"
+    if mode is False or mode is None:
+        return None
+    raise ValueError("Use HyRex defaults, all species, or hydrogen only")
+
+
 def endpoint_settings(*, opacity, thermal_lu, batch_width=None, thermal_rodas=False):
     """Keep physical opacity and local linear algebra as independent choices."""
-    if thermal_rodas and batch_width is None:
+    scope = species_scope(thermal_rodas)
+    if scope and batch_width is None:
         raise ValueError("Rodas5P requires a batch width and parallel dense output")
     if batch_width is not None:
         if not (
@@ -28,7 +40,7 @@ def endpoint_settings(*, opacity, thermal_lu, batch_width=None, thermal_rodas=Fa
         if thermal_rodas:
             return dict(
                 OPACITY,
-                integrator="rodas5p",
+                integrator="hydrogen-rodas5p" if scope == "hydrogen" else "rodas5p",
                 linear="inline-pivoted-lu",
                 output="parallel-rodas5p",
                 rows_per_worker=batch_width,
@@ -86,9 +98,10 @@ def producer(
         from .thermal_dense import parallel_output
 
         if thermal_rodas:
-            from .thermal_rodas import RodasChemistry
+            from .thermal_rodas import HydrogenRodas, RodasChemistry
 
-            model = parallel_output(model, chemistry=RodasChemistry)
+            kind = HydrogenRodas if species_scope(thermal_rodas) == "hydrogen" else RodasChemistry
+            model = parallel_output(model, chemistry=kind)
         else:
             model = parallel_output(model)
     elif thermal_lu:

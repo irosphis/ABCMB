@@ -23,6 +23,9 @@ from .thermal_value_replay import KEYS, rows
 from .thermal_values import producer
 
 
+KINETICS = ("rodas", "hydrogen")
+
+
 def programs(model, schedule):
     if schedule in ("native", "opacity"):
         return tuple(producer(model, schedule, thermal_lu=use) for use in (False, True))
@@ -34,13 +37,17 @@ def programs(model, schedule):
         return tuple(
             producer(model, "opacity", thermal_lu=True, parallel_saves=arm) for arm in (False, True)
         )
-    if schedule in ("forward", "rodas"):
+    if schedule in ("forward", *KINETICS):
         from .thermal_dense import parallel_output
 
-        if schedule == "rodas":
-            from .thermal_rodas import RodasChemistry
-
         panel = activate(model)
+        if schedule in KINETICS:
+            from .thermal_rodas import HydrogenRodas, RodasChemistry
+
+            chem = HydrogenRodas if schedule == "hydrogen" else RodasChemistry
+            candidate = parallel_output(panel, chemistry=chem)
+        else:
+            candidate = parallel_output(panel)
         return tuple(
             stages(
                 m,
@@ -50,12 +57,7 @@ def programs(model, schedule):
                 external_ode=True,
                 parallel_phases=batch,
             )[1][0]
-            for m, batch in (
-                (panel, False),
-                (parallel_output(panel, chemistry=RodasChemistry), False)
-                if schedule == "rodas"
-                else (parallel_output(panel), True),
-            )
+            for m, batch in ((panel, False), (candidate, schedule == "forward"))
         )
     if schedule != "tangents":
         raise ValueError("Unknown thermal replay")
@@ -104,7 +106,7 @@ def run(path, schedule, target):
         prepare(
             jnp.asarray(inputs[0]),
             grid="sparse",
-            node_design=mode_budget.DESIGN if schedule == "rodas" else None,
+            node_design=mode_budget.DESIGN if schedule in KINETICS else None,
             implicit_jvp="shared",
             indexed_saves=True,
             compact_history=True,
@@ -114,7 +116,7 @@ def run(path, schedule, target):
     )
     functions = programs(model, schedule)
     encode, _ = interfaces(model.PE, Grid())
-    diff = schedule in ("tangents", "forward", "rodas")
+    diff = schedule in ("tangents", "forward", *KINETICS)
     report = dict(
         schedule=schedule,
         pairs=len(inputs),
@@ -126,8 +128,11 @@ def run(path, schedule, target):
         if schedule in ("saves", "stages")
         else ["mapped_response", "parallel_hermite_response"]
         if schedule == "forward"
-        else ["mapped_response", "mapped_rodas5p_response"]
-        if schedule == "rodas"
+        else [
+            "mapped_response",
+            "mapped_rodas5p_response" if schedule == "rodas" else "hydrogen_rodas5p_response",
+        ]
+        if schedule in KINETICS
         else ["control", "thermal_lu"],
         order="ABBA then BAAB, alternating",
         first_s=[],
@@ -146,9 +151,14 @@ def run(path, schedule, target):
         for j in order:
             outputs[j], elapsed = measure(functions[j], x, diff)
             trial[j].append(elapsed)
-        compare_pair(report["errors"], encode, *outputs)
+        if schedule in KINETICS:
+            from .thermal_columns import audit
+
+            audit(report["errors"], encode, *outputs)
+        else:
+            compare_pair(report["errors"], encode, *outputs)
         report["trials_s"].append(trial)
-        if (i + 1) % 12 == 0:
+        if i == 0 or (i + 1) % 12 == 0:
             print("Checked", i + 1, flush=True)
     times = np.mean(report["trials_s"], axis=-1)
     ratios = times[:, 0] / times[:, 1]
@@ -169,7 +179,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("input", type=Path)
     p.add_argument(
-        "schedule", choices=("native", "opacity", "tangents", "saves", "stages", "forward", "rodas")
+        "schedule",
+        choices=("native", "opacity", "tangents", "saves", "stages", "forward", *KINETICS),
     )
     p.add_argument("output", type=Path)
     options = p.parse_args()

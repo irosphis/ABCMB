@@ -1,6 +1,7 @@
 """Audit paired chemistry histories at fixed positions, restoring the chain axes."""
 
 import argparse
+from itertools import combinations
 import json
 from pathlib import Path
 
@@ -21,8 +22,7 @@ from .measure import digest
 from .optics_record import ratio
 from .phase_precision import policy
 from .primary_replay import WARMUP
-from .thermal_rodas_replay import order
-from .thermal_sky import METHODS
+from .thermal_sky import METHODS, SCOPES, order
 from .thermal_values import endpoint_settings
 
 
@@ -47,7 +47,7 @@ def check(folder, log, flat, ids, source):
     ):
         raise ValueError("Unexpected endpoint, data or input positions")
     np.testing.assert_array_equal(ids, log["rounds"])
-    for i, name in enumerate(METHODS):
+    for name in METHODS:
         spec = log["methods"][name]
         grid = spec["common"]
         growth_replay.check(dict(log, common=grid))
@@ -56,7 +56,7 @@ def check(folder, log, flat, ids, source):
         if (
             spec["endpoint_thermal"]
             != endpoint_settings(
-                opacity=True, thermal_lu=True, batch_width=8, thermal_rodas=bool(i)
+                opacity=True, thermal_lu=True, batch_width=8, thermal_rodas=SCOPES[name]
             )
             or grid["storage"] != "float32"
             or grid["compact_lensing"] != compact_projector.metadata()
@@ -84,9 +84,9 @@ def check(folder, log, flat, ids, source):
                     raise ValueError("Changed solver status")
 
 
-def timing(log, skip):
+def timing(log, skip, pair=METHODS[:2]):
     times = {}
-    for key in METHODS:
+    for key in pair:
         calls = [log["calls"][str(i)][key] for i in range(skip, log["completed"])]
         host = np.asarray([c["host_s"] for c in calls])
         if host.shape != (len(calls), 2) or not len(calls):
@@ -103,7 +103,7 @@ def timing(log, skip):
             gpu=ode + project,
             serial=host + transfer + ode + project,
         )
-    a, b = METHODS
+    a, b = pair
     out = {}
     for stage in times[a]:
         l, r = times[a][stage], times[b][stage]
@@ -133,7 +133,7 @@ def report(out, control, tight):
     sky["tight"], v, worker = class_run(tight, "tight", TIGHT, base, ids, parent, x, ref[..., 3])
     terms["tight"] = v - d[..., :3]
     stats, errors = {}, {}
-    for a, b in [METHODS, *[(k, "tight") for k in METHODS]]:
+    for a, b in combinations((*METHODS, "tight"), 2):
         tag = a + "_to_" + b
         stats[tag] = contrast(x, terms[a], terms[b], NAMES)
         errors[tag] = spectra(sky[a], sky[b])
@@ -153,7 +153,7 @@ def report(out, control, tight):
         wall_s=log["end"] - log["start"],
         warmup=WARMUP,
         order=METHODS,
-        timing=timing(log, WARMUP),
+        timing={a + "_to_" + b: timing(log, WARMUP, (a, b)) for a, b in combinations(METHODS, 2)},
         costs=costs,
         methods={
             name: {k: v for k, v in spec.items() if k != "common"}
@@ -172,6 +172,7 @@ if __name__ == "__main__":
     a = p.parse_args()
     r = report(a.out, a.paired, a.tight)
     a.result.write_text(json.dumps(r, indent=2, allow_nan=False) + "\n")
-    print("Thermal times", r["timing"]["host"])
+    for tag, timing_info in r["timing"].items():
+        print(tag, "host", timing_info["host"])
     for tag, one in r["comparisons"].items():
         print(tag, one["centered_rms"], one["parameters"]["h"]["shift_in_sd"])

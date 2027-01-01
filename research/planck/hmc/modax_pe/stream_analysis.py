@@ -99,6 +99,8 @@ def thermal_contract(report):
             "parallel-rodas5p",
         ):
             rodas = thermal["output"] == "parallel-rodas5p"
+            if rodas and thermal.get("integrator") == "hydrogen-rodas5p":
+                rodas = "hydrogen"
             if rodas and (grid.get("evolution_profile") or {}).get("name") != "combined164":
                 raise ValueError("Rodas5P chemistry requires the matching combined164 target")
             n = report.get("value_group_size", 0)
@@ -165,8 +167,12 @@ def sky_source(split, grid, phase=None, spline=None):
 
         fraction = check_residual(grid)
         source += "-lens-full" if fraction == 1.0 else "-lens-eighth"
-    if grid and (grid.get("endpoint_thermal") or {}).get("integrator") == "rodas5p":
-        source += "-rodas"
+    if grid:
+        method = (grid.get("endpoint_thermal") or {}).get("integrator")
+        if method == "rodas5p":
+            source += "-rodas"
+        elif method == "hydrogen-rodas5p":
+            source += "-hydrogen"
     if source not in CAPTION:
         raise ValueError(f"No corner-plot caption for {source}")
     return source

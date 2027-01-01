@@ -179,3 +179,59 @@ def test_thermal_timing_order_and_exclusions():
     assert result["gpu"]["ratio"]["wins"] == 0
     with pytest.raises(ValueError):
         timing(calls, skip=3)
+
+
+def test_thermal_internals_may_have_different_valid_lengths():
+    from types import SimpleNamespace as NS
+    from .thermal_columns import counts
+
+    def tab():
+        return NS(arr=np.zeros((2, 6)), lastnum=np.array([4, 3]), padding_size=np.array([1, 2]))
+
+    bg = NS(xe_tab=tab(), lna_xe_tab=tab())
+    np.testing.assert_array_equal(counts(bg, "xe"), [5, 4])
+    bg.xe_tab.padding_size[0] = 0
+    with pytest.raises(ValueError, match="padding"):
+        counts(bg, "xe")
+
+
+def test_hydrogen_only_species_and_record():
+    from types import SimpleNamespace as NS
+    from .thermal_dense import _He
+    from .stream_analysis import CAPTION, thermal_contract
+
+    both = tr.RodasChemistry.species(NS(panels=True))
+    hybrid = tr.HydrogenRodas.species(NS(panels=True))
+    assert both[0] is not _He and hybrid == (_He, both[1])
+    with pytest.raises(ValueError):
+        tr.HydrogenRodas.species(NS(panels=False))
+    kwargs = dict(opacity=True, thermal_lu=True, batch_width=8)
+    a = endpoint_settings(**kwargs, thermal_rodas="hydrogen")
+    assert a["integrator"] == "hydrogen-rodas5p"
+    assert endpoint_settings(**kwargs, thermal_rodas=True) == endpoint_settings(
+        **kwargs, thermal_rodas="all"
+    )
+    with pytest.raises(ValueError):
+        endpoint_settings(**kwargs, thermal_rodas="helium")
+    grid = dict(endpoint_thermal=a, evolution_profile={"name": "combined164"})
+    run = dict(
+        endpoint_thermal=a,
+        common_grid=grid,
+        external_ode=True,
+        pilot_bank=True,
+        value_group_size=16,
+        host_workers=2,
+    )
+    assert thermal_contract(run) == a
+    assert any(key.endswith("-combined164-hydrogen") for key in CAPTION)
+
+
+def test_three_way_host_and_device_balance():
+    from .thermal_sky import order
+
+    plans = np.asarray([order(i) for i in range(12, 72)])
+    assert plans.shape == (60, 6)
+    np.testing.assert_array_equal(plans[:, ::-1], plans)
+    assert len(np.unique(plans[:, :3], axis=0)) == 6
+    for i in range(3):
+        np.testing.assert_array_equal((plans == i).sum(axis=0), np.full(6, 20))

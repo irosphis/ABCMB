@@ -133,3 +133,14 @@ class RodasChemistry(LocalChemistry):
         if not self.panels:
             raise ValueError("Require the panel prefix")
         return _He, _H
+
+
+class HydrogenRodas(LocalChemistry):
+    """Retain the Kvaerno3 helium threshold and accelerate only hydrogen."""
+
+    def species(self):
+        from .thermal_dense import _He as NativeHelium
+
+        if not self.panels:
+            raise ValueError("Require the panel prefix")
+        return NativeHelium, _H

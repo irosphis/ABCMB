@@ -99,7 +99,9 @@ own [separate profile](BAND-FORCE.md).
 
 With `combined164` only, add `--thermal-rodas` to use the
 [experimental FP64 chemistry solver](THERMAL-RODAS.md) for the
-physical endpoint and radial reference. The default is Kvaerno3.
+physical endpoint and radial reference. Add the argument `hydrogen`
+to this flag to preserve Kvaerno3 during helium recombination.
+The default without this flag is Kvaerno3 for all species.
 This switch changes the numerical history and the recorded target
 label. Keep the results separate for comparisons.
 

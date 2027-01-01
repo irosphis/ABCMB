@@ -105,7 +105,13 @@ def calculate(folder, analysis):
         source == "ABCMB-modax-direct-band164"
         if live
         else source.endswith(
-            ("-disco", "-disco-weighted164", "-disco-combined164", "-disco-combined164-rodas")
+            (
+                "-disco",
+                "-disco-weighted164",
+                "-disco-combined164",
+                "-disco-combined164-rodas",
+                "-disco-combined164-hydrogen",
+            )
         )
     )
     if not ok or set(base) != set(ref) or set(ref) != set(names):

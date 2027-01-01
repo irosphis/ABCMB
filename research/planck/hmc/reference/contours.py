@@ -95,9 +95,10 @@ CAPTION.update({
 
 
 CAPTION.update({
-    key + "-rodas": title.split(", ")[0] + ", 164 modes, five fields, Rodas5P chemistry"
+    key + suffix: title.split(", ")[0] + ", 164 modes, five fields, " + method
     for key, title in CAPTION.items()
     if key.endswith("-opacity-lu-batched-source32-disco-combined164")
+    for suffix, method in (("-rodas", "Rodas5P chemistry"), ("-hydrogen", "Rodas5P hydrogen"))
 })
 
 

@@ -238,7 +238,11 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
                     runner.main()
                     rodas = json.loads((work / "invocation.json").read_text())["sampler"]
                     assert rodas.count("--thermal-rodas") == 1
-                    del command[-6:]
+                    command.insert(command.index("--thermal-rodas") + 1, "hydrogen")
+                    runner.main()
+                    hybrid = json.loads((work / "invocation.json").read_text())["sampler"]
+                    assert hybrid[hybrid.index("--thermal-rodas") + 1] == "hydrogen"
+                    del command[-7:]
             del command[-2:]
         command[command.index("--endpoint-sky") + 1] = "ordered-combined"
         assert not set(("--source-window", "--stage-storage", "--directed")).intersection(recipe)
