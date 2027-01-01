@@ -64,6 +64,10 @@ the JAX likelihood code.
 
 ## Fresh physical gradients
 
+The optional [live rotation](LIVE-ROTATION.md) uses one fresh Jacobian
+per proposal. Its [32-chain comparison](GROUPED-HMC.md#one-fresh-derivative-per-proposal)
+has a separate command and replay. The default remains velocity Verlet.
+
 The `live164` setting uses the [banded physical derivative](BAND-FORCE.md)
 at every BlackJAX drift. It requires only `positions.npz` from the
 input folder. Use either command with a separate fresh work directory.

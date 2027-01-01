@@ -81,6 +81,14 @@ class EndpointPlan:
         )
 
 
+def rotation_option(parser):
+    parser.add_argument(
+        "--live-rotation",
+        action="store_true",
+        help="Use one Gaussian rotation and one fresh ABCMB Jacobian per live HMC proposal",
+    )
+
+
 def frame_option(parser):
     parser.add_argument(
         "--measure-width",
@@ -97,18 +105,28 @@ def frame_option(parser):
 
 
 def check_frame(parser, args):
+    live = getattr(args, "live_rotation", False)
+    rolling = getattr(args, "pipeline_rounds", None)
+    if live and (
+        not getattr(args, "live_band", False)
+        or getattr(args, "drift_queue", None)
+        or rolling
+        or getattr(args, "pipeline_blocks", None)
+    ):
+        parser.error("A live rotation needs live banded gradients and no drift or round queue")
     if not args.warm_frame:
         return
     block = getattr(args, "block", 8)
     if (
-        args.pipeline_rounds != "apply"
-        or args.pipeline_blocks
+        not (live or rolling == "apply")
+        or getattr(args, "pipeline_blocks", None)
         or block < 1
         or not 0 < args.warm_frame <= (block * args.blocks) // 4
         or args.warm_frame % block
     ):
         parser.error(
-            "A warm frame needs --pipeline-rounds apply without block previews and a positive "
+            "A warm frame needs a live rotation or --pipeline-rounds apply, "
+            "no block previews and a positive "
             "whole-block prefix within the first quarter of the run"
         )
 

@@ -171,7 +171,11 @@ def block(evaluate, *, steps, count, interior=None, orbit=None, after=None, drif
                     raise ValueError("Expected optical arrays and retained derivatives")
                 end, history, columns = drift_queue(start, dt, steps, root, context[0], carry[7])
             elif orbit is not None:
-                end, history = orbit(start, dt, steps, root, *context)
+                result = orbit(start, dt, steps, root, *context)
+                if len(carry) == 8:
+                    end, history, columns = result
+                else:
+                    end, history = result
             elif after is not None:
                 if len(carry) != 8:
                     raise ValueError("Direct conditional updates require retained sky derivatives")

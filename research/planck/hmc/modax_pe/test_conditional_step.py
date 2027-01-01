@@ -23,14 +23,16 @@ from .run_stream import advance
 from .split_hmc import KICK_SCALE, grid_force, split
 
 
-@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed", "frame"))
+@pytest.mark.parametrize("mode", ("direct", "split", "separate", "fixed", "frame", "live"))
 @pytest.mark.parametrize("pool", [False, True], ids=("first", "pool"))
 def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
     """Analytic conditional with the real bounds, nonlinear transforms and a discrete score."""
-    framed = mode == "frame"
+    rotating = mode == "live"
+    framed = rotating or mode == "frame"
     fixed = mode in ("fixed", "frame")
     blocks = 8 if framed else 2
-    direct, separate = mode == "direct", fixed or mode == "separate"
+    direct = rotating or mode == "direct"
+    separate = rotating or fixed or mode == "separate"
     names = FIXTURE["names"]
     center, scale = map(np.asarray, (FIXTURE["center"], FIXTURE["scale"]))
     spec = json.loads((Path(__file__).parents[2] / "nuisance.json").read_text())
@@ -51,7 +53,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
         f = (x[:, 2] - center[2]) / scale[2]
         return jnp.zeros((len(x), 4, 2509)).at[:, 0, 2].set(f + 0.1 * jnp.sin(f))
 
-    def joint(x):
+    def joint(x, optical=None):
         c = sky(x)
         slope = (1.0 + 0.1 * jnp.cos((x[:, 2] - center[2]) / scale[2])) / scale[2]
         jac = jnp.zeros((6, *c.shape)).at[2, :, 0, 2].set(slope)
@@ -101,7 +103,14 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
     assert report["multiple_try"] is pool
     if direct:
         evaluate = column_force(joint, score, physical, retain_columns=True)
-        sampler = block(evaluate, steps=2, count=5, after=update)
+        if rotating:
+            from .live_rotation import orbit as live_orbit
+
+            sampler = block(
+                None, steps=1, count=5, orbit=live_orbit(evaluate, origin), after=update
+            )
+        else:
+            sampler = block(evaluate, steps=2, count=5, after=update)
     elif fixed:
         from .pilot_kicks import fixed_pullback, pilot_response, refreshed, symmetric
 
@@ -177,7 +186,7 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
         separate_foreground=separate,
         kick_scale=None if direct or fixed else KICK_SCALE,
         pilot_kicks=fixed,
-        pipeline_rounds=framed,
+        pipeline_rounds=framed and fixed,
         start=0.0,
         amplitude=True,
         chains=n,
@@ -189,8 +198,10 @@ def test_full_orbit_with_retained_sky(tmp_path, mode, pool, monkeypatch):
         blocks=blocks,
         seed=seed,
         dt=0.45,
-        steps=1 if fixed else 2,
+        steps=1 if fixed or rotating else 2,
     )
+    if rotating:
+        template.update(integrator="live_rotation", live_band={"fixture": True})
     if fixed:
         template.update(pilot_response_sha256=digest(response), response_points=n)
 

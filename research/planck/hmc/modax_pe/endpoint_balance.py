@@ -1,6 +1,6 @@
 """Compare Gaussian proposal ratios at stored endpoints with a fresh reverse solve.
 
-This audit applies to one-step fixed-response split HMC. It reads only saved
+This audit applies to one-step pilot and live rotations. It reads only saved
 trajectories. The proposal formula is independent of the integrator replay.
 """
 
@@ -77,18 +77,26 @@ def fresh(folder, idx, count, f, z, x, g, parts, decision, frame, origin, dt):
 
 def audit(folder):
     s = json.loads((folder / "summary.json").read_text())
+    pilot = (
+        s.get("pilot_kicks") and s.get("linear_response") and s.get("integrator") == "split"
+    )
+    live = (
+        s.get("integrator") == "live_rotation"
+        and s.get("retained_columns")
+        and s.get("separate_foreground")
+        and s.get("live_band")
+        and not s.get("pilot_kicks")
+    )
     if not (
-        s.get("pilot_kicks")
-        and s.get("linear_response")
+        (pilot or live)
         and s.get("warm_frame")
-        and s.get("integrator") == "split"
         and s["steps"] == 1
         and s["completed"] == s["blocks"] * s["block"]
         and s["endpoint_lowE"] == "SimAll table"
         and not s["lens_reconstruction"]
         and jax.config.x64_enabled
     ):
-        raise ValueError("Require a complete one-step fitted physical split run and x64 JAX")
+        raise ValueError("Require a complete fitted physical rotation and x64 JAX")
     record = check(folder, s, s["completed"] // 4)
     fitted = Frame(*(np.asarray(record[k]) for k in Frame._fields))
 

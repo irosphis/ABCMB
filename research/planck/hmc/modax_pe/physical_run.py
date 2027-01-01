@@ -27,6 +27,7 @@ if __package__:
         check_frame,
         check_spline,
         frame_option,
+        rotation_option,
         spline_option,
     )
 else:
@@ -38,6 +39,7 @@ else:
         check_frame,
         check_spline,
         frame_option,
+        rotation_option,
         spline_option,
     )
 
@@ -391,6 +393,7 @@ def main():
     )
     spline_option(p)
     frame_option(p)
+    rotation_option(p)
     p.add_argument(
         "--bounded-build",
         action="store_true",
@@ -508,6 +511,10 @@ def main():
         trajectory = [(f, command[command.index(f) + 1]) for f in selected]
         command[4] = "band-hmc"
         command[6:] = [s for pair in trajectory for s in pair]
+        if args.live_rotation:
+            command[command.index("--steps") + 1] = "1"
+            command[command.index("--dt") + 1] = "1.5707963267948966"
+            command.append("--live-rotation")
         if args.response_optics:
             command.extend(["--response-optics", args.response_optics])
         if args.drift_queue:

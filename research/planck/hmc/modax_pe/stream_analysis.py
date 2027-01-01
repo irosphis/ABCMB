@@ -204,7 +204,7 @@ def live_options_match(record, expected):
 
 
 def live_source(s):
-    """A full Verlet run with the mixed response is a distinct numerical target."""
+    """Identify the integrator and numerical target used with fresh physical columns."""
     from reference.paired_stream import live_label
     from . import band_force, growth_guard
     from .mode_budget import check_physical
@@ -230,6 +230,19 @@ def live_source(s):
         and live_options_match(s["options"], band_force.options(s["kernel"], passive_tau=passive))
     ):
         raise ValueError("Incomplete live 164-mode response contract")
+    if s.get("integrator") == "live_rotation":
+        if not (
+            s.get("retained_columns")
+            and s.get("separate_foreground")
+            and not s.get("pilot_kicks")
+            and not s.get("drift_queue")
+            and s["steps"] == 1
+            and 0 < s["dt"] < np.pi
+        ):
+            raise ValueError("One live rotation requires retained physical columns")
+        label += "-rotation"
+    elif s.get("integrator", "verlet") != "verlet":
+        raise ValueError("Unknown live integrator")
     return label
 
 
@@ -412,7 +425,10 @@ def analyze(base, out, controls):
         partial_gradients_per_proposal=s["steps"] if s.get("tau_kick") else 0,
         kick_ode_directions=s.get("kick_ode_directions", 4),
         pilot_ode_directions=s.get("pilot_ode_directions", 4),
-        score_kicks_per_proposal=2 if fixed_response else s["steps"] * s.get("inner_steps", 1),
+        score_kicks_per_proposal=(
+            2 if fixed_response or s.get("integrator") == "live_rotation"
+            else s["steps"] * s.get("inner_steps", 1)
+        ),
         inner_steps=s.get("inner_steps", 1),
         hmc_coordinates=9 if s.get("separate_foreground", False) else len(s["names"]),
         conditional_foreground=checked.get("foreground"),

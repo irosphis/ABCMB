@@ -48,10 +48,13 @@ def reduce(paths):
             reference = log, info, draws
         else:
             first, base, x = reference
-            check_pair(first, log)
+            comparison = base["integrator"] != info["integrator"]
+            check_pair(first, log, compare_integrators=comparison)
             if base["evolution_images"] != images:
                 raise ValueError("Perturbation kernels differ")
             info["relative_to_first"] = dict(
+                different_integrators=comparison,
+                gradients_ratio=info["live_gradients"] / base["live_gradients"],
                 metrics_identical=base["metric_sha256"] == info["metric_sha256"],
                 active_rate=base["active_blocks_s"] / info["active_blocks_s"],
                 program_rate=base["session_wall_s"] / info["session_wall_s"],

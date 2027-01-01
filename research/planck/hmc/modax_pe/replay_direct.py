@@ -27,6 +27,7 @@ def trace(
     separate_foreground=False,
     tau_kick=False,
     pilot_kicks=False,
+    live_rotation=False,
     warm_frame=None,
 ):
     """Use only stored forces and components, without rerunning the solver."""
@@ -51,8 +52,11 @@ def trace(
         raise ValueError("Require conditional foreground moves after a restricted split orbit")
     if tau_kick and not separate_foreground:
         raise ValueError("Only the restricted foreground orbit can omit early residuals")
-    if pilot_kicks and (not separate_foreground or tau_kick or kick_scale is not None):
-        raise ValueError("A pilot response needs one restricted endpoint orbit without probes")
+    if pilot_kicks and live_rotation:
+        raise ValueError("A live rotation cannot reuse a pilot response")
+    endpoint_kicks = pilot_kicks or live_rotation
+    if endpoint_kicks and (not separate_foreground or tau_kick or kick_scale is not None):
+        raise ValueError("An endpoint rotation needs a separate foreground update and no probes")
     active = FIXED if separate_foreground else q.shape[1]
     moves = np.arange(q.shape[1]) < active
     stored_q = q
@@ -71,7 +75,7 @@ def trace(
         np.testing.assert_allclose(actual, ref, atol=tol, rtol=1.0e-12, err_msg=label)
 
     if warm_frame:
-        if not pilot_kicks:
+        if not endpoint_kicks:
             raise ValueError("A fitted frame is only supported for endpoint kicks")
         b = np.asarray(warm_frame["factor"])
         center = origin[:, :active] + warm_frame["center"]
@@ -84,8 +88,8 @@ def trace(
             check("momentum", record["p0"][i], p)
             y, g = q, force
             length = record["position"].shape[1]
-            if pilot_kicks and length != 1:
-                raise ValueError("A pilot orbit has no intermediate solver calls")
+            if endpoint_kicks and length != 1:
+                raise ValueError("An endpoint rotation has no intermediate solver calls")
             if separate_foreground:
                 fixed = record["position"][i, :, :, active:]
                 np.testing.assert_array_equal(
@@ -115,7 +119,7 @@ def trace(
                     p = p + 0.5 * dt * g
                     y = y + dt * p
                 else:
-                    if pilot_kicks:
+                    if endpoint_kicks:
                         p = p + np.where(moves, 0.5 * dt * (g + y - origin), 0.0)
                         angle = dt
                     else:
@@ -148,7 +152,7 @@ def trace(
                     p[:, :active] += 0.5 * dt * (g[:, :active] @ b + endpoint)
                 elif origin is None:
                     p = p + 0.5 * dt * g
-                elif pilot_kicks:
+                elif endpoint_kicks:
                     p = p + np.where(moves, 0.5 * dt * (g + y - origin), 0.0)
                 elif step < length - 1:
                     impulse = (dt / inner_steps) * (g + y - origin)
@@ -186,7 +190,7 @@ def trace(
             lp = np.where(take, proposed, lp)
             if conditional is not None:
                 q, lp, parts = conditional(record, i, (q, lp, parts), take, physical, check)
-                if origin is None or pilot_kicks:
+                if origin is None or endpoint_kicks:
                     refreshed = record["fg_force"][i]
                     unchanged = ~record["fg_accept"][i]
                     np.testing.assert_array_equal(refreshed[unchanged], force[unchanged])
@@ -227,7 +231,16 @@ def audit(folder, samples):
     with np.load(folder / "metric.npz", allow_pickle=False) as f:
         shift, root = f["shift"], f["root"]
         origin = None
-        if report.get("integrator") == "split":
+        live_rotation = report.get("integrator") == "live_rotation"
+        if live_rotation and not (
+            report.get("live_band")
+            and report["steps"] == 1
+            and report.get("retained_columns")
+            and report.get("separate_foreground")
+            and not report.get("pilot_kicks")
+        ):
+            raise ValueError("A live rotation requires one joint evaluation and cached columns")
+        if report.get("integrator") == "split" or live_rotation:
             origin = f["origin"]
             if (
                 sha256(np.ascontiguousarray(origin).tobytes()).hexdigest()
@@ -254,8 +267,8 @@ def audit(folder, samples):
     if foreground:
         from .conditional_replay import check_sky
 
-        if bool(report.get("retained_columns")) != (origin is None):
-            raise ValueError("Require a retained derivative cache for conditional Verlet")
+        if bool(report.get("retained_columns")) != (origin is None or live_rotation):
+            raise ValueError("Inconsistent derivative cache for the conditional update")
 
         if (
             not np.all(root[:9, 9:] == 0)
@@ -299,7 +312,8 @@ def audit(folder, samples):
                 if data["z"].shape != (report["block"], report["chains"], len(names)):
                     raise ValueError("Unexpected scan length")
                 m = report.get("inner_steps", 1)
-                calls = report["steps"] * m + int(origin is not None and not pilot_kicks)
+                interior = origin is not None and not (pilot_kicks or live_rotation)
+                calls = report["steps"] * m + int(interior)
                 shape = (report["block"], calls, report["chains"], 4, 2509)
                 if (
                     data["position"].shape[1] != calls
@@ -347,6 +361,7 @@ def audit(folder, samples):
             separate_foreground=report.get("separate_foreground", False),
             tau_kick=report.get("tau_kick", False),
             pilot_kicks=pilot_kicks,
+            live_rotation=live_rotation,
             warm_frame=warm_frame,
         )
     with (
@@ -365,7 +380,7 @@ def audit(folder, samples):
                 folder / f"carry_{report['blocks'] - 1:04d}.npz", allow_pickle=False
             ) as carry:
                 np.testing.assert_array_equal(ckpt["retained_c"], carry["retained_c"])
-                if origin is None:
+                if origin is None or live_rotation:
                     np.testing.assert_array_equal(
                         ckpt["retained_columns"], carry["retained_columns"]
                     )

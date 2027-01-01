@@ -53,3 +53,27 @@ the metric is computed from the physical derivatives of each run.
 ~~~bash
 python -m modax_pe.grouped_hmc report.json "$BASE_ARCHIVE" "$QUEUE_ARCHIVE" "$SOURCE_ARCHIVE"
 ~~~
+
+## One fresh derivative per proposal
+
+The optional [Gaussian rotation](LIVE-ROTATION.md) uses one new
+physical Jacobian at the proposed endpoint. The 32-chain comparison
+keeps the same grouped source path, hydrogen controller, initial rows,
+foreground pool and random seed. It moves nine active coordinates and
+freezes a fitted frame after 48 discarded rounds. The three-drift arm
+moves all 27 coordinates before the foreground step. This comparison
+measures the combined change in integrator and active coordinates.
+The queue between Verlet drifts is disabled in this one-step arm.
+
+~~~bash
+bash "$RUN" live164 "$INPUTS" "$ROTATION" --install --chains 32 --blocks 32 \
+    --passive-tau apply --thermal-rodas binary --response-optics sources \
+    --live-rotation --warm-frame 48
+python -m modax_pe.endpoint_balance balance.json "$ROTATION/out/stream"
+~~~
+
+The matched reduction expects 2,144 saved skies for CPU rescoring in
+the rotation arm and 4,256 in each three-drift arm. Inspect the
+acceptance, reverse log ratio and minimum ESS per program second before
+choosing a production default. Neither the lower count nor a successful
+CPU-only preparation establishes GPU performance.

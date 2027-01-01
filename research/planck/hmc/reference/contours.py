@@ -53,6 +53,13 @@ CAPTION.update({
 })
 
 
+CAPTION.update({
+    key + "-rotation": title.replace("Direct HMC", "Live rotation")
+    for key, title in CAPTION.items()
+    if key.startswith(("ABCMB-modax-direct-band164", "ABCMB-modax-direct-guarded164"))
+})
+
+
 # The interpolation choice is independent of the ODE and radial arithmetic.
 CAPTION.update({
     key + suffix: title + label

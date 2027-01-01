@@ -59,18 +59,27 @@ def live_rounds(meta):
     live = meta["live_band"]
     model = live["physical"]
     live_label(live)
+    rotating = meta.get("integrator") == "live_rotation"
+    if rotating and not (
+        meta.get("retained_columns")
+        and meta.get("separate_foreground")
+        and not meta.get("pilot_kicks")
+        and not meta.get("drift_queue")
+        and 0 < meta.get("dt", 0) < np.pi
+    ):
+        raise ValueError("Invalid live rotation")
     if not (
         meta["name"] == "modax"
         and meta["names"] == NAMES
         and meta["components"] == ["Plik", "Commander", "SimAll", "prior"]
         and meta["endpoint_lowE"] == "SimAll table"
         and not meta["lens_reconstruction"]
-        and meta.get("integrator", "verlet") == "verlet"
+        and (rotating or meta.get("integrator", "verlet") == "verlet")
         and meta["diagnostic_precision"]
         and meta["ode_precision"] == "single"
         and meta["endpoint_sky"] == "banded-live"
         and meta["foreground"] == 512
-        and meta["steps"] == 3
+        and meta["steps"] == (1 if rotating else 3)
         and meta["seed"] == 821379
         and meta["block"] == 8
         and (meta["blocks"], meta["chains"]) in ((64, 8), (32, 32))

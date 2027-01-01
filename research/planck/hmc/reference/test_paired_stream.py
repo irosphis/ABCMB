@@ -99,6 +99,17 @@ def test_live_optics_contract():
     )
     assert design(meta) == range(16, 64)
     assert design(dict(meta, blocks=32, completed=256, chains=32)) == range(8, 32)
+    rotation = dict(
+        meta, blocks=32, completed=256, chains=32, integrator="live_rotation", steps=1,
+        dt=np.pi / 2, retained_columns=True, separate_foreground=True,
+    )
+    assert design(rotation) == range(8, 32)
+    for override in (
+        dict(steps=3), dict(dt=np.pi), dict(retained_columns=False),
+        dict(separate_foreground=False), dict(pilot_kicks=True), dict(drift_queue=True),
+    ):
+        with pytest.raises(ValueError):
+            design(dict(rotation, **override))
     from reference.paired_stream import live_label
 
     guarded = dict(

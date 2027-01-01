@@ -82,6 +82,7 @@ def sample(
     ahead=None,
     pilot_rows=None,
     drift_services=None,
+    rotation_origin=None,
 ):
     """Include all spectra in the compiled computation. Copy selected skies to disk."""
     out = args.out
@@ -139,7 +140,13 @@ def sample(
             raise ValueError("Need the six current columns before conditional updates")
         state = (*state, c, jnp.asarray(0, jnp.int32), columns[0])
     control = None
-    if getattr(args, "drift_queue", False):
+    if rotation_origin is not None:
+        from .live_rotation import orbit
+
+        kernel = block(
+            None, steps=1, count=args.block, after=after, orbit=orbit(fn, rotation_origin)
+        )
+    elif getattr(args, "drift_queue", False):
         from .drift_queue import trajectory
 
         if ahead is None or drift_services is None or after is None:
@@ -175,7 +182,9 @@ def advance(
     if frame_rounds:
         from .active_frame import freeze, initial
 
-        if block_mode or not report.get("pipeline_rounds") or round_control is not None:
+        rotating = report.get("integrator") == "live_rotation"
+        fits_frame = report.get("pipeline_rounds") or rotating
+        if block_mode or not fits_frame or round_control is not None:
             raise ValueError("The active frame needs a drained checkpoint between groups")
         report["frame_rounds"] = frame_rounds
         # Pass a dynamic PyTree with constant shapes throughout warmup
@@ -464,7 +473,20 @@ def _run(args, ahead=None):
             decode,
             refresh=make_force(score, lowe),
         )
-    save(out, "metric", root=root, x=rows, scale=scale, shift=shift, pilot_root=base, eigen=eigen)
+    rotation = {}
+    if getattr(args, "live_rotation", False):
+        from .live_rotation import geometry
+        from .paired import positions
+
+        _, fixture, _ = positions(args.positions, len(names), 4)
+        mean = encode(fixture.reshape(-1, len(names))[info["excluded"] :]).mean(axis=0)
+        origin = geometry(root, shift, mean)
+        rotation = dict(origin=origin, pilot_mean=mean)
+        r.update(integrator="live_rotation", separate_foreground=True, origin_sha256=digest(origin))
+    save(
+        out, "metric", root=root, x=rows, scale=scale, shift=shift, pilot_root=base,
+        eigen=eigen, **rotation,
+    )
     r["metric_sha256"] = digest(root)
     snapshot(out, r)
     sample(
@@ -484,6 +506,7 @@ def _run(args, ahead=None):
         ahead=ahead,
         pilot_rows=pilot_rows,
         drift_services=drift_services,
+        rotation_origin=rotation.get("origin"),
     )
 
 
@@ -574,11 +597,18 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=2)
     p.add_argument("--lowe-secant", action="store_true")
     p.add_argument("--seed", type=int, default=821379)
-    from .endpoint_plan import check_spline, spline_option
+    from .endpoint_plan import check_frame, check_spline, rotation_option, spline_option
 
     spline_option(p)
+    rotation_option(p)
+    p.add_argument("--warm-frame", type=int, default=0, metavar="ROUNDS")
     args = p.parse_args()
     check_spline(p, args)
+    check_frame(p, args)
+    if args.live_rotation and not (
+        args.column_pullback and args.foreground > 0 and args.steps == 1 and 0 < args.dt < np.pi
+    ):
+        p.error("Use one live rotation with a foreground update and an angle between zero and pi")
     if args.foreground_means and not args.multiple_try:
         p.error("Use --foreground-means with --multiple-try")
     if args.multiple_try and args.foreground <= 0:

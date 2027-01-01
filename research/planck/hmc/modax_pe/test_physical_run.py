@@ -96,6 +96,22 @@ def test_no_install_no_device_in_preparation(tmp_path, monkeypatch):
     runner.main()
     live = json.loads((work / "invocation.json").read_text())
     assert live["sampler"][-2:] == ["--chains", "32"]
+    sys.argv.extend(["--live-rotation", "--warm-frame", "8"])
+    with pytest.raises(SystemExit):  # Three blocks leave fewer than eight warmup rounds.
+        runner.main()
+    sys.argv[sys.argv.index("--blocks") + 1] = "32"
+    sys.argv[-1] = "48"
+    runner.main()
+    proposal = json.loads((work / "invocation.json").read_text())["sampler"]
+    assert proposal.count("--live-rotation") == 1
+    assert proposal[proposal.index("--steps") + 1] == "1"
+    assert proposal[proposal.index("--dt") + 1] == "1.5707963267948966"
+    assert proposal[proposal.index("--warm-frame") + 1] == "48"
+    sys.argv.extend(["--drift-queue", "apply"])
+    with pytest.raises(SystemExit):
+        runner.main()
+    del sys.argv[-5:]
+    sys.argv[sys.argv.index("--blocks") + 1] = "3"
     sys.argv.extend(["--passive-tau", "measure"])
     runner.main()
     live = json.loads((work / "invocation.json").read_text())

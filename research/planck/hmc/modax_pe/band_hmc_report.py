@@ -1,4 +1,4 @@
-"""Paired diagnostics for two numerical targets with the same direct Verlet schedule."""
+"""Paired diagnostics for direct HMC with a new physical derivative at every drift."""
 
 import argparse
 import json
@@ -30,16 +30,26 @@ def job(folder, *, live, grouped=False):
     rounds = 8 * blocks
     retained = 3 * rounds // 4
     paths = chains * rounds
-    # Initial derivative rows, initial endpoints, four samples per block
-    # (three drifts and one foreground) and three reverse drifts.
-    checks = chains * (1 + 1 + 4 * blocks + 3)
+    rotating = h.get("integrator") == "live_rotation"
+    if rotating and not (
+        grouped
+        and h.get("frame_rounds") == 48
+        and h.get("warm_frame")
+        and h.get("separate_foreground")
+        and not h.get("drift_queue")
+    ):
+        raise ValueError("Expected the matched live rotation with a 48-round discarded prefix")
+    steps, dt = (1, np.pi / 2) if rotating else (3, 0.4)
+    # Initial derivatives, initial endpoints, one saved orbit and one
+    # foreground sky per block, plus the last reverse orbit.
+    checks = chains * (2 + (steps + 1) * blocks + steps)
     if (
         not re.fullmatch("[0-9a-f]{40}", code)
         or h["device"] != "Tesla T4"
         or h["endpoint_lowE"] != "SimAll table"
         or h["lens_reconstruction"]
         or (h["seed"], h["chains"], h["steps"], h["dt"], h["blocks"], h["block"])
-        != (821379, chains, 3, 0.4, blocks, 8)
+        != (821379, chains, steps, dt, blocks, 8)
         or h["completed"] != rounds
         or len(h["series"]) != blocks
         or h["foreground"] != 512
@@ -54,7 +64,7 @@ def job(folder, *, live, grouped=False):
         or bool(h.get("live_band")) != live
         or h["diagnostic_precision"] != live
         or h["ode_precision"] != ("single" if live else "double")
-        or perf["physical_gradients_per_proposal"] != 3
+        or perf["physical_gradients_per_proposal"] != steps
         or perf["pilot_kicks"]
         or decisions["decisions"] != paths
         or reverse["paths"] != 8 * chains
@@ -94,7 +104,7 @@ def job(folder, *, live, grouped=False):
         metric_sha256=h["metric_sha256"],
         largest_initial_curvature=max(h["curvature"]["max_eigenvalue_after"]),
         quantile_levels=stats["quantile_levels"],
-        live_gradients=paths * 3,
+        live_gradients=paths * steps,
         paths=paths,
         kept=retained * chains,
         initial_joint_s=h["initial_joint"]["first_s"],
@@ -155,6 +165,11 @@ def job(folder, *, live, grouped=False):
         result.update(
             chains=chains,
             rounds=rounds,
+            integrator=h.get("integrator", "verlet"),
+            steps=steps,
+            dt=dt,
+            frame_rounds=h.get("frame_rounds", 0),
+            hmc_coordinates=perf["hmc_coordinates"],
             live_band=h["live_band"],
             prefetch_check=h["prefetch_check"],
             production_host=schedule,
@@ -169,7 +184,7 @@ def job(folder, *, live, grouped=False):
     return h, result, x
 
 
-def check_pair(a, b):
+def check_pair(a, b, *, compare_integrators=False):
     for key in (
         "device",
         "jax",
@@ -188,6 +203,8 @@ def check_pair(a, b):
         "block",
         "blocks",
     ):
+        if compare_integrators and key in ("steps", "dt"):
+            continue
         if a[key] != b[key]:
             raise ValueError(f"Unmatched {key}")
     if a["pilot"]["positions_sha256"] != b["pilot"]["positions_sha256"]:

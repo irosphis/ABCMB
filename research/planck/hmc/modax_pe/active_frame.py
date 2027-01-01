@@ -90,7 +90,9 @@ def check(folder, report, discard):
     record = report.get("warm_frame")
     if not rounds and record is None:
         return None
-    if not (0 < rounds <= discard and report.get("pilot_kicks") and report.get("pipeline_rounds")):
+    pilot = report.get("pilot_kicks") and report.get("pipeline_rounds")
+    live = report.get("integrator") == "live_rotation" and report.get("retained_columns")
+    if not (0 < rounds <= discard and (pilot or live)):
         raise ValueError("Warmup frame cannot adapt within the retained chain")
     frame, expected = estimate(folder, rounds, report["block"], report["chains"])
     if not record or any(record[k] != expected[k] for k in ("rounds", "chains", "centered_sha256")):
