@@ -34,6 +34,10 @@ Conditional DISCO took 1.020 s, with a supplied reionization midpoint
 and derivatives. The comparison excludes host preparation. The physics
 and grids differ. These are component timings for two gradient paths.
 
+[Adjacent draws in four retained samples](LAG-MOTION.md) show that
+the three-drift trajectories preserve substantial correlation even
+on accepted moves. This motivates the one-rotation experiment.
+
 With the [live 164-mode profile](BAND-HMC.md) the eight-chain
 three-drift run took 69.65 minutes on a Tesla T4. It retained 3,072
 draws, with a maximum R-hat of 1.0062 (rounded up) across all 27
